@@ -10,10 +10,11 @@ import React, { useMemo, useState } from 'react';
 import { useStore, useWho } from '../store';
 import { useLang } from '@/lib/i18n';
 import {
-  GATE_KEYS, canAddMeeting, canEditMeeting, canRecordMeeting, gateEnforced, gateRowIdx, kindLabel, meetingHeld, missingMeetings, planSessions, tplsOf,
+  GATE_KEYS, canAddMeeting, canEditMeeting, canRecordMeeting, gateEnforced, gateRowIdx, kindLabel, meetBizOf, meetingHeld, missingMeetings, planSessions, tplsOf,
   type GateKey, type Session,
 } from '@/lib/meetings';
 import { isStageRow } from '@/lib/scheduleSync';
+import { bizName } from '@/lib/bizMap';
 import { pmLocked } from '@/lib/permissions';
 import { svcColor, svcName } from '@/lib/templates';
 import { pkgSuffix } from '@/lib/project';
@@ -71,7 +72,7 @@ export default function MeetingsPanel({ p }: { p: Project }) {
 }
 
 function MeetingCard({ p, s, open, onToggle, locked }: { p: Project; s: Session; open: boolean; onToggle: () => void; locked: boolean }) {
-  const { me, dispatch, setToast, meetingRules: rules } = useStore();
+  const { me, dispatch, setToast, setView, meetingRules: rules } = useStore();
   const { lang, t } = useLang();
   const who = useWho();
   const can = !locked && canRecordMeeting(me, p, s.kind);
@@ -141,6 +142,20 @@ function MeetingCard({ p, s, open, onToggle, locked }: { p: Project; s: Session;
               )}
             </span>
           </Row>
+          {/* REQ-072:M2 / M3 会议上逐条过这个业务的「重点注意」(知识库) */}
+          {!s.lib && (s.covers.includes('M2') || s.covers.includes('M3')) && (
+            <Row label={t('重点', 'Watch')}>
+              <span style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                <span style={{ color: 'var(--text2)' }}>{t('会上逐条过知识库的「重点注意」：', 'Go through the knowledge base watch-outs in the meeting: ')}</span>
+                {[...new Set(s.pkgs.map((x) => meetBizOf(x.pk.svc)))].map((b) => (
+                  <button key={b} className="btn-line sm" data-testid={`meet-watch-${b}`} style={{ color: '#b91c1c', borderColor: '#f0c9c4' }}
+                    onClick={(e) => { e.stopPropagation(); setView({ name: 'knowledge', sub: `watch:${b}` }); }}>★ {bizName(b, lang)}</button>
+                ))}
+                <button className="btn-line sm" data-testid="meet-watch-overview" style={{ color: '#b91c1c', borderColor: '#f0c9c4' }}
+                  onClick={(e) => { e.stopPropagation(); setView({ name: 'knowledge', sub: 'watch:overview' }); }}>★ {t('所有业务通用', 'All services')}</button>
+              </span>
+            </Row>
+          )}
           <Row label={t('议程', 'Agenda')} top>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '4px 16px' }}>
               {s.agenda.map((a) => (

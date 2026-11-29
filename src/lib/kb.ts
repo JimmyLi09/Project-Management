@@ -33,6 +33,8 @@ export interface KbAttachment {
   isMap?: boolean;       // REQ-061:首页流程地图当前这一版的 HTML
 }
 
+export interface KbExample { project: string; note: string }
+
 export interface KbDoc {
   id: string;
   title: string;
@@ -42,7 +44,9 @@ export interface KbDoc {
   body: string;                 // Markdown
   /* REQ-035 内嵌调用:把文档挂到服务类型 / 工作流阶段上,
      在 Job Record、售后工作流那些地方就地列出来。 */
-  anchors: { svc: string[]; stage: string[] };
+  /* REQ-072:tpl = 这篇是哪一封邮件模板的正文(mailTpl.ts 的 key;平台带出邮件时用它的正文);
+     example =「重点注意」挂的项目例子(哪个项目、出了什么事) */
+  anchors: { svc: string[]; stage: string[]; tpl?: string; example?: KbExample };
   attachments: KbAttachment[];
   /* REQ-061:业务 × 板块(bizMap.ts)。都空 = 未归类(升级前的老文档) */
   biz: string | null;
