@@ -12,6 +12,7 @@ import {
 import KpiRulesTab from './KpiRulesTab';
 import VisionSettingsTab from './VisionSettingsTab';
 import MeetingRulesTab from './MeetingRulesTab';
+import RoundRulesTab from './RoundRulesTab';
 import { localDay } from '@/lib/localDate';
 
 /* ===== REQ-038: 规则设置 · 积分规则 =====
@@ -23,16 +24,17 @@ export default function RulesView() {
   const { t } = useLang();
   const { view } = useStore();
   /* REQ-072:知识库「会议议程」的「去改模板」带 sub = 'meet' 进来,直接到交接会议页签 */
-  const [tab, setTab] = useState<'points' | 'kpi' | 'meet' | 'vision'>(view.sub === 'meet' ? 'meet' : 'points');
+  const [tab, setTab] = useState<'points' | 'kpi' | 'meet' | 'round' | 'vision'>(view.sub === 'meet' ? 'meet' : view.sub === 'round' ? 'round' : 'points');
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       <div className="detail-tabs" style={{ borderTop: 'none' }}>
         <button className={`detail-tab${tab === 'points' ? ' active' : ''}`} onClick={() => setTab('points')}>{t('积分规则', 'Points rules')}</button>
         <button className={`detail-tab${tab === 'kpi' ? ' active' : ''}`} onClick={() => setTab('kpi')}>{t('KPI 规则', 'KPI rules')}</button>
         <button className={`detail-tab${tab === 'meet' ? ' active' : ''}`} onClick={() => setTab('meet')} data-testid="rules-tab-meet">{t('交接会议', 'Handover meetings')}</button>
+        <button className={`detail-tab${tab === 'round' ? ' active' : ''}`} onClick={() => setTab('round')} data-testid="rules-tab-round">{t('修改记录', 'Revisions')}</button>
         <button className={`detail-tab${tab === 'vision' ? ' active' : ''}`} onClick={() => setTab('vision')} data-testid="rules-tab-vision">{t('识别服务', 'Recognition')}</button>
       </div>
-      {tab === 'points' ? <PointRulesTab /> : tab === 'kpi' ? <KpiRulesTab /> : tab === 'meet' ? <MeetingRulesTab /> : <VisionSettingsTab />}
+      {tab === 'points' ? <PointRulesTab /> : tab === 'kpi' ? <KpiRulesTab /> : tab === 'meet' ? <MeetingRulesTab /> : tab === 'round' ? <RoundRulesTab /> : <VisionSettingsTab />}
     </div>
   );
 }

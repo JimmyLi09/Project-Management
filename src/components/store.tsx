@@ -12,6 +12,7 @@ import type { Focus } from '@/lib/focus';
 import { DEFAULT_POINT_RULES, rulesAt, type PointRuleVersion, type PointRules } from '@/lib/points';
 import { DEFAULT_KPI_RULES, kpiRulesAt, type KpiRuleVersion, type KpiRules } from '@/lib/kpi';
 import { DEFAULT_MEETING_RULES, type MeetingRules } from '@/lib/meetings';
+import { DEFAULT_ROUND_RULES, type RoundRules } from '@/lib/revRounds';
 import { defaultPermTable, sanitizePermTable, setPermSource, type PermTable } from '@/lib/permTable';
 import { setJobFormatSource, type JobFormatMap } from '@/lib/jobFormat';
 import { formalProjects, isClosedApproach } from '@/lib/approach';
@@ -158,6 +159,9 @@ interface Store {
   meetingRules: MeetingRules;
   since064: number;
   refreshMeetingRules: () => Promise<void>;
+  /* REQ-065:修改记录的规则(截止时间、意见来源、重点标注) */
+  roundRules: RoundRules;
+  refreshRoundRules: () => Promise<void>;
 }
 
 const Ctx = createContext<Store | null>(null);
@@ -196,6 +200,7 @@ export function StoreProvider({ user, permTable: initialPerm, children }: { user
   const [since063, setSince063] = useState('');
   const [meetingRules, setMeetingRules] = useState<MeetingRules>(DEFAULT_MEETING_RULES);
   const [since064, setSince064] = useState(0);
+  const [roundRules, setRoundRules] = useState<RoundRules>(DEFAULT_ROUND_RULES);
   const [view, setViewState] = useState<View>({ name: 'overview' });
   /* history.state.i:这是平台里第几页(0 = 进平台的第一页),「‹ 后退」据此判断 */
   const [histIdx, setHistIdx] = useState(0);
@@ -320,9 +325,17 @@ export function StoreProvider({ user, permTable: initialPerm, children }: { user
     setSince064(Number(j.since) || 0);
   }, []);
 
+  const refreshRoundRules = useCallback(async () => {
+    const res = await fetch('/api/round-rules').catch(() => null);
+    if (!res || !res.ok) return;
+    const j = await res.json();
+    if (j.rules) setRoundRules(j.rules as RoundRules);
+  }, []);
+
   useEffect(() => {
     refresh();
     refreshMeetingRules();
+    refreshRoundRules();
     refreshUsers();
     refreshRecordFields();
     refreshJobFormats();
@@ -461,8 +474,8 @@ export function StoreProvider({ user, permTable: initialPerm, children }: { user
     kpiRules: kpiRuleVersions.length ? kpiRulesAt(kpiRuleVersions, Date.now()) : DEFAULT_KPI_RULES,
     refreshKpiRules,
     since063,
-    meetingRules, since064, refreshMeetingRules,
-  }), [user, projects, formal, avProjects, approachOp, users, allUsers, permTable, setPermTable, view, histIdx, setView, setLedProjectId, toast, dispatch, createProject, removeProject, refresh, refreshUsers, recordFields, refreshRecordFields, jobFormats, refreshJobFormats, avDerived, refreshAvDerived, pointRuleVersions, refreshPointRules, kpiRuleVersions, refreshKpiRules, since063, meetingRules, since064, refreshMeetingRules, ledProjectId, ledIngest, ledHandoff]);
+    meetingRules, since064, refreshMeetingRules, roundRules, refreshRoundRules,
+  }), [user, projects, formal, avProjects, approachOp, users, allUsers, permTable, setPermTable, view, histIdx, setView, setLedProjectId, toast, dispatch, createProject, removeProject, refresh, refreshUsers, recordFields, refreshRecordFields, jobFormats, refreshJobFormats, avDerived, refreshAvDerived, pointRuleVersions, refreshPointRules, kpiRuleVersions, refreshKpiRules, since063, meetingRules, since064, refreshMeetingRules, roundRules, refreshRoundRules, ledProjectId, ledIngest, ledHandoff]);
 
   return <Ctx.Provider value={store}>{children}</Ctx.Provider>;
 }

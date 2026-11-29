@@ -5,12 +5,16 @@
    · 会议未开 —— 卡的阶段开始日前 N 个工作日(默认 3)会议还没记录;
    · 破例开工 —— 没开会就由 PD / BD 破例开始了(会议补记后消失);
    · 老项目(上线前建的)不强制补会议:只在这里灰色提示一行,不进 PM 的待办。
+   REQ-065 加的:
+   · 本轮意见未发确认 —— 过了意见截止时间,这一轮还在「收集各方意见」(负责 PM 的待办里同时有一条「汇总发确认」);
+   · 重点修改 —— 某一轮加了重点标注(出图后消失)。
    一个项目一行(同一个项目缺几次会议合在一起写)。
    看得到哪些项目跟着项目列表走:PM 只有自己的项目,PD / BD(含 FW)、Sales 全部。点一下跳到项目的排期页。 */
 import React, { useMemo, useState } from 'react';
 import { useStore } from './store';
 import { useLang } from '@/lib/i18n';
 import { meetingAlerts, meetingTodos, type MeetingAlert } from '@/lib/meetings';
+import { dueText, roundAlerts, roundTodos, statusIdx, STATUS, type RoundAlert } from '@/lib/revRounds';
 import { svcName } from '@/lib/templates';
 import { fmtDate, parseISO } from '@/lib/project';
 import type { Project } from '@/lib/types';
@@ -21,6 +25,18 @@ const kindTag = (k: string) => (k === 'M12' ? 'M1 + M2' : /^M[123]$/.test(k) ? k
 function useMeetingAlerts(): MeetingAlert[] {
   const { projects, meetingRules, since064 } = useStore();
   return useMemo(() => meetingAlerts(projects, meetingRules, undefined, since064), [projects, meetingRules, since064]);
+}
+/* REQ-065:修改记录的提醒(过了截止时间没发确认 / 重点标注) */
+function useRoundAlerts(): RoundAlert[] {
+  const { projects } = useStore();
+  return useMemo(() => roundAlerts(projects, Date.now()), [projects]);
+}
+const roundNo = (a: RoundAlert, t: T) => (a.round ? t(`第 ${a.round} 轮`, `Round ${a.round}`) : t('内部一轮', 'Internal round'));
+function roundLine(a: RoundAlert, lang: 'zh' | 'en', t: T) {
+  const st = STATUS[statusIdx(a.r.status)];
+  return a.type === 'unsent'
+    ? t(`${roundNo(a, t)}「${a.r.sample}」意见截止 ${dueText(a.r)} 已过，还在收集各方意见 —— 汇总后发客户确认`, `${roundNo(a, t)} “${a.r.sample}”: the comment cut-off (${dueText(a.r)}) has passed and it is still collecting — consolidate and send to the client for confirmation`)
+    : t(`${roundNo(a, t)}「${a.r.sample}」：★ ${a.r.key}（${st.zh}）`, `${roundNo(a, t)} “${a.r.sample}”: ★ ${a.r.key} (${st.en})`);
 }
 const meetName = (a: MeetingAlert, lang: 'zh' | 'en') => `${kindTag(a.s.kind)} ${lang === 'zh' ? a.s.zh : a.s.en}`.trim();
 const svcsOf = (a: MeetingAlert, lang: 'zh' | 'en') => a.s.pkgs.map((x) => svcName(x.pk.svc, lang)).join(lang === 'zh' ? '、' : ', ');
@@ -69,17 +85,34 @@ export function RiskBoard() {
   const { lang, t } = useLang();
   const alerts = useMeetingAlerts();
   const groups = useMemo(() => groupAlerts(alerts), [alerts]);
+  const rounds = useRoundAlerts();
   const [all, setAll] = useState(false);
-  if (!groups.length) return null;
-  const hard = groups.filter((g) => g.type !== 'soft').length;
-  const shown = all ? groups : groups.slice(0, 8);
+  if (!groups.length && !rounds.length) return null;
+  const hard = groups.filter((g) => g.type !== 'soft').length + rounds.length;
+  const total = groups.length + rounds.length;
+  const roundsShown = all ? rounds : rounds.slice(0, 8);
+  const shown = all ? groups : groups.slice(0, Math.max(0, 8 - roundsShown.length));
   return (
     <div className="panel clip" style={{ marginBottom: 20, borderColor: hard ? '#f0c9c4' : 'var(--border)' }} data-testid="risk-board">
       <div className="panel-head" style={{ background: hard ? '#fff6f4' : 'var(--hover-bg)' }}>
         <span className="panel-title"><Icon name="alert" style={{ color: hard ? 'var(--danger)' : 'var(--text2)' }} />{t('风险与受阻', 'Risks & blockers')}
-          <span className="badge" data-testid="risk-count" style={{ background: hard ? 'var(--danger)' : 'var(--text2)', color: '#fff', marginLeft: 6 }}>{groups.length}</span>
+          <span className="badge" data-testid="risk-count" style={{ background: hard ? 'var(--danger)' : 'var(--text2)', color: '#fff', marginLeft: 6 }}>{total}</span>
         </span>
       </div>
+      {roundsShown.map((a) => (
+        <div key={`r-${a.r.id}-${a.type}`} className="row-hover" data-testid="risk-item" data-type={`round-${a.type}`} data-pid={a.p.id}
+          style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 22px', borderTop: '1px solid var(--row-line)', cursor: 'pointer' }}
+          onClick={() => setView({ name: 'project', pid: a.p.id, tab: 'revisions', pkg: a.pi })}>
+          <span className="badge" style={{ flexShrink: 0, background: a.type === 'key' ? '#b91c1c' : '#fde4e4', color: a.type === 'key' ? '#fff' : '#b91c1c' }}>
+            {a.type === 'key' ? t('★ 重点修改', '★ Major change') : t('本轮意见未发确认', 'Round not sent for confirmation')}
+          </span>
+          <div style={{ minWidth: 0, flex: 1 }}>
+            <Ell style={{ fontSize: 13, fontWeight: 600, color: 'var(--navy900)' }}>{a.p.name} · {svcName(a.pk.svc, lang)}</Ell>
+            <div style={{ fontSize: 11.5, color: 'var(--text2)' }}>{roundLine(a, lang, t)}</div>
+          </div>
+          <span style={{ fontSize: 12, color: 'var(--info)', flexShrink: 0 }}>{t('去看 →', 'Open →')}</span>
+        </div>
+      ))}
       {shown.map((g) => {
         const first = g.items[0];
         const kinds = g.items.map((a) => kindTag(a.s.kind) || (lang === 'zh' ? a.s.zh : a.s.en)).join(lang === 'zh' ? '、' : ', ');
@@ -104,10 +137,10 @@ export function RiskBoard() {
           </div>
         );
       })}
-      {groups.length > 8 && (
+      {total > 8 && (
         <div style={{ padding: '9px 22px', borderTop: '1px solid var(--row-line)' }}>
           <button style={{ fontSize: 12, color: 'var(--info)' }} data-testid="risk-more" onClick={() => setAll(!all)}>
-            {all ? t('收起', 'Show fewer') : t(`展开全部 ${groups.length} 条`, `Show all ${groups.length}`)}
+            {all ? t('收起', 'Show fewer') : t(`展开全部 ${total} 条`, `Show all ${total}`)}
           </button>
         </div>
       )}
@@ -177,3 +210,54 @@ export function ProjectMeetingRisks({ pid }: { pid: string }) {
   );
 }
 export const useProjectMeetingRiskCount = (pid: string) => useMeetingAlerts().filter((a) => a.p.id === pid && !a.soft).length;
+
+/* REQ-065 · 我的待办:我负责的项目里,过了意见截止时间还没「汇总发确认」的轮 */
+export function RoundTodos() {
+  const { me, setView } = useStore();
+  const { lang, t } = useLang();
+  const alerts = useRoundAlerts();
+  const todos = useMemo(() => roundTodos(alerts, me), [alerts, me]);
+  if (!todos.length) return null;
+  return (
+    <div className="panel clip" style={{ marginBottom: 18, borderColor: '#f0c9c4' }} data-testid="round-todos">
+      <div className="panel-head" style={{ background: '#fff6f4' }}>
+        <span className="panel-title"><Icon name="flag" style={{ color: 'var(--danger)' }} />{t('汇总各方意见 · 发客户确认', 'Consolidate comments · send for confirmation')}
+          <span className="badge" style={{ background: 'var(--danger)', color: '#fff', marginLeft: 6 }}>{todos.length}</span>
+        </span>
+      </div>
+      {todos.map((a) => (
+        <div key={a.r.id} className="row-hover" data-testid="round-todo" data-pid={a.p.id}
+          style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 20px', borderTop: '1px solid var(--row-line)', cursor: 'pointer' }}
+          onClick={() => setView({ name: 'project', pid: a.p.id, tab: 'revisions', pkg: a.pi })}>
+          <div style={{ minWidth: 0, flex: 1 }}>
+            <Ell style={{ fontSize: 13, fontWeight: 600, color: 'var(--navy900)' }}>{a.p.name} · {svcName(a.pk.svc, lang)}</Ell>
+            <div style={{ fontSize: 11.5, color: 'var(--text2)' }}>{roundLine(a, lang, t)}</div>
+          </div>
+          <Icon name="back" size={15} style={{ transform: 'rotate(180deg)', color: 'var(--text2)' }} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/* 项目详情「概览 · 风险与受阻」里这个项目自己的修改记录提醒 */
+export function ProjectRoundRisks({ pid }: { pid: string }) {
+  const { setView } = useStore();
+  const { lang, t } = useLang();
+  const alerts = useRoundAlerts().filter((a) => a.p.id === pid);
+  return (
+    <>
+      {alerts.map((a) => (
+        <div key={`rr-${a.r.id}-${a.type}`} data-testid="risk-round" data-type={a.type} style={{ display: 'flex', gap: 12, padding: '15px 22px', borderBottom: '1px solid var(--row-line)', alignItems: 'flex-start' }}>
+          <span style={{ color: 'var(--danger)', flexShrink: 0, marginTop: 1, display: 'flex' }}><Icon name="alert" size={16} /></span>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: 13.5, fontWeight: 600 }}>{a.type === 'key' ? t('★ 重点修改', '★ Major change') : t('本轮意见未发确认', 'Round not sent for confirmation')}</div>
+            <div style={{ fontSize: 12, color: 'var(--text2)', marginTop: 2 }}>{svcName(a.pk.svc, lang)} · {roundLine(a, lang, t)}</div>
+          </div>
+          <button className="btn-line sm" style={{ flexShrink: 0 }} onClick={() => setView({ name: 'project', pid, tab: 'revisions', pkg: a.pi })}>{t('去看 →', 'Open →')}</button>
+        </div>
+      ))}
+    </>
+  );
+}
+export const useProjectRoundRiskCount = (pid: string) => useRoundAlerts().filter((a) => a.p.id === pid).length;

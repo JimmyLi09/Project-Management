@@ -26,7 +26,30 @@ export interface Revision {
   waivedAt?: number; waivedBy?: string; waiveReason?: string;
   by: string; at: number;       // 记录人、时间
   editedBy?: string; editedAt?: number;
+  /* ===== REQ-065:一轮一条(含各方意见)。带 v = 2 的是新记录;没有的是 REQ-063 的老记录,原样显示、原样计轮次 =====
+     新记录的 src 由原因推出来(有「客户意见 / 客户设计变更」= client,只有内部原因 = internal),
+     所以轮次、收费状态、Sales 待办、KPI 这些 REQ-063 的逻辑一行不用改。date = 小样发出日期。 */
+  v?: 2;
+  sample?: string;              // 对应的小样版本(如「第 2 版小样」)
+  sources?: RevSource[];        // 这一轮要收意见的来源(新建时从规则 + 本业务加过的来源带出,之后不跟着规则变)
+  parts?: RevPart[];            // 各方意见,一个来源一段
+  dueDate?: string; dueTime?: string;   // 意见截止(日期 + 时间)
+  causes?: RevCause[];          // 原因(多选)
+  key?: string;                 // 重点标注
+  count?: number;               // 共约几条
+  status?: RoundStatus;         // 收集各方意见 → 已发客户确认 → 客户已确认 · 制作中 → 已出图
+  sentAt?: number; sentBy?: string;
+  okAt?: number; okBy?: string;
+  outAt?: number; outBy?: string;
+  errors?: number;              // 出图时内部查出几处错误
+  late?: LateComment[];         // 发客户确认之后又来的意见(记到下一轮)
 }
+export type RevCause = 'client' | 'design' | 'pm' | 'prod';
+export type RoundStatus = 'collecting' | 'sent' | 'confirmed' | 'delivered';
+export interface RevSource { id: string; zh: string; en: string }
+export interface RevFile { id: string; name: string; size: number; by: string; at: number }
+export interface RevPart { src: string; text: string; date: string; none?: boolean; files?: RevFile[]; by?: string; at?: number }
+export interface LateComment { id: string; src: string; text: string; date: string; by: string; at: number; movedTo?: string }
 
 export interface ReasonMeeting { at: number; by: string; note: string; rounds: number }
 
