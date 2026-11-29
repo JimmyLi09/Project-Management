@@ -11,6 +11,7 @@ import { CalendarPlanner } from '@/features/schedule-planner/components/Calendar
 import { isLegacyCgiStages, stageName, type LocalDate, type StageDefinition, type StageSchedule } from '@/features/schedule-planner/domain/schedule';
 import type { ScheduleArchive } from '@/features/schedule-planner/domain/archives';
 import type { CalendarStage, Project, ScheduleStatus } from '@/lib/types';
+import { blockReason, gateEnforced, isStarting, missingMeetings } from '@/lib/meetings';
 import '@/features/schedule-planner/planner.css';
 
 /* ===== REQ-040: 日历式排期 =====
@@ -23,7 +24,7 @@ import '@/features/schedule-planner/planner.css';
    REQ-048 起这是唯一的排期视图(经典模式去掉了):保存时服务端把每个阶段写回成一行 pkg.schedule,
    待办 / KPI / 负载 / 报表 / 导出照旧读行。负责人、状态挂在行上,在这里直接改(不用等「保存」)。 */
 export default function CalendarScheduleTab({ p, pkgIdx }: { p: Project; pkgIdx: number }) {
-  const { dispatch, me, setToast, users } = useStore();
+  const { dispatch, me, setToast, users, meetingRules, since064 } = useStore();
   const { lang, t } = useLang();
   const who = useWho();
   const ed = canEditIn(me, p, 'schedule');   // REQ-051: 再过权限表
@@ -148,6 +149,8 @@ export default function CalendarScheduleTab({ p, pkgIdx }: { p: Project; pkgIdx:
   /* REQ-048:阶段行右边 = 这一行的负责人和状态(阶段 id = 行 id)。新加、还没保存的阶段没有行,先保存 */
   const assigneeNames = users.filter((x) => x.role !== 'viewer').map((x) => x.name);
   const STATUS: [ScheduleStatus, string, string][] = [['todo', '未开始', 'Not started'], ['wip', '进行中', 'In progress'], ['done', '已完成', 'Done'], ['block', '受阻', 'Blocked']];
+  /* REQ-064:这一行现在要开始,还缺哪几次会议(老项目不拦 = 空) */
+  const gateMiss = (ri: number) => (gateEnforced(p, pkg, since064) ? missingMeetings(p, pkg, ri, meetingRules) : []);
   function stageExtra(stage: StageSchedule) {
     const ri = pkg.schedule.findIndex((r) => r.id === stage.id);
     if (ri < 0) return <span style={{ color: 'var(--text2)' }}>{t('保存后可以指派负责人、改状态', 'Save first to assign an owner and set the status')}</span>;
@@ -166,10 +169,16 @@ export default function CalendarScheduleTab({ p, pkgIdx }: { p: Project; pkgIdx:
         ) : <b data-testid={`stage-owner-${stage.index}`}>{r.assignee ? who(r.assignee) : '—'}</b>}
         <span style={{ color: 'var(--text2)', marginLeft: 6 }}>{t('状态', 'Status')}</span>
         {rowEd ? (
-          <select value={r.status} data-testid={`stage-status-${stage.index}`}
-            onChange={(e) => dispatch(p.id, { type: 'setRowStatus', pkg: pkgIdx, idx: ri, status: e.target.value as ScheduleStatus })}>
-            {STATUS.map(([k, zh, en]) => <option key={k} value={k}>{t(zh, en)}</option>)}
-          </select>
+          <>
+            <select value={r.status} data-testid={`stage-status-${stage.index}`}
+              onChange={(e) => dispatch(p.id, { type: 'setRowStatus', pkg: pkgIdx, idx: ri, status: e.target.value as ScheduleStatus }, { onError: (m) => setToast(`⚠ ${m}`) })}>
+              {/* REQ-064:对应的会议没记录,「进行中 / 已完成」是灰的,旁边写原因 */}
+              {STATUS.map(([k, zh, en]) => <option key={k} value={k} disabled={!!gateMiss(ri).length && isStarting(r.status, k)}>{t(zh, en)}</option>)}
+            </select>
+            {!!gateMiss(ri).length && r.status !== 'wip' && r.status !== 'done' && (
+              <span data-testid={`stage-locked-${stage.index}`} style={{ color: 'var(--danger)', fontSize: 11.5, marginLeft: 6 }}>🔒 {blockReason(gateMiss(ri), lang)}</span>
+            )}
+          </>
         ) : <b data-testid={`stage-status-${stage.index}`}>{t(...(STATUS.find((x) => x[0] === r.status) || STATUS[0]).slice(1) as [string, string])}</b>}
       </>
     );

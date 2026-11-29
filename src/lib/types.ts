@@ -1,6 +1,7 @@
 /* ===== Shared domain types (mirrors validated prototype v9 data model) ===== */
 
 import type { ReasonMeeting, Revision } from './revisions';
+import type { GateOverride, Meeting } from './meetings';
 
 export type Role = 'director' | 'bd' | 'sales' | 'pm' | 'member' | 'viewer' | 'finance';
 
@@ -302,6 +303,11 @@ export interface ServicePackage {
   /* REQ-063:修改记录(客户 / 内部,一轮一条)和「已开原因会」。老数据没有,按空处理(lib/revisions.ts) */
   revisions?: Revision[];
   reasonMeeting?: ReasonMeeting;
+  /* REQ-064:交接会议卡在哪一行前(行 id;'' = 不卡)。新建业务时按规则记下,PD / BD 可以在项目里改;
+     老业务没有这一位 = 按规则里的「第几个阶段」现算。gateOverrides = 破例开工;addedAt = 这份业务什么时候加进项目的 */
+  gateRows?: { m12?: string; m3?: string };
+  gateOverrides?: GateOverride[];
+  addedAt?: number;
 }
 
 /* business record attached to a service package (Job Record / Project Registers).
@@ -405,6 +411,9 @@ export interface Project {
   /* REQ-062:跟项目 / 协助成员(新人实战)。不算负责 PM,不计 KPI / 积分。
      shadow = 只读;assist = 和编辑授权(perm)一样能改。 */
   trainees?: { name: string; mode: 'shadow' | 'assist'; at?: number; by?: string }[];
+  /* REQ-064:交接会议(M1 / M2 / M3 和从可选会议库加的)。只存「勾了哪几条、要点、哪几个业务一起开」;
+     模板在规则设置里。老项目没有这个字段 = 一次都没记(lib/meetings.ts) */
+  meetings?: Meeting[];
   /* REQ-062:上线后有过新指派 / 改派负责 PM 的时间 —— 只对这些项目提醒「某业务还没有到可协助的负责 PM」(不追溯) */
   capCheckAt?: number;
   /* 服务端读项目列表时现算的(不存库):哪些业务还没有到「可协助」的负责 PM */

@@ -18,6 +18,7 @@ import { isStageRow } from '@/lib/scheduleSync';
 import { useLang } from '@/lib/i18n';
 import { Icon, Pill, TM } from '../ui';
 import FragmentBar from '../FragmentBar';
+import MeetingsPanel, { GateStrip } from './MeetingsPanel';
 import type { Project } from '@/lib/types';
 
 export default function ScheduleTab({ p, pkgIdx, onExport, onPkg }: {
@@ -27,6 +28,8 @@ export default function ScheduleTab({ p, pkgIdx, onExport, onPkg }: {
   const all = pkgIdx < 0 || !p.packages[pkgIdx];
   return (
     <>
+      {/* REQ-064:交接会议放在排期的上方(整个项目的,不跟着业务标签切换) */}
+      <MeetingsPanel p={p} />
       <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap', alignItems: 'center', marginBottom: 14 }} data-testid="sched-tabs">
         <button className={`chip ${all ? 'active' : ''}`} onClick={() => onPkg(-1)} data-testid="sched-tab-all"
           style={all ? { background: 'var(--navy900)', borderColor: 'var(--navy900)' } : undefined}>
@@ -102,6 +105,9 @@ function PackageSchedule({ p, pkgIdx }: { p: Project; pkgIdx: number }) {
         <div style={{ flex: 1 }} />
         {slack}
       </div>
+
+      {/* REQ-064:这个业务的会议和阶段的关系、哪个阶段被卡住、破例开工 */}
+      <GateStrip p={p} pkgIdx={pkgIdx} />
 
       {/* REQ-012: 从别的项目 / 存过的模板导入这一份业务的排期(导入后日历按导入的阶段重建) */}
       {ed && <FragmentBar p={p} pkgIdx={pkgIdx} kind="schedule" />}

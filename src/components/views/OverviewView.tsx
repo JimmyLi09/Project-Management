@@ -14,6 +14,7 @@ import { useLang } from '@/lib/i18n';
 import { Avatar, Ell, healthColor, HM, Icon, Pill, ProgressBar } from '../ui';
 import type { Project } from '@/lib/types';
 import RevQuoteList from '../RevQuoteList';
+import { RiskBoard } from '../RiskBoard';
 
 export default function OverviewView() {
   const { projects, users, me, setView, go, openProject, rulesFor } = useStore();
@@ -181,6 +182,9 @@ export default function OverviewView() {
           {workflowTodos.length > 8 && <div style={{ padding: '10px 22px', fontSize: 12, color: 'var(--text2)', borderTop: '1px solid var(--row-line)' }}>{t(`还有 ${workflowTodos.length - 8} 项…`, `+${workflowTodos.length - 8} more…`)}</div>}
         </div>
       )}
+
+      {/* REQ-071:跨项目的「风险与受阻」—— 会议未开 / 破例开工(REQ-064);PM 只看到自己项目的 */}
+      <RiskBoard />
 
       {/* REQ-063:超过 48 小时还没出 revised quotation 的修改轮(只 PD / BD 看) */}
       {isFull(me) && <RevQuoteList mode="overdue" />}

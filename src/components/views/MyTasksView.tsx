@@ -15,6 +15,8 @@ import { useLang } from '@/lib/i18n';
 import { Avatar, Ell, HM, Icon, Pill, TM } from '../ui';
 import type { Project } from '@/lib/types';
 import RevQuoteList from '../RevQuoteList';
+import { MeetingTodos } from '../RiskBoard';
+import { blockReason, gateEnforced, missingMeetings } from '@/lib/meetings';
 
 const GRID = '24px 1fr 104px 92px 32px';
 
@@ -24,8 +26,15 @@ const daysLeftOf = (iso: string | null) => {
 };
 
 export default function MyTasksView() {
-  const { projects, me, dispatch, openProject, setView } = useStore();
+  const { projects, me, dispatch, openProject, setView, setToast, meetingRules, since064 } = useStore();
   const { lang, t } = useLang();
+  /* REQ-064:这一行是「未开始 → 完成」而它卡的会议还没记录 → 返回原因(空 = 可以勾) */
+  const gateWhy = (x: MyTask) => {
+    const pk = x.p.packages[x.pi];
+    if (!pk || x.r.status === 'wip' || x.r.status === 'done' || !gateEnforced(x.p, pk, since064)) return '';
+    const miss = missingMeetings(x.p, pk, x.i, meetingRules);
+    return miss.length ? blockReason(miss, lang) : '';
+  };
   /* REQ-052:只显示「已逾期」「本周内」两组;去掉「全部 / 进行中」和年份筛选,只留按项目搜索 */
   const [q, setQ] = useState('');
   const [sel, setSel] = useState<string | null>(null);
@@ -123,6 +132,9 @@ export default function MyTasksView() {
         </div>
       )}
 
+      {/* REQ-071 / 064:我负责的项目里,阶段快开始了会议还没记录 → 约会议 */}
+      <MeetingTodos />
+
       {/* REQ-063:修改轮标成应收费 → 这个项目的 Sales(没记 Sales 时所有 Sales)48 小时内出 revised quotation */}
       {me.role === 'sales' && <RevQuoteList mode="sales" />}
 
@@ -216,8 +228,9 @@ export default function MyTasksView() {
                 borderLeft: `3px solid ${active ? 'var(--navy700)' : over ? 'var(--danger)' : 'transparent'}`,
                 background: active ? 'var(--hover-bg)' : undefined,
               }}>
-                <button className={`ckbox ${rowEd ? '' : 'locked'}`}
-                  onClick={rowEd ? () => dispatch(x.p.id, { type: 'toggleDone', pkg: x.pi, idx: x.i }) : undefined} />
+                {/* REQ-064:对应的会议没记录,这个阶段不能在这里勾成完成(原因写在提示里) */}
+                <button className={`ckbox ${rowEd && !gateWhy(x) ? '' : 'locked'}`} title={gateWhy(x) || undefined} data-testid="task-ck" data-locked={gateWhy(x) ? '1' : '0'}
+                  onClick={rowEd && !gateWhy(x) ? () => dispatch(x.p.id, { type: 'toggleDone', pkg: x.pi, idx: x.i }, { onError: (m) => setToast(`⚠ ${m}`) }) : gateWhy(x) ? () => setToast(`🔒 ${gateWhy(x)}`) : undefined} />
                 <div style={{ minWidth: 0, cursor: 'pointer' }} onClick={() => setSel(x.p.id)}>
                   <Ell style={{ fontSize: 13, fontWeight: 500, display: 'flex', alignItems: 'center', gap: 6 }}>
                     {x.r.assignee && <Avatar name={x.r.assignee} size={20} />}

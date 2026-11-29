@@ -7,6 +7,8 @@ import { SVC } from '@/lib/templates';
 import { logZh } from '@/lib/logmsg';
 import { redactProject, redactProjects } from '@/lib/permRedact';
 import { checkOwner, withCapGaps } from '@/server/assignGate';
+import { getMeetingRules } from '@/server/meetingRules';
+import { stampGateRows } from '@/lib/meetings';
 
 export async function GET() {
   const user = await currentUser();
@@ -64,6 +66,9 @@ export async function POST(req: NextRequest) {
         }))
       : [],
   }, getEffectiveTemplate); // use PD/BD-edited templates when present
+  /* REQ-064:记下每个业务的交接会议卡在哪一行前(按规则里的「第几个阶段」) */
+  const mrules = getMeetingRules();
+  p.packages.forEach((pk) => stampGateRows(pk, mrules));
   /* REQ-062 派项目限制:选的负责 PM 要在项目的业务上到「可协助」(开关关着只提醒) */
   const warns: string[] = [];
   for (const o of p.owners || []) {
