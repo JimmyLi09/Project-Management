@@ -13,7 +13,8 @@ import { focusLabel, focusWantsArchived, matchFocus } from '@/lib/focus';
 import { DIFF, SVC, stageIdx, svcColor, svcName } from '@/lib/templates';
 import { diffTerm } from '@/lib/terms';
 import { useLang } from '@/lib/i18n';
-import { GateNote, useAssignCheck } from '../AssignHint';
+import TeamEditor, { checksFor, teamOk, useTeamLoad, type TeamValue } from '../TeamEditor';
+import { teamLine } from '@/lib/team067';
 import { Avatar, AvatarStack, Ell, HM, Icon, Pill, ProgressBar } from '../ui';
 import type { Project } from '@/lib/types';
 
@@ -250,6 +251,7 @@ function CompactCard({ p, onOpen }: { p: Project; onOpen: () => void }) {
             <ArchTag p={p} />{p.name}
           </Ell>
           <Ell style={{ fontSize: 11.5, color: 'var(--text2)' }}>{p.client || '—'}</Ell>
+          {teamLine(p, lang) && <div data-testid="card-team"><Ell style={{ fontSize: 11.5, color: 'var(--text2)' }}>{teamLine(p, lang)}</Ell></div>}
           <InvTag p={p} />
         </div>
         <Pill m={HM[h]} />
@@ -344,6 +346,7 @@ function ProjectList({ list, onOpen }: { list: Project[]; onOpen: (id: string) =
                 <ArchTag p={p} />{p.name}
               </Ell>
               <Ell style={{ fontSize: 11.5, color: 'var(--text2)' }}>{p.client || '—'}</Ell>
+              {teamLine(p, lang) && <div data-testid="list-team"><Ell style={{ fontSize: 11.5, color: 'var(--text2)' }}>{teamLine(p, lang)}</Ell></div>}
               <InvTag p={p} />
             </div>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, minWidth: 0 }}>
@@ -418,6 +421,7 @@ function ProjectCard({ p, onOpen }: { p: Project; onOpen: () => void }) {
         <div>
           <div style={{ fontSize: 16, fontWeight: 600, color: 'var(--navy900)' }}><ArchTag p={p} />{p.name}</div>
           <div style={{ fontSize: 12.5, color: 'var(--text2)', marginTop: 2 }}>{p.client || '—'}</div>
+          {teamLine(p, lang) && <div style={{ fontSize: 12, color: 'var(--text2)', marginTop: 2 }} data-testid="card-team">{teamLine(p, lang)}</div>}
           <InvTag p={p} />
         </div>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
@@ -455,7 +459,10 @@ export function NewProjectModal({ onClose }: { onClose: () => void }) {
   const [client, setClient] = useState('');
   const [quotationNo, setQuotationNo] = useState('');   // REQ-031
   const [services, setServices] = useState<string[]>(['cgi']);
-  const [owners, setOwners] = useState(me.role === 'pm' ? me.name : '');
+  /* REQ-067:PD / BD(含 FW)建项目时定复杂度(必选)、负责 PM、后备 PM;Sales 不选 PM(交接提交后 PD / BD 指派) */
+  const canPick = me.role === 'director' || me.role === 'bd';
+  const [team, setTeam] = useState<TeamValue>({ complexity: '', lead: '', backup: '', reason: '' });
+  const load = useTeamLoad(undefined, canPick ? services : []);
   const [engineer, setEngineer] = useState('');   // REQ-043
   const [difficulty, setDifficulty] = useState('medium');
   const [start, setStart] = useState(isoDate(new Date()));
@@ -485,7 +492,8 @@ export function NewProjectModal({ onClose }: { onClose: () => void }) {
     setBusy(true);
     const p = await createProject({
       name: name.trim(), client, quotationNo: quotationNo.trim(), services,
-      owners: owners.split(',').map((s) => s.trim()).filter(Boolean),
+      owners: canPick ? (team.lead ? [team.lead] : []) : [],
+      ...(canPick ? { complexity: team.complexity, backupPm: team.backup, teamReason: team.reason } : {}),
       engineer: engineer.trim(),
       includeInterior: interiorAsk && includeInterior,
       difficulty, start, delivery, buffer,
@@ -496,11 +504,8 @@ export function NewProjectModal({ onClose }: { onClose: () => void }) {
     if (p) { onClose(); openProject(p.id); }
   }
 
-  const pmNames = users.filter((u) => u.role === 'pm' || u.role === 'director' || u.role === 'bd').map((u) => u.name);
-  /* REQ-062:选的负责 PM 要在项目的业务上到「可协助」(派项目限制;开关关着只提醒) */
-  const ownerList = owners.split(',').map((x) => x.trim()).filter(Boolean);
-  const chk = useAssignCheck({ svcs: services }, ownerList);
-  const ownerBlocked = ownerList.some((n) => chk.results[n]?.blocked);
+  /* REQ-062 / 067:负责 PM 的等级检查在「复杂度和负责 / 后备 PM」里(和项目里同一套,派项目限制关着只提醒) */
+  const ownerBlocked = canPick && !teamOk(checksFor(load, team, services, true), team);
   /* REQ-043: 工程师是项目级指派,一个项目一个人。候选名单取 member(平台里
      「工程师 / 团队成员」就是这个角色),PM 也允许 —— 小项目常常 PM 自己兼。 */
   const engNames = users.filter((u) => u.role === 'member' || u.role === 'pm').map((u) => u.name);
@@ -588,12 +593,12 @@ export function NewProjectModal({ onClose }: { onClose: () => void }) {
 
         <Section zh="④ 项目属性" en="④ Project attributes" />
         <div className="two">
-          <div className="field">
-            <label>{t('负责 PM(逗号分隔多人)', 'PM (comma-separated)')}</label>
-            <input value={owners} onChange={(e) => setOwners(e.target.value)} placeholder={pmNames.slice(0, 2).join(', ') || '张三, 李四'} list="pm-names" />
-            <datalist id="pm-names">{pmNames.map((n) => <option key={n} value={n} />)}</datalist>
-            {ownerList.map((n) => <GateNote key={n} name={n} r={chk.results[n]} gate={chk.gate} testid="np-gate" />)}
-          </div>
+          {!canPick && (
+            <div className="field">
+              <label>{t('负责 PM', 'Lead PM')}</label>
+              <div className="msub" data-testid="np-pm-note" style={{ marginTop: 6 }}>{t('建好后提交交接，由 PD / BD 指派负责 PM 和后备 PM。', 'Submit the handover after creating; PD / BD assign the lead and backup PM.')}</div>
+            </div>
+          )}
           {/* REQ-043: 指派谁,谁才看得见这个项目 —— 建项目时就填,省得工程师
               上来发现列表是空的。留空也行,之后在项目里补。 */}
           <div className="field">
@@ -611,6 +616,13 @@ export function NewProjectModal({ onClose }: { onClose: () => void }) {
           <div className="field"><label>{t('交付日(可空)', 'Delivery (optional)')}</label><input type="date" value={delivery} onChange={(e) => setDelivery(e.target.value)} /></div>
           <div className="field"><label>{t('Buffer 天数', 'Buffer days')}</label><input type="number" min={0} value={buffer} onChange={(e) => setBuffer(parseInt(e.target.value) || 0)} /></div>
         </div>
+        {/* REQ-067:复杂度 + 负责 PM + 后备 PM(只有 PD / BD 看得到) */}
+        {canPick && (
+          <>
+            <Section zh="⑤ 复杂度和负责 / 后备 PM" en="⑤ Complexity and lead / backup PM" />
+            <TeamEditor svcs={services} value={team} onChange={setTeam} load={load} allowNoLead />
+          </>
+        )}
         <div className="modal-actions">
           <button className="btn-line" onClick={onClose}>{t('取消', 'Cancel')}</button>
           <button className="btn-navy" onClick={submit} disabled={busy || ownerBlocked} data-testid="np-create">{busy ? t('创建中…', 'Creating…') : t('创建', 'Create')}</button>

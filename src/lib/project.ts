@@ -391,6 +391,8 @@ export function pendingWorkflowAction(p: Project, me: { name: string; role: stri
 
   if (h) {
     if (h.status === 'not_started' && commercial) return { key: 'handover', label: '发起交接', labelEn: 'Start handover' };
+    /* REQ-067:Sales 提交后还没指派 PM → PD / BD 指派;指派了 → 被指派的 PM(或 PD / BD)接单 */
+    if (h.status === 'submitted' && !h.assignedPmId) return full ? { key: 'assignPm', label: '指派负责 PM', labelEn: 'Assign the lead PM' } : null;
     if (h.status === 'submitted' && (me.name === h.assignedPmId || full)) return { key: 'accept', label: '接受交接', labelEn: 'Accept handover' };
     if (h.status === 'accepted') {
       const crDone = cr?.approval?.status === 'approved';

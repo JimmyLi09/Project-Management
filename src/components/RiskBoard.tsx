@@ -11,6 +11,8 @@
    REQ-066 加的:
    · 新版资料未处理 —— 已确认的资料又收到一版,还没选处理方式(负责 PM 的待办里同时有一条「处理新版资料」;处理后消失);
    · 待办里还有:选了「保持原日期」第二天客户还没回复;选了「另开变更单收费」Sales 48 小时内出 revised quotation。
+   REQ-067 加的:
+   · 没有后备 PM —— 标准 / 复杂项目没有指定后备 PM,合成一条显示个数;上线前的老项目还没定复杂度的一并列出(只有 PD / BD 看到)。
    一个项目一行(同一个项目缺几次会议合在一起写)。
    看得到哪些项目跟着项目列表走:PM 只有自己的项目,PD / BD(含 FW)、Sales 全部。点一下跳到项目的排期页。 */
 import React, { useMemo, useState } from 'react';
@@ -19,7 +21,8 @@ import { useLang } from '@/lib/i18n';
 import { meetingAlerts, meetingTodos, type MeetingAlert } from '@/lib/meetings';
 import { dueText, roundAlerts, roundTodos, statusIdx, STATUS, type RoundAlert } from '@/lib/revRounds';
 import { matAlerts, matQuoteTodos, matTodos, shortDay, type MatAlert } from '@/lib/delays';
-import { canQuoteRev } from '@/lib/permissions';
+import { canQuoteRev, isFull } from '@/lib/permissions';
+import { teamAlerts } from '@/lib/team067';
 import { projectSales } from '@/lib/revisions';
 import { svcName } from '@/lib/templates';
 import { fmtDate, parseISO } from '@/lib/project';
@@ -99,18 +102,52 @@ function groupAlerts(alerts: MeetingAlert[]): Group[] {
   return out.sort((a, b) => rank[a.type] - rank[b.type]);
 }
 
+/* REQ-067:没有后备 PM / 还没定复杂度(只有 PD / BD) */
+function TeamRow() {
+  const { projects, me, setView } = useStore();
+  const { t } = useLang();
+  const [open, setOpen] = useState(false);
+  const a = useMemo(() => teamAlerts(projects), [projects]);
+  if (!isFull(me) || (!a.noBackup.length && !a.noComplexity.length)) return null;
+  const list = [...a.noBackup.map((p) => ({ p, k: 'b' })), ...a.noComplexity.map((p) => ({ p, k: 'c' }))];
+  return (
+    <div data-testid="risk-item" data-type="team-backup" style={{ borderTop: '1px solid var(--row-line)' }}>
+      <div className="row-hover" style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 22px', cursor: 'pointer' }} onClick={() => setOpen(!open)}>
+        <span className="badge" style={{ flexShrink: 0, background: '#fdf1e6', color: '#b85c1e' }}>{t('没有后备 PM', 'No backup PM')}</span>
+        <div style={{ minWidth: 0, flex: 1, fontSize: 13 }} data-testid="team-alert-text">
+          {a.noBackup.length > 0 && <b style={{ color: 'var(--navy900)' }}>{t(`${a.noBackup.length} 个标准 / 复杂项目没有指定后备 PM`, `${a.noBackup.length} standard / complex project(s) have no backup PM`)}</b>}
+          {a.noBackup.length > 0 && a.noComplexity.length > 0 && <span style={{ color: 'var(--text2)' }}>{t('；', '; ')}</span>}
+          {a.noComplexity.length > 0 && <span style={{ color: 'var(--text2)' }}>{t(`${a.noComplexity.length} 个项目还没定复杂度（上线前就在做的不强制，由 PD / BD 补）`, `${a.noComplexity.length} project(s) have no complexity yet (earlier projects are not forced — PD / BD fill it in)`)}</span>}
+          <div style={{ fontSize: 11.5, color: 'var(--text2)' }}>{t('只有 PD / BD 看到 · 点开列出项目', 'PD / BD only · click to list the projects')}</div>
+        </div>
+        <span style={{ fontSize: 12, color: 'var(--info)', flexShrink: 0 }}>{open ? t('收起', 'Hide') : t('展开', 'Show')}</span>
+      </div>
+      {open && list.map(({ p, k }) => (
+        <div key={`${k}-${p.id}`} className="row-hover" data-testid="team-alert-project" data-pid={p.id} data-kind={k}
+          style={{ display: 'flex', gap: 10, padding: '7px 22px 7px 48px', fontSize: 12.5, cursor: 'pointer', borderTop: '1px dashed var(--row-line)' }}
+          onClick={() => setView({ name: 'project', pid: p.id, tab: 'overview' })}>
+          <Ell style={{ flex: 1, fontWeight: 600, color: 'var(--navy900)' }}>{p.name}</Ell>
+          <span style={{ color: 'var(--text2)' }}>{k === 'b' ? t('没有后备 PM', 'no backup PM') : t('没定复杂度', 'complexity not set')}</span>
+          <span style={{ color: 'var(--info)' }}>{t('去指派 →', 'Assign →')}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function RiskBoard() {
-  const { setView } = useStore();
+  const { setView, projects, me } = useStore();
   const { lang, t } = useLang();
+  const teamN = useMemo(() => { if (!isFull(me)) return 0; const a = teamAlerts(projects); return a.noBackup.length || a.noComplexity.length ? 1 : 0; }, [projects, me]);
   const alerts = useMeetingAlerts();
   const groups = useMemo(() => groupAlerts(alerts), [alerts]);
   const rounds = useRoundAlerts();
   const matAll = useMatAlerts();
   const mats = useMemo(() => matAll.filter((a) => a.type === 'new'), [matAll]);
   const [all, setAll] = useState(false);
-  if (!groups.length && !rounds.length && !mats.length) return null;
+  if (!groups.length && !rounds.length && !mats.length && !teamN) return null;
   const hard = groups.filter((g) => g.type !== 'soft').length + rounds.length + mats.length;
-  const total = groups.length + rounds.length + mats.length;
+  const total = groups.length + rounds.length + mats.length + teamN;
   const matsShown = all ? mats : mats.slice(0, 8);
   const roundsShown = all ? rounds : rounds.slice(0, Math.max(0, 8 - matsShown.length));
   const shown = all ? groups : groups.slice(0, Math.max(0, 8 - matsShown.length - roundsShown.length));
@@ -121,6 +158,7 @@ export function RiskBoard() {
           <span className="badge" data-testid="risk-count" style={{ background: hard ? 'var(--danger)' : 'var(--text2)', color: '#fff', marginLeft: 6 }}>{total}</span>
         </span>
       </div>
+      <TeamRow />
       {matsShown.map((a) => (
         <div key={`m-${a.c.id}`} className="row-hover" data-testid="risk-item" data-type="mat-new" data-pid={a.p.id}
           style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 22px', borderTop: '1px solid var(--row-line)', cursor: 'pointer' }}

@@ -11,6 +11,7 @@ import { gateCtx, withCapGaps } from '@/server/assignGate';
 import { currentKpiRules } from '@/server/kpiRules';
 import { meetCtx } from '@/server/meetingRules';
 import { getRoundRules } from '@/server/roundRules';
+import { teamCtx } from '@/server/teamGate';
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -71,6 +72,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
   const ctx = {
     tplForSvc: getEffectiveTemplate, gate: gateCtx, warns: [] as string[],
     meet: meetCtx(),   // REQ-064:交接会议的模板和上线时间(阶段要开始时查会议)
+    ...(body.type === 'setTeam' ? { team: teamCtx } : {}),   // REQ-067:指派负责 / 后备 PM 的检查
     ...(/Revision$|^setRevFee$|^reasonMeeting$|^round/.test(String(body.type)) ? { rev: currentKpiRules().rev, round: getRoundRules() } : {}),
   };
   try {

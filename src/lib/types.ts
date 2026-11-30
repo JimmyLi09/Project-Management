@@ -495,6 +495,11 @@ export interface Project {
   archivedBy?: string;
   archiveReason?: 'invoiced' | 'manual';
   dismissedRisks?: string[]; // risk keys the team has marked handled/ignored
+  /* REQ-067:复杂度(简单 / 标准 / 复杂,PD / BD 定;老项目没有 = 还没定)、后备 PM、
+     指派时「已带复杂项目」的破例记录(PD / BD 写的原因)。负责 PM = owners[0] */
+  complexity?: 'simple' | 'standard' | 'complex';
+  backupPm?: string;
+  teamOverrides?: { at: number; by: string; kind: 'complexLoad'; who: string; n: number; max: number; reason: string }[];
   /* REQ-066:延期记录(日期 / 原因 / 天数 / 处理 / 邮件)和「已确认的资料又来了新版本」。老项目没有 = 空 */
   delays?: DelayRec[];
   matChanges?: MatChange[];

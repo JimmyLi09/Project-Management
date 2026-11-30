@@ -19,7 +19,7 @@ import { pmClosed } from './closeout';
 export const canSeeModule = (u: Identity, m: PermModule) => permAllows(u, m, 'read');
 export const canEditModule = (u: Identity, m: PermModule) => permAllows(u, m, 'edit');
 /* 改某个项目的某一块内容:原有的 canEdit(PD / BD、负责人、编辑授权、项目工程师)且这一块可编辑 */
-export const canEditIn = (u: Identity, p: Project, m: PermModule) => canEdit(u, p) && canEditModule(u, m);
+export const canEditIn = (u: Identity, p: Project, m: PermModule) => (canEdit(u, p) || (m === 'schedule' && backupEdits(u, p))) && canEditModule(u, m);
 
 export interface Identity {
   name: string;
@@ -39,6 +39,11 @@ export const canEdit = (u: Identity, p: Project) => !isClosedApproach(p) &&   //
     || (p.trainees || []).some((t) => t.name === u.name && t.mode === 'assist'));   // REQ-062:协助成员和编辑授权一样能改
 
 export const canCommercial = (u: Identity, _p?: Project) => isFull(u) || u.role === 'sales';
+
+/* ===== REQ-067:后备 PM =====
+   能看到并操作这个项目的修改记录和排期(排期页上的交接会议也算),别的(清单、Job Record、项目信息……)只读。 */
+export const isBackup = (u: Identity, p: Pick<Project, 'backupPm'>) => !!p.backupPm && p.backupPm === u.name;
+export const backupEdits = (u: Identity, p: Project) => isBackup(u, p) && !isClosedApproach(p) && !pmLocked(u, p);
 
 /* ===== REQ-043: 项目可见性 —— PM / Engineer 只看自己的项目 =====
    收窄的只有 pm 与 member 这两个「干活的」角色。director / bd 本来就看全部;
@@ -66,6 +71,7 @@ export const isOnProject = (u: Identity, p: Project) =>
   || p.engineer === u.name
   || (p.perm || []).includes(u.name)
   || (p.trainees || []).some((t) => t.name === u.name)   // REQ-062:跟项目(只读)/ 协助成员
+  || isBackup(u, p)                                         // REQ-067:后备 PM
   || (p.packages || []).some((pk) => (pk.schedule || []).some((r) => r.assignee === u.name));
 
 /* REQ-054:售前记录(还没转正式的)只给看得到「AV 方案成本」模块的人;REQ-043 的范围照旧 ——
@@ -96,7 +102,7 @@ export const canMeta = (u: Identity, p: Project) => !isClosedApproach(p) && (can
 
 export const canRowEdit = (u: Identity, p: Project, row?: ScheduleRow) =>
   canEditModule(u, 'schedule') && !pmLocked(u, p)   // REQ-057:Engineer 改自己负责的那一行也一样拦
-  && (canEdit(u, p) || (u.role === 'member' && !!row && row.assignee === u.name));
+  && (canEdit(u, p) || backupEdits(u, p) || (u.role === 'member' && !!row && row.assignee === u.name));   // REQ-067:后备 PM
 
 export const canDecide = (u: Identity) => isFull(u);
 
@@ -106,7 +112,7 @@ export const canDecide = (u: Identity) => isFull(u);
    已出报价 / 客户已确认:Sales、PD / BD。免收:只有 PD / BD(要写原因)。
    REQ-057 进了开票 / 收尾,PM 端只读(pmLocked);REQ-051 走「项目列表」模块的编辑权限。 */
 export const canRecordRev = (u: Identity, p: Project) => !isClosedApproach(p) && !pmLocked(u, p)
-  && (isFull(u) || (p.owners || []).includes(u.name)) && canEditModule(u, 'projects');
+  && (isFull(u) || (p.owners || []).includes(u.name) || isBackup(u, p)) && canEditModule(u, 'projects');   // REQ-067:后备 PM 也能记
 export const canEditRev = (u: Identity, p: Project, r: Pick<Revision, 'by' | 'fee'>) => canRecordRev(u, p)
   && (isFull(u) || (r.by === u.name && (!r.fee || r.fee === 'free' || r.fee === 'due')));
 export const canQuoteRev = (u: Identity, p?: Project) => (isFull(u) || u.role === 'sales') && canEditModule(u, 'projects') && !(p && isClosedApproach(p));
