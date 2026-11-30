@@ -18,7 +18,7 @@ import { migrateProject050, report050, type Mig050Entry } from '@/lib/mig050';
 import { hw053, migrateProject053, report053, type Mig053Entry } from '@/lib/mig053';
 import { closeUserSessions, ensureUsageTables, pruneUsage } from './usageStore';
 import { ensureKb061, importMapIfMissing } from './kbStore';
-import { ensure062, prefillPmLevels, seed062 } from './trainStore';
+import { ensure062, ensure068, prefillPmLevels, seed062 } from './trainStore';
 import { APPROVE_058, apply058, LEGACY_058, MIG_058, plan058, report058, SYN_KEY as SYN_KEY_058 } from '@/lib/mig058';
 import { isApproach } from '@/lib/approach';
 import { applyMig054, approachFails, MIG054_DEFAULT_IDS, planMig054, report054 } from '@/lib/mig054';
@@ -1053,6 +1053,8 @@ function migrateSchema(d: Database.Database) {
   )`);
   /* REQ-062: 新人培训改版 —— users 加 pm_level / mentor / novice_start 三列,新表见 trainStore.ts;老的三张表不动 */
   ensure062(d);
+  /* REQ-068: 出关考核 —— 只加 4 张表(综合笔试、评审打分、试用期状态和记录),见 trainStore.ts */
+  ensure068(d);
   /* REQ-037: KPI 规则。和积分规则同一套做法 —— 只增不改,带生效日。 */
   d.exec(`CREATE TABLE IF NOT EXISTS kpi_rules (
     version INTEGER PRIMARY KEY AUTOINCREMENT,

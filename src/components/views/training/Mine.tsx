@@ -9,7 +9,9 @@ import { useLang } from '@/lib/i18n';
 import { useStore } from '../../store';
 import Markdown from '../../Markdown';
 import KbReader from '../../KbReader';
-import { TRAIN_BIZ, bizLabel, type PersonView, type StageView, type StepView } from '@/lib/train';
+import { TRAIN_BIZ, bizLabel, stageNo, type PersonView, type StageView, type StepView } from '@/lib/train';
+import { biSplit } from '@/lib/train068';
+import { NoviceBoard } from './Exit068';
 import type { KbDoc } from '@/lib/kb';
 import type { QuizQuestion } from '@/lib/training';
 import { KindTag, LvBadge, ScoreLine, StatusTag, fmtDay, stageLabel, stepStateText, trainAct, type Bundle } from './shared';
@@ -21,7 +23,7 @@ export function StageGrid({ v, sel, onSel }: { v: PersonView; sel: string | null
     <button key={s.key} onClick={() => onSel(s.key)} data-testid="stage-box" data-key={s.key} data-status={s.status}
       style={{ flex: 1, minWidth: 150, textAlign: 'left', padding: '10px 12px', borderRadius: 10, cursor: 'pointer',
         border: sel === s.key ? '2px solid var(--navy900)' : '1px solid var(--border)', background: s.status === 'locked' ? '#faf9f6' : '#fff', opacity: s.status === 'locked' ? 0.75 : 1 }}>
-      <div style={{ fontSize: 11.5, color: 'var(--text2)' }}>{lang === 'zh' ? `关 ${s.sid.slice(1)}` : `Stage ${s.sid.slice(1)}`}{s.due ? ` · ${t('建议', 'by')} ${fmtDay(s.due)}` : ''}</div>
+      <div style={{ fontSize: 11.5, color: 'var(--text2)' }}>{lang === 'zh' ? `关 ${stageNo(s.sid)}` : `Stage ${stageNo(s.sid)}`}{s.due ? ` · ${t('建议', 'by')} ${fmtDay(s.due)}` : ''}</div>
       <div style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--navy900)', margin: '3px 0 6px' }}>{lang === 'zh' ? s.def.zh : s.def.en || s.def.zh}</div>
       <StatusTag s={s} />
     </button>
@@ -114,11 +116,12 @@ function QuizModal({ stepKey, onClose, onDone }: { stepKey: string; onClose: () 
           </div>
         ) : qs && qs.map((q, i) => (
           <div key={q.id} style={{ padding: '10px 0', borderTop: '1px solid var(--row-line)' }}>
-            <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>{i + 1}. {q.q} {q.kind === 'multi' && <span style={{ fontSize: 11.5, color: 'var(--text2)' }}>{t('(多选)', '(multiple)')}</span>}</div>
+            <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>{i + 1}. {biSplit(q.q).zh} {q.kind === 'multi' && <span style={{ fontSize: 11.5, color: 'var(--text2)' }}>{t('(多选)', '(multiple)')}</span>}
+              {biSplit(q.q).en && <div style={{ fontWeight: 400, color: 'var(--text2)' }}>{biSplit(q.q).en}</div>}</div>
             {q.options.map((o) => (
               <label key={o.key} style={{ display: 'flex', gap: 8, fontSize: 13, padding: '3px 0', cursor: 'pointer' }}>
                 <input type={q.kind === 'multi' ? 'checkbox' : 'radio'} name={q.id} checked={(ans[q.id] || []).includes(o.key)} onChange={() => pick(q, o.key)} data-testid="quiz-opt" data-q={i} data-k={o.key} />
-                {o.text}
+                <span>{biSplit(o.text).zh}{biSplit(o.text).en && <span style={{ color: 'var(--text2)' }}> · {biSplit(o.text).en}</span>}</span>
               </label>
             ))}
           </div>
@@ -155,7 +158,7 @@ export function StageDetail({ v, s, b, readOnly, onData }: { v: PersonView; s: S
     const [txt, color] = stepStateText(st, t);
     const d = draft[st.key] || { note: '', project: '' };
     const projs = st.def.project ? b.myProjects[st.def.project].filter((p) => s.track === 'main' || p.bizs.includes(s.track)) : [];
-    const gateLocked = st.gate && !s.learnDone;
+    const gateLocked = st.gate && !s.gateOpen;
     return (
       <div key={st.key} data-testid="step-row" data-key={st.key} data-state={st.state} style={{ padding: '10px 0', borderTop: '1px solid var(--row-line)' }}>
         <div style={{ display: 'flex', gap: 10, alignItems: 'baseline', flexWrap: 'wrap' }}>
@@ -272,20 +275,22 @@ export function PersonHeader({ v }: { v: PersonView }) {
     <div className="panel" style={{ padding: '14px 18px', display: 'flex', gap: 16, alignItems: 'center', flexWrap: 'wrap' }} data-testid="novice-head">
       <div>
         <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--navy900)' }}>{v.user}</div>
-        <div style={{ fontSize: 12, color: 'var(--text2)' }}>
-          {v.novice ? t(`新人期 ${fmtDay(v.noviceStart)} 开始`, `Induction since ${fmtDay(v.noviceStart)}`) : t('新人期之外加开的业务', 'Extra services outside the induction')}
+        <div style={{ fontSize: 12, color: 'var(--text2)' }} data-testid="novice-week">
+          {v.novice && v.exit && v.exit.status === 'novice' ? t(`新人期 · 第 ${v.exit.week} 周 / 共 ${v.exit.weeks} 周 · 入职 ${fmtDay(v.noviceStart)}`, `Induction · week ${v.exit.week} of ${v.exit.weeks} · started ${fmtDay(v.noviceStart)}`)
+            : v.novice ? t(`新人期 ${fmtDay(v.noviceStart)} 开始`, `Induction since ${fmtDay(v.noviceStart)}`) : t('新人期之外加开的业务', 'Extra services outside the induction')}
           {v.mentor ? ` · ${t('带教人', 'Mentor')} ${v.mentor}` : ''}
         </div>
       </div>
       {v.selected.length > 0 && (
         <div style={{ fontSize: 12.5 }}>
-          {t('新人期业务:', 'Induction services: ')}<b>{v.selected.map((x) => bizLabel(x, lang)).join(lang === 'zh' ? '、' : ', ')}</b>
+          {t('主业务:', 'Main services: ')}<b>{v.selected.map((x) => bizLabel(x, lang)).join(lang === 'zh' ? '、' : ', ')}</b>
           <span style={{ color: 'var(--text2)' }}> · {t(`${v.assistCount} 个到可协助、${v.independentCount} 个到可独立`, `${v.assistCount} at Can assist, ${v.independentCount} independent`)}</span>
         </div>
       )}
       <div style={{ flex: 1 }} />
-      {v.noviceDone && <span className="badge" data-testid="novice-done" style={{ background: '#e6f2ec', color: '#0f6a48', fontSize: 12.5 }}>🎓 {t('新人期已完成', 'Induction complete')}</span>}
-      {!v.noviceDone && v.novice && <span style={{ fontSize: 11.5, color: 'var(--text2)', maxWidth: 360 }}>{t('完成条件:所选业务都到「可协助」,并且至少 1 个到「可独立」。', 'Done when every chosen service is at “Can assist” and at least one is “Independent”.')}</span>}
+      {v.exit?.status === 'confirmed' && <span className="badge" data-testid="novice-done" style={{ background: '#e6f2ec', color: '#0f6a48', fontSize: 12.5 }}>🎓 {t('已转正', 'Confirmed')}</span>}
+      {v.exit?.status === 'ended' && <span className="badge" data-testid="novice-ended" style={{ background: '#f1efea', color: '#5b564c', fontSize: 12.5 }}>{t('试用已结束', 'Probation ended')}</span>}
+      {v.exit?.status === 'novice' && <span style={{ fontSize: 11.5, color: 'var(--text2)', maxWidth: 380 }}>{t('转正条件:7 个业务都到「了解」、主业务都到「可协助」、至少 1 个「可独立」、3 个必修模块通过,再通过出关考核三项。', 'To be confirmed: all 7 services at “Aware”, main services at “Can assist”, at least one “Independent”, the 3 compulsory modules passed — then pass all three exit assessments.')}</span>}
     </div>
   );
 }
@@ -310,8 +315,12 @@ export default function MyTraining({ b, onData, legacy }: { b: Bundle; onData: (
               </div>
             );
           })()}
-          <StageGrid v={v} sel={cur?.key || null} onSel={setSel} />
-          {cur && <StageDetail v={v} s={cur} b={b} onData={onData} />}
+          {v.novice
+            ? <NoviceBoard v={v} b={b} sel={cur?.key || null} onSel={setSel} onData={onData} detail={cur ? <StageDetail v={v} s={cur} b={b} onData={onData} /> : null} />
+            : <>
+                <StageGrid v={v} sel={cur?.key || null} onSel={setSel} />
+                {cur && <StageDetail v={v} s={cur} b={b} onData={onData} />}
+              </>}
         </>
       ) : (
         <div className="panel" style={{ padding: 26, textAlign: 'center', color: 'var(--text2)', fontSize: 13 }} data-testid="no-novice">

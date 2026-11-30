@@ -13,6 +13,8 @@ import {
   type Promo, type RubricKey, type StepKind, type TStage, type TStep, type TrainConfig,
 } from '@/lib/train';
 import { BOOL_OPTIONS, QUESTION_KINDS, type QuestionKind, type QuizQuestion } from '@/lib/training';
+import { stageNo } from '@/lib/train';
+import { AssessorsCard, ContentCard, ExitCard } from './Paths068';
 import { card, fieldL, td, th, trainAct, type Bundle } from './shared';
 
 const rid = () => Math.random().toString(36).slice(2, 8);
@@ -118,6 +120,11 @@ function StepEditor({ st, gate, onChange, onRemove }: { st: TStep; gate: boolean
           <option value="owner">{t('关联负责的项目', 'Led project')}</option>
         </select>
       )}
+      {st.kind === 'task' && !gate && (
+        <label style={{ fontSize: 11.5, display: 'flex', gap: 4, alignItems: 'center' }} title={t('例如现场任务:要等有现场才能做,可以先考评估;过关还是要它', 'E.g. an on-site task that has to wait for a site visit: the assessment can be taken first, but the stage still needs it')}>
+          <input type="checkbox" checked={!!st.late} onChange={(e) => onChange({ ...st, late: e.target.checked || undefined })} />{t('不卡评估', 'Does not block the assessment')}
+        </label>
+      )}
       <button className="btn-line sm danger" onClick={onRemove} title={t('从关卡里去掉', 'Remove from the stage')}>✕</button>
     </div>
   );
@@ -149,7 +156,7 @@ function StageCard({ track, s, b, edit, onEdit, onQuiz }: { track: string; s: TS
         </div>
       ) : (
         <div style={{ display: 'flex', gap: 8, alignItems: 'baseline', marginBottom: 4 }}>
-          <b style={{ fontSize: 13.5, color: 'var(--navy900)' }}>{lang === 'zh' ? `关 ${s.id.slice(1)} ${s.zh}` : `Stage ${s.id.slice(1)} ${s.en || s.zh}`}</b>
+          <b style={{ fontSize: 13.5, color: 'var(--navy900)' }}>{lang === 'zh' ? `关 ${stageNo(s.id)} ${s.zh}` : `Stage ${stageNo(s.id)} ${s.en || s.zh}`}</b>
           <span style={{ fontSize: 11.5, color: 'var(--text2)' }}>{t(`建议第 ${s.dueDay} 天`, `by day ${s.dueDay}`)} · {lang === 'zh' ? s.upZh : s.upEn || s.upZh}</span>
         </div>
       )}
@@ -204,11 +211,15 @@ export default function Paths({ b, onData }: { b: Bundle; onData: (b: Bundle) =>
       </div>
       <div className="panel" style={card}>
         <div style={{ fontSize: 12, color: 'var(--text2)', lineHeight: 1.7 }}>
-          {t('规则:关 0、关 1 所有人都一样;关 2 – 4 每个所选业务各走一遍,业务之间互不卡。一关之内学习步骤顺序自由,做完才能约过关评估,评估全部通过才算过关。建议完成时间 = 新人期开始日 + 天数,超过只提醒。', 'Rules: stages 0 and 1 are the same for everyone; stages 2 – 4 run once per chosen service, and services do not block each other. Within a stage the learning steps can be done in any order; the assessment opens once they are done, and every assessment must pass. Suggested date = induction start + days; overruns only trigger a reminder.')}
+          {t('规则:关 0、关 1 所有人都一样。关 2 是全业务轮岗 —— 在新人期的人 7 个业务都要过(读 B、C、D + 小测验,到「了解」);关 3 主业务实战(3-1 跟项目、3-2 独立带项目)只走入职定级选的 2 – 3 个主业务,和关 2 同时进行,业务之间互不卡。一关之内学习步骤顺序自由,做完才能约过关评估,评估全部通过才算过关。建议完成时间 = 新人期开始日 + 天数,超过只提醒。最后是出关考核(见下面)。', 'Rules: stages 0 and 1 are the same for everyone. Stage 2 is the rotation — anyone in the induction goes through all 7 services (read B, C, D + a quiz, to reach “Aware”). Stage 3, main services in practice (3-1 shadow a project, 3-2 run a project), covers only the 2 – 3 main services chosen at placement, runs alongside stage 2, and services do not block each other. Within a stage the learning steps can be done in any order; the assessment opens once they are done, and every assessment must pass. Suggested date = induction start + days; overruns only trigger a reminder. The exit assessment (below) comes last.')}
         </div>
       </div>
 
       <RubricsCard b={b} admin={admin} save={save} />
+      {/* REQ-068:出关考核的参数和题库、必修模块 / 案例 / 复盘的内容、带教人和评审人 */}
+      <ExitCard b={b} admin={admin} save={save} onQuiz={setQuiz} onData={onData} />
+      <ContentCard b={b} admin={admin} save={save} />
+      <AssessorsCard b={b} admin={admin} save={save} />
       <PromoCard b={b} admin={admin} save={save} />
       {quiz && <QuizEditor stepKey={quiz} admin={admin} onClose={() => setQuiz(null)} onSaved={refresh} />}
     </div>

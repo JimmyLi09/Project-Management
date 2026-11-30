@@ -171,7 +171,10 @@ export default function Matrix({ b, onData }: { b: Bundle; onData: (b: Bundle) =
                   </td>
                   <td style={{ ...td, fontSize: 12, minWidth: 150 }}>
                     {r.noviceStart != null
-                      ? <span data-testid="novice-cell">{r.noviceDone ? <b style={{ color: '#0f6a48' }}>{t('已完成', 'Done')}</b> : r.selected.length ? t(`${r.selected.length} 个业务 · ${r.assistCount} 个到可协助`, `${r.selected.length} services · ${r.assistCount} at Can assist`) : t(`${fmtDay(r.noviceStart)} 开始 · 待定级`, `Since ${fmtDay(r.noviceStart)} · awaiting placement`)}
+                      ? <span data-testid="novice-cell" data-status={r.exit?.status || ''}>{r.exit?.status === 'confirmed' ? <b style={{ color: '#0f6a48' }}>🎓 {t(`已转正 ${fmtDay(r.exit.at)}`, `Confirmed ${fmtDay(r.exit.at)}`)}</b>
+                          : r.exit?.status === 'ended' ? <span style={{ color: 'var(--text2)' }}>{t(`试用结束 ${fmtDay(r.exit.at)}`, `Probation ended ${fmtDay(r.exit.at)}`)}</span>
+                          : r.exit?.status === 'novice' && r.selected.length ? <>{t(`第 ${r.exit.week} / ${r.exit.weeks} 周 · ${r.exit.aware} / 7 了解 · ${r.assistCount} / ${r.selected.length} 可协助`, `Week ${r.exit.week} / ${r.exit.weeks} · ${r.exit.aware} / 7 Aware · ${r.assistCount} / ${r.selected.length} Can assist`)}{r.exit.overdueDays > 0 && <b style={{ color: '#98342b' }}> · {t('还没出关', 'not through yet')}</b>}</>
+                          : r.noviceDone ? <b style={{ color: '#0f6a48' }}>{t('已完成', 'Done')}</b> : r.selected.length ? t(`${r.selected.length} 个业务 · ${r.assistCount} 个到可协助`, `${r.selected.length} services · ${r.assistCount} at Can assist`) : t(`${fmtDay(r.noviceStart)} 开始 · 待定级`, `Since ${fmtDay(r.noviceStart)} · awaiting placement`)}
                           {r.overdueDays > 0 && <span style={{ color: '#98342b' }}> · {t(`超 ${r.overdueDays} 天`, `${r.overdueDays}d late`)}</span>}</span>
                       : admin && r.role === 'pm'
                         ? <button className="btn-line sm" style={{ whiteSpace: 'nowrap' }} data-testid="start-novice" disabled={!r.mentor} title={!r.mentor ? t('先指定带教人', 'Assign a mentor first') : ''}

@@ -15,10 +15,12 @@
 import type Database from 'better-sqlite3';
 import {
   DEFAULT_COURSES_NOTE, LEVELS, PM_LEVELS, RUBRIC_KEYS, STAGE_TARGET, TRAIN_BIZ_KEYS, defaultBizStages, defaultConfig, isTrainBiz,
-  personView, pmLevelFromPosition, readyToPass,
+  personView, pmLevelFromPosition, readyToPass, rotStage,
   type Assess, type Course, type KbIndex, type PersonView, type Placement, type Promo, type QuizInfo, type StageId, type StepKind,
   type TStage, type TStep, type TrainConfig, type TrainData,
 } from '@/lib/train';
+import { BANK_SETS, bankKeyOf, exitView, type ExamAttempt, type ExitData, type PanelScore, type ProbStatus, type Probation } from '@/lib/train068';
+import { DEFAULT_ASSESSORS, DEFAULT_EXIT, DEFAULT_MODULES, type Assessors, type Bi, type ExitCfg, type RubricX, type TModule } from '@/lib/train068cfg';
 import type { QuizQuestion } from '@/lib/training';
 
 type Db = Database.Database;
@@ -53,8 +55,29 @@ export function ensure062(d: Db) {
   `);
 }
 
-/* ── 配置:一部分一行。首次启动写预置,已有的不重复建 ── */
-const CONFIG_PARTS = ['main', 'biz', 'rubrics', 'pass', 'courses', 'coursesNote', 'promo'] as const;
+/* REQ-068 新加的表(只加表):
+   - tr_exam           出关考核综合笔试的每一次:抽到的题(连答案一起存一份快照,判分不受后来改题影响)、开始 / 截止 / 交卷时间、成绩
+   - tr_panel          综合案例演练每位评审各自的打分(都打完才出结果,结果记在 tr_assess 那一条上)
+   - tr_probation      试用期状态:extended 延长到哪天 / confirmed 已转正 / ended 试用结束;没有这一行 = 正常在新人期
+   - tr_probation_log  每次变化的记录
+   必修模块、案例、复盘、笔试的结果都记在 REQ-062 的 tr_assess 里(key = mod.<id> / exit.case / exit.retro / exit.exam)。 */
+export function ensure068(d: Db) {
+  d.exec(`
+    CREATE TABLE IF NOT EXISTS tr_exam (id INTEGER PRIMARY KEY AUTOINCREMENT, user TEXT NOT NULL, qs TEXT NOT NULL, started_at INTEGER NOT NULL, due_at INTEGER NOT NULL,
+      done_at INTEGER, right_n INTEGER, total INTEGER NOT NULL, score INTEGER, passed INTEGER, late INTEGER NOT NULL DEFAULT 0);
+    CREATE INDEX IF NOT EXISTS tr_exam_user ON tr_exam(user);
+    CREATE TABLE IF NOT EXISTS tr_panel (assess_id INTEGER NOT NULL, reviewer TEXT NOT NULL, scores TEXT NOT NULL, comment TEXT NOT NULL DEFAULT '', at INTEGER NOT NULL, PRIMARY KEY (assess_id, reviewer));
+    CREATE TABLE IF NOT EXISTS tr_probation (user TEXT PRIMARY KEY, status TEXT NOT NULL, at INTEGER NOT NULL, by TEXT NOT NULL DEFAULT '', until INTEGER, note TEXT NOT NULL DEFAULT '');
+    CREATE TABLE IF NOT EXISTS tr_probation_log (id INTEGER PRIMARY KEY AUTOINCREMENT, user TEXT NOT NULL, action TEXT NOT NULL, at INTEGER NOT NULL, by TEXT NOT NULL DEFAULT '', until INTEGER, note TEXT NOT NULL DEFAULT '');
+  `);
+}
+
+/* ── 配置:一部分一行。首次启动写预置,已有的不重复建 ──
+   REQ-068 多 4 个部分(rot 关 2 全业务轮岗、modules 必修模块、exit 出关考核、assessors 带教人 / 评审人名单):
+   默认值在代码里,升级不写库,PD / BD 保存了才有这一行。
+   rot:原来 biz 里的关 2 定义留着不动(旧代码还认),新代码的关 2 只读 rot(没有这一行 = 默认的轮岗定义)。 */
+const SEED_PARTS = ['main', 'biz', 'rubrics', 'pass', 'courses', 'coursesNote', 'promo'] as const;
+const CONFIG_PARTS = [...SEED_PARTS, 'rot', 'modules', 'exit', 'assessors'] as const;
 export type ConfigPart = typeof CONFIG_PARTS[number];
 export const isConfigPart = (x: unknown): x is ConfigPart => (CONFIG_PARTS as readonly string[]).includes(x as string);
 
@@ -62,7 +85,7 @@ export function seed062(d: Db, now: number, by = '系统 System'): string[] {
   const def = defaultConfig();
   const added: string[] = [];
   const ins = d.prepare('INSERT OR IGNORE INTO tr_config (key, value, updated_at, updated_by) VALUES (?, ?, ?, ?)');
-  for (const k of CONFIG_PARTS) if (ins.run(k, JSON.stringify(def[k]), now, by).changes) added.push(k);
+  for (const k of SEED_PARTS) if (ins.run(k, JSON.stringify(def[k]), now, by).changes) added.push(k);
   return added;
 }
 
@@ -70,8 +93,18 @@ export function getConfig(d: Db): TrainConfig {
   const def = defaultConfig();
   const rows = d.prepare('SELECT key, value FROM tr_config').all() as { key: string; value: string }[];
   const cfg = { ...def } as TrainConfig;
-  for (const r of rows) if (isConfigPart(r.key)) (cfg as unknown as Record<string, unknown>)[r.key] = j(r.value, def[r.key]);
-  for (const b of TRAIN_BIZ_KEYS) if (!cfg.biz[b]) cfg.biz[b] = defaultBizStages(b);
+  let rot: Record<string, TStage> = {};
+  for (const r of rows) {
+    if (r.key === 'rot') rot = j(r.value, {});
+    else if (isConfigPart(r.key)) (cfg as unknown as Record<string, unknown>)[r.key] = j(r.value, (def as unknown as Record<string, unknown>)[r.key]);
+  }
+  for (const b of TRAIN_BIZ_KEYS) {
+    const st = cfg.biz[b] || defaultBizStages(b);
+    cfg.biz[b] = [rot[b] || rotStage(b), ...st.filter((x) => x.id !== 's2')];
+  }
+  if (!Array.isArray(cfg.modules) || !cfg.modules.length) cfg.modules = def.modules;
+  cfg.exit = { ...def.exit, ...cfg.exit, exam: { ...def.exit.exam, ...(cfg.exit?.exam || {}) }, case: { ...def.exit.case, ...(cfg.exit?.case || {}) }, retro: { ...def.exit.retro, ...(cfg.exit?.retro || {}) } };
+  cfg.assessors = { ...def.assessors, ...(cfg.assessors || {}) };
   return cfg;
 }
 
@@ -86,6 +119,7 @@ function cleanStep(x: unknown, gate: boolean): TStep {
   if (kind === 'docset') { out.biz = str(s.biz, 20) || 'cur'; out.sec = str(s.sec, 2); }
   if (kind === 'present' || kind === 'sim') out.rubric = (RUBRIC_KEYS as string[]).includes(String(s.rubric)) ? s.rubric : kind === 'present' ? 'present' : 'simBrief';
   if (kind === 'task' && (s.project === 'shadow' || s.project === 'assist' || s.project === 'owner')) out.project = s.project;
+  if (kind === 'task' && s.late) out.late = true;
   if (kind === 'quiz' && s.passScore != null && Number.isFinite(Number(s.passScore))) out.passScore = Math.max(0, Math.min(100, Math.round(Number(s.passScore))));
   return out;
 }
@@ -102,8 +136,58 @@ function cleanStages(x: unknown, ids: StageId[]): TStage[] {
       upZh: str(s.upZh, 120), upEn: str(s.upEn, 120), steps, gate };
   });
 }
+const bi = (x: unknown, n: number): Bi => ({ zh: str((x as Bi)?.zh, n), en: str((x as Bi)?.en, n) });
+function cleanRubricX(x: unknown, min: number): RubricX {
+  const items = (Array.isArray((x as RubricX)?.items) ? (x as RubricX).items : []).slice(0, 8).map((it) => {
+    const an = Array.isArray(it?.a) ? it.a : [];
+    return { ...bi(it, 300), a: [bi(an[0], 200), bi(an[1], 200), bi(an[2], 200)] as [Bi, Bi, Bi] };
+  }).filter((it) => it.zh || it.en);
+  if (items.length < min) throw new Error(`评分表至少要 ${min} 项 / A scoring sheet needs at least ${min} item(s)`);
+  return { items };
+}
+const int = (x: unknown, lo: number, hi: number, what: string) => {
+  const n = Number(x);
+  if (!Number.isInteger(n) || n < lo || n > hi) throw new Error(`${what}要填 ${lo} – ${hi} 的整数 / ${what}: a whole number from ${lo} to ${hi}`);
+  return n;
+};
+const names = (x: unknown) => [...new Set((Array.isArray(x) ? x : []).map((n) => str(n, 60)).filter(Boolean))].slice(0, 30);
 export function cleanPart(part: ConfigPart, v: unknown): unknown {
   switch (part) {
+    case 'rot': {
+      const o = (v || {}) as Record<string, unknown>;
+      return Object.fromEntries(TRAIN_BIZ_KEYS.map((b) => [b, cleanStages([o[b] ?? rotStage(b)], ['s2'])[0]]));
+    }
+    case 'modules': {
+      const arr = (Array.isArray(v) ? v : []).slice(0, 8).map((m0) => {
+        const m = (m0 || {}) as Partial<TModule>;
+        const id = str(m.id, 20).replace(/[^A-Za-z0-9_-]/g, '') || 'm' + Math.random().toString(36).slice(2, 7);
+        return { id, ...bi(m, 80), descZh: str(m.descZh, 300), descEn: str(m.descEn, 300), briefZh: str(m.briefZh, 8000), briefEn: str(m.briefEn, 8000), rubric: cleanRubricX(m.rubric, 1), keyZh: str(m.keyZh, 8000), keyEn: str(m.keyEn, 8000) } as TModule;
+      });
+      if (!arr.length) throw new Error('至少要有 1 个必修模块 / At least one compulsory module is needed');
+      if (new Set(arr.map((m) => m.id)).size !== arr.length) throw new Error('模块 id 重复 / Duplicate module id');
+      if (arr.some((m) => !m.zh || !m.en)) throw new Error('模块名称中英文都要写 / Give every module a Chinese and an English name');
+      return arr;
+    }
+    case 'exit': {
+      const o = (v || {}) as Partial<ExitCfg>;
+      const ex = (o.exam || {}) as Partial<ExitCfg['exam']>, c = (o.case || {}) as Partial<ExitCfg['case']>, r = (o.retro || {}) as Partial<ExitCfg['retro']>;
+      const exam = { nG: int(ex.nG, 0, 50, '通用题数 / General questions'), nBiz: int(ex.nBiz, 0, 20, '每个业务题数 / Questions per service'),
+        minutes: int(ex.minutes, 5, 240, '限时(分钟)/ Time limit (min)'), pass: int(ex.pass, 0, 100, '及格分 / Pass mark') };
+      if (exam.nG + exam.nBiz < 1) throw new Error('综合笔试至少要抽 1 题 / The written exam needs at least one question');
+      const avg = Number(r.avg);
+      if (!(avg >= 1 && avg <= 5)) throw new Error('实战复盘的及格平均分填 1 – 5 / The retrospective pass average must be 1 – 5');
+      return {
+        weeks: int(o.weeks, 1, 52, '新人期周数 / Induction weeks'), exam,
+        case: { ...bi(c, 80), zh: str(c.zh, 80) || DEFAULT_EXIT.case.zh, en: str(c.en, 80) || DEFAULT_EXIT.case.en, briefZh: str(c.briefZh, 8000), briefEn: str(c.briefEn, 8000),
+          rubric: cleanRubricX(c.rubric, 1), keyZh: str(c.keyZh, 8000), keyEn: str(c.keyEn, 8000), reviewers: int(c.reviewers, 1, 5, '评审人数 / Number of assessors') },
+        retro: { zh: str(r.zh, 80) || DEFAULT_EXIT.retro.zh, en: str(r.en, 80) || DEFAULT_EXIT.retro.en, briefZh: str(r.briefZh, 8000), briefEn: str(r.briefEn, 8000),
+          rubric: cleanRubricX(r.rubric, 1), avg: Math.round(avg * 10) / 10 },
+      } as ExitCfg;
+    }
+    case 'assessors': {
+      const o = (v || {}) as Partial<Assessors>;
+      return { mentors: names(o.mentors), case: names(o.case), retro: names(o.retro) } as Assessors;
+    }
     case 'main': return cleanStages(v, ['s0', 's1']);
     case 'biz': {
       const o = (v || {}) as Record<string, unknown>;
@@ -161,8 +245,18 @@ export function cleanPart(part: ConfigPart, v: unknown): unknown {
 }
 export function setConfigPart(d: Db, part: ConfigPart, value: unknown, by: string, now: number) {
   const clean = cleanPart(part, value);
-  d.prepare('INSERT INTO tr_config (key, value, updated_at, updated_by) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at, updated_by = excluded.updated_by')
-    .run(part, JSON.stringify(clean), now, by);
+  const put = d.prepare('INSERT INTO tr_config (key, value, updated_at, updated_by) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at, updated_by = excluded.updated_by');
+  if (part === 'biz') {
+    /* REQ-068:页面交上来的 7 条业务路径里,关 2 存到 rot;biz 这一行里原来的关 2 定义原样留着(旧代码还认它) */
+    const next = clean as Record<string, TStage[]>;
+    const old = j<Record<string, TStage[]>>((d.prepare("SELECT value FROM tr_config WHERE key = 'biz'").get() as { value: string } | undefined)?.value, {});
+    d.transaction(() => {
+      put.run('rot', JSON.stringify(Object.fromEntries(TRAIN_BIZ_KEYS.map((b) => [b, next[b].find((x) => x.id === 's2')]))), now, by);
+      put.run('biz', JSON.stringify(Object.fromEntries(TRAIN_BIZ_KEYS.map((b) => [b, [(old[b] || []).find((x) => x.id === 's2') || next[b].find((x) => x.id === 's2'), ...next[b].filter((x) => x.id !== 's2')]]))), now, by);
+    })();
+    return clean;
+  }
+  put.run(part, JSON.stringify(clean), now, by);
   return clean;
 }
 
@@ -298,7 +392,68 @@ export const mapDocId062 = (d: Db) => ((d.prepare("SELECT value FROM meta WHERE 
 /* ── 算 + 自动记过关 / 升级 ──
    每次有人改了某个学员的东西,调一次:学习步骤和评估都齐了的关记「过关」,对应业务自动升级(不降)。 */
 export function viewOf(d: Db, user: string, now: number, cfg = getConfig(d)): PersonView {
-  return personView(cfg, loadData(d, user), kbIndex(d), quizInfo(d), mapDocId062(d), now);
+  const data = loadData(d, user);
+  const qi = quizInfo(d);
+  const v = personView(cfg, data, kbIndex(d), qi, mapDocId062(d), now);
+  /* REQ-068:必修模块、出关考核、试用期状态。已转正 / 试用结束的人不再提醒「超过建议时间」 */
+  v.exit = exitView(cfg, data, v, loadExit(d, user, qi), now);
+  if (v.exit.status === 'confirmed' || v.exit.status === 'ended') for (const st of v.stages) st.overdueDays = 0;
+  return v;
+}
+
+/* ── REQ-068:试用期、综合笔试、评审打分 ── */
+export function getProbation(d: Db, user: string): Probation | null {
+  const r = d.prepare('SELECT status, at, by, until, note FROM tr_probation WHERE user = ?').get(user) as { status: string; at: number; by: string; until: number | null; note: string } | undefined;
+  return r ? { status: r.status as ProbStatus, at: r.at, by: r.by, until: r.until ?? null, note: r.note || '' } : null;
+}
+export function setProbation(d: Db, user: string, o: { status: ProbStatus; by: string; at: number; until?: number | null; note?: string }) {
+  d.prepare(`INSERT INTO tr_probation (user, status, at, by, until, note) VALUES (?, ?, ?, ?, ?, ?)
+    ON CONFLICT(user) DO UPDATE SET status = excluded.status, at = excluded.at, by = excluded.by, until = excluded.until, note = excluded.note`)
+    .run(user, o.status, o.at, o.by, o.until ?? null, (o.note || '').slice(0, 1000));
+  d.prepare('INSERT INTO tr_probation_log (user, action, at, by, until, note) VALUES (?, ?, ?, ?, ?, ?)').run(user, o.status, o.at, o.by, o.until ?? null, (o.note || '').slice(0, 1000));
+}
+export const probationLog = (d: Db, user?: string) => (user
+  ? d.prepare('SELECT * FROM tr_probation_log WHERE user = ? ORDER BY at, id').all(user)
+  : d.prepare('SELECT * FROM tr_probation_log ORDER BY at DESC, id DESC LIMIT 500').all()) as { id: number; user: string; action: string; at: number; by: string; until: number | null; note: string }[];
+
+export interface ExamQ extends QuizQuestion { set: string }
+const rowToExam = (r: Record<string, unknown>): ExamAttempt => ({
+  id: r.id as number, startedAt: r.started_at as number, dueAt: r.due_at as number, doneAt: (r.done_at as number | null) ?? null, right: (r.right_n as number | null) ?? null,
+  total: r.total as number, score: (r.score as number | null) ?? null, passed: r.passed == null ? null : !!r.passed, late: !!r.late,
+});
+export const listExams = (d: Db, user: string): ExamAttempt[] => (d.prepare('SELECT * FROM tr_exam WHERE user = ? ORDER BY started_at, id').all(user) as Record<string, unknown>[]).map(rowToExam);
+export function addExam(d: Db, user: string, qs: ExamQ[], now: number, dueAt: number): number {
+  return Number(d.prepare('INSERT INTO tr_exam (user, qs, started_at, due_at, total) VALUES (?, ?, ?, ?, ?)').run(user, JSON.stringify(qs), now, dueAt, qs.length).lastInsertRowid);
+}
+export function getExam(d: Db, id: number): (ExamAttempt & { user: string; qs: ExamQ[] }) | undefined {
+  const r = d.prepare('SELECT * FROM tr_exam WHERE id = ?').get(id) as Record<string, unknown> | undefined;
+  return r ? { ...rowToExam(r), user: r.user as string, qs: j<ExamQ[]>(r.qs as string, []) } : undefined;
+}
+export function finishExam(d: Db, id: number, o: { right: number; score: number; passed: boolean; late: boolean; at: number }) {
+  d.prepare('UPDATE tr_exam SET done_at = ?, right_n = ?, score = ?, passed = ?, late = ? WHERE id = ? AND done_at IS NULL').run(o.at, o.right, o.score, o.passed ? 1 : 0, o.late ? 1 : 0, id);
+}
+export const listPanel = (d: Db, assessIds: number[]): PanelScore[] => (assessIds.length
+  ? (d.prepare(`SELECT assess_id, reviewer, scores, comment, at FROM tr_panel WHERE assess_id IN (${assessIds.map(() => '?').join(',')}) ORDER BY at`).all(...assessIds) as { assess_id: number; reviewer: string; scores: string; comment: string; at: number }[])
+    .map((r) => ({ assess: r.assess_id, reviewer: r.reviewer, scores: j(r.scores, []), comment: r.comment, at: r.at }))
+  : []);
+export const addPanel = (d: Db, assess: number, reviewer: string, scores: { s: number; c: string }[], comment: string, now: number) =>
+  d.prepare('INSERT INTO tr_panel (assess_id, reviewer, scores, comment, at) VALUES (?, ?, ?, ?, ?)').run(assess, reviewer, JSON.stringify(scores), comment.slice(0, 2000), now);
+/* 各题库现在有几题(key → 题数):通用 exit.G + 7 个业务的关 2 小测验 */
+export const bankCounts = (qi: QuizInfo): Record<string, number> => Object.fromEntries(BANK_SETS.map((s) => [bankKeyOf(s), qi[bankKeyOf(s)]?.n || 0]));
+export function loadExit(d: Db, user: string, qi: QuizInfo = quizInfo(d)): ExitData {
+  const ids = (d.prepare("SELECT id FROM tr_assess WHERE user = ? AND key = 'exit.case'").all(user) as { id: number }[]).map((r) => r.id);
+  return { probation: getProbation(d, user), exams: listExams(d, user), panel: listPanel(d, ids), bank: bankCounts(qi) };
+}
+/* 三项考核都通过 → 已转正;PM 级别还空着的定为 Project Coordinator(已经有级别的不动) */
+export function confirmIfDone(d: Db, user: string, now: number): boolean {
+  const v = viewOf(d, user, now);
+  if (!v.exit || v.exit.status !== 'novice' || !v.exit.allPassed) return false;
+  d.transaction(() => {
+    const lv = (d.prepare('SELECT pm_level FROM users WHERE name = ?').get(user) as { pm_level: string } | undefined)?.pm_level || '';
+    setProbation(d, user, { status: 'confirmed', by: '系统 System', at: now, note: lv ? `出关考核三项通过(PM 级别保持 ${lv})` : '出关考核三项通过,定为 Project Coordinator' });
+    if (!lv) d.prepare("UPDATE users SET pm_level = 'coord' WHERE name = ? AND pm_level = ''").run(user);
+  })();
+  return true;
 }
 export function reconcile(d: Db, user: string, by: string, now: number): { passed: string[]; raised: string[] } {
   const cfg = getConfig(d);
@@ -316,6 +471,7 @@ export function reconcile(d: Db, user: string, by: string, now: number): { passe
       }
     })();
   }
+  confirmIfDone(d, user, now);
   return { passed, raised };
 }
 export const gateOn = (d: Db) => ((d.prepare('SELECT value FROM app_settings WHERE key = ?').get(GATE_KEY) as { value: string } | undefined)?.value) === '1';
