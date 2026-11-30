@@ -12,7 +12,7 @@ import { BANK068 } from '../train068bank.ts';
 import { DEFAULT_EXIT, DEFAULT_MODULES, G_BANK_KEY } from '../train068cfg.ts';
 import {
   addAssess, addTrack, ensure062, ensure068, getConfig, getExam, getProbation, getQuiz, levelsOf, listExams, probationLog, quizInfo, reconcile, saveQuiz, savePlacement,
-  seed062, setConfigPart, setLevel, setMentor, setNoviceStart, setPmLevel, trainUser, viewOf,
+  rename068, seed062, setConfigPart, setLevel, setMentor, setNoviceStart, setPmLevel, trainUser, viewOf,
 } from '../../server/trainStore.ts';
 import { act068, bankToQuiz, sweepExams } from '../../server/train068.ts';
 import { TrainError } from '../../server/trainErr.ts';
@@ -516,4 +516,33 @@ test('答案与评分要点不下发给学员;设置保存前校验', () => {
   assert.equal(rotStage('persp').gate.length, 1);
   assert.deepEqual(exitView(cfg0, { noviceStart: null, assess: [] }, personView(cfg0, empty({ noviceStart: null }), {}, {}, null, T0), EMPTY_EXIT, T0).status, 'none');
   assert.equal(MOD_KEY('m1'), 'mod.m1'); assert.equal(EXAM_KEY, 'exit.exam'); assert.equal(CASE_KEY, 'exit.case'); assert.equal(RETRO_KEY, 'exit.retro');
+});
+
+test('用户改名:试用期状态、笔试、还没出结果的评审打分、带教人 / 评审人名单都跟着改(记录不丢)', () => {
+  const d = newDb(); ready(d);
+  const now = T0 + 11 * W;
+  setConfigPart(d, 'assessors', { mentors: ['FW'], case: ['JM', 'FW'], retro: [] }, 'JM', T0);
+  const caseId = passAll(d, now);                       // JM 打了案例,还差 FW
+  run(d, JM, 'probExtend', { user: 'Alice', until: '2099-01-01', note: 'x' }, now);
+  /* db.ts 改名时做的事(这里只做培训这几张表):Alice → Alice Tan;FW → Feng */
+  const ren = (a: string, b: string) => {
+    d.prepare('UPDATE users SET name = ? WHERE name = ?').run(b, a);
+    d.prepare('UPDATE users SET mentor = ? WHERE mentor = ?').run(b, a);
+    for (const t of ['tr_tracks', 'tr_placement', 'tr_passes', 'skill_levels']) d.prepare(`UPDATE OR IGNORE ${t} SET user = ? WHERE user = ?`).run(b, a);
+    d.prepare('UPDATE tr_assess SET user = ? WHERE user = ?').run(b, a);
+    rename068(d, a, b);
+  };
+  ren('Alice', 'Alice Tan'); ren('FW', 'Feng');
+  assert.deepEqual(getConfig(d).assessors, { mentors: ['Feng'], case: ['JM', 'Feng'], retro: [] });
+  let x = viewOf(d, 'Alice Tan', now + DAY).exit!;
+  assert.equal(x.exam.attempts.length, 1, '笔试记录跟着走');
+  assert.equal(x.probation!.status, 'extended'); assert.equal(probationLog(d, 'Alice Tan').length, 1);
+  assert.deepEqual([x.exam.state, x.retro.state, x.caseItem.state], ['passed', 'passed', 'booked']);
+  assert.deepEqual(x.caseItem.scored, ['JM']);
+  /* 改了名的评审接着打分 → 出结果 → 转正 */
+  run(d, { name: 'Feng', admin: true, mentees: [] }, 'exitScore', { id: caseId, scores: five(4) }, now + 2 * DAY);
+  x = viewOf(d, 'Alice Tan', now + 2 * DAY).exit!;
+  assert.equal(x.status, 'confirmed');
+  assert.equal(getProbation(d, 'Alice'), null);
+  assert.equal(listExams(d, 'Alice').length, 0);
 });

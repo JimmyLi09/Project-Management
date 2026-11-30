@@ -444,6 +444,20 @@ export function loadExit(d: Db, user: string, qi: QuizInfo = quizInfo(d)): ExitD
   const ids = (d.prepare("SELECT id FROM tr_assess WHERE user = ? AND key = 'exit.case'").all(user) as { id: number }[]).map((r) => r.id);
   return { probation: getProbation(d, user), exams: listExams(d, user), panel: listPanel(d, ids), bank: bankCounts(qi) };
 }
+/* 用户改名:068 的表和名单跟着改(笔试、试用期状态和记录、还没出结果的评审打分、带教人 / 评审人名单)。在 db.ts 改名的那个事务里调 */
+export function rename068(d: Db, oldName: string, newName: string) {
+  d.prepare('UPDATE tr_exam SET user = ? WHERE user = ?').run(newName, oldName);
+  d.prepare('UPDATE OR IGNORE tr_probation SET user = ? WHERE user = ?').run(newName, oldName);
+  d.prepare('UPDATE tr_probation_log SET user = ? WHERE user = ?').run(newName, oldName);
+  d.prepare('UPDATE OR IGNORE tr_panel SET reviewer = ? WHERE reviewer = ?').run(newName, oldName);
+  const r = d.prepare("SELECT value FROM tr_config WHERE key = 'assessors'").get() as { value: string } | undefined;
+  if (r && r.value.includes(JSON.stringify(oldName))) {
+    const a = j<Partial<Assessors>>(r.value, {});
+    const fix = (x: unknown) => [...new Set((Array.isArray(x) ? x : []).map((n) => (n === oldName ? newName : n)))];
+    d.prepare("UPDATE tr_config SET value = ? WHERE key = 'assessors'").run(JSON.stringify({ mentors: fix(a.mentors), case: fix(a.case), retro: fix(a.retro) }));
+  }
+}
+
 /* 三项考核都通过 → 已转正;PM 级别还空着的定为 Project Coordinator(已经有级别的不动) */
 export function confirmIfDone(d: Db, user: string, now: number): boolean {
   const v = viewOf(d, user, now);

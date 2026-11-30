@@ -18,7 +18,7 @@ import { migrateProject050, report050, type Mig050Entry } from '@/lib/mig050';
 import { hw053, migrateProject053, report053, type Mig053Entry } from '@/lib/mig053';
 import { closeUserSessions, ensureUsageTables, pruneUsage } from './usageStore';
 import { ensureKb061, importMapIfMissing } from './kbStore';
-import { ensure062, ensure068, prefillPmLevels, seed062 } from './trainStore';
+import { ensure062, ensure068, prefillPmLevels, rename068, seed062 } from './trainStore';
 import { APPROVE_058, apply058, LEGACY_058, MIG_058, plan058, report058, SYN_KEY as SYN_KEY_058 } from '@/lib/mig058';
 import { isApproach } from '@/lib/approach';
 import { applyMig054, approachFails, MIG054_DEFAULT_IDS, planMig054, report054 } from '@/lib/mig054';
@@ -1722,6 +1722,7 @@ function propagateRename(oldName: string, newName: string) {
     d.prepare('UPDATE tr_assess SET user = ? WHERE user = ?').run(newName, oldName);
     d.prepare('UPDATE skill_log SET user = ? WHERE user = ?').run(newName, oldName);
     d.prepare('UPDATE users SET mentor = ? WHERE mentor = ?').run(newName, oldName);
+    rename068(d, oldName, newName);   // REQ-068:综合笔试、试用期状态、评审打分、带教人 / 评审人名单
     const cr = d.prepare("SELECT value FROM tr_config WHERE key = 'courses'").get() as { value: string } | undefined;
     if (cr && cr.value.includes(JSON.stringify(oldName))) {
       try {
