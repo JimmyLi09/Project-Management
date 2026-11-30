@@ -14,6 +14,7 @@ import VisionSettingsTab from './VisionSettingsTab';
 import MeetingRulesTab from './MeetingRulesTab';
 import RoundRulesTab from './RoundRulesTab';
 import TeamRulesTab from './TeamRulesTab';
+import TeamTrainRulesTab from './TeamTrainRulesTab';
 import { isFull } from '@/lib/permissions';
 import { localDay } from '@/lib/localDate';
 
@@ -26,7 +27,7 @@ export default function RulesView() {
   const { t } = useLang();
   const { view, me } = useStore();
   /* REQ-072:知识库「会议议程」的「去改模板」带 sub = 'meet' 进来,直接到交接会议页签 */
-  const [tab, setTab] = useState<'points' | 'kpi' | 'meet' | 'round' | 'team' | 'vision'>(view.sub === 'meet' ? 'meet' : view.sub === 'round' ? 'round' : view.sub === 'team' ? 'team' : 'points');
+  const [tab, setTab] = useState<'points' | 'kpi' | 'meet' | 'round' | 'team' | 'teamtrain' | 'vision'>(view.sub === 'meet' ? 'meet' : view.sub === 'round' ? 'round' : view.sub === 'team' ? 'team' : view.sub === 'teamtrain' ? 'teamtrain' : 'points');
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       <div className="detail-tabs" style={{ borderTop: 'none' }}>
@@ -36,9 +37,11 @@ export default function RulesView() {
         <button className={`detail-tab${tab === 'round' ? ' active' : ''}`} onClick={() => setTab('round')} data-testid="rules-tab-round">{t('修改记录', 'Revisions')}</button>
         {/* REQ-067:复杂度、PM 负荷只有 PD / BD 看得到,这一页也只给 PD / BD */}
         {isFull(me) && <button className={`detail-tab${tab === 'team' ? ' active' : ''}`} onClick={() => setTab('team')} data-testid="rules-tab-team">{t('项目成员', 'Project team')}</button>}
+        {/* REQ-069:两块培训的负责人、深圳的组、回复和反馈的期限、目标 —— PD / BD */}
+        {isFull(me) && <button className={`detail-tab${tab === 'teamtrain' ? ' active' : ''}`} onClick={() => setTab('teamtrain')} data-testid="rules-tab-teamtrain">{t('团队培训', 'Team training')}</button>}
         <button className={`detail-tab${tab === 'vision' ? ' active' : ''}`} onClick={() => setTab('vision')} data-testid="rules-tab-vision">{t('识别服务', 'Recognition')}</button>
       </div>
-      {tab === 'points' ? <PointRulesTab /> : tab === 'kpi' ? <KpiRulesTab /> : tab === 'meet' ? <MeetingRulesTab /> : tab === 'round' ? <RoundRulesTab /> : tab === 'team' && isFull(me) ? <TeamRulesTab /> : tab === 'team' ? null : <VisionSettingsTab />}
+      {tab === 'points' ? <PointRulesTab /> : tab === 'kpi' ? <KpiRulesTab /> : tab === 'meet' ? <MeetingRulesTab /> : tab === 'round' ? <RoundRulesTab /> : tab === 'team' && isFull(me) ? <TeamRulesTab /> : tab === 'teamtrain' && isFull(me) ? <TeamTrainRulesTab /> : tab === 'team' || tab === 'teamtrain' ? null : <VisionSettingsTab />}
     </div>
   );
 }
