@@ -529,6 +529,37 @@
   color: #2f6fb3;
 }
 
+/* REQ-066:两个阶段重合的那几天 —— 后一个阶段的色带照常画,前一个阶段用它的颜色打斜纹压在色带上 */
+.stage-overlap-hatch {
+  position: absolute;
+  z-index: 2;
+  right: -1px;
+  bottom: 13px;
+  left: -1px;
+  height: 27px;
+  pointer-events: none;
+  background: repeating-linear-gradient(45deg, var(--hatch, rgba(184, 92, 30, 0.55)) 0 5px, transparent 5px 10px);
+  border-top: 1px dashed rgba(184, 92, 30, 0.6);
+  border-bottom: 1px dashed rgba(184, 92, 30, 0.6);
+}
+.stage-overlap-coral { --hatch: rgba(223, 102, 77, 0.6); }
+.stage-overlap-peach { --hatch: rgba(211, 139, 84, 0.6); }
+.stage-overlap-sage { --hatch: rgba(99, 132, 92, 0.6); }
+.stage-overlap-sky { --hatch: rgba(75, 133, 153, 0.6); }
+.stage-overlap-lavender { --hatch: rgba(122, 97, 151, 0.6); }
+.stage-overlap-sand { --hatch: rgba(155, 119, 44, 0.6); }
+.calendar-cell-overlap .stage-band-label { z-index: 3; background: rgba(255, 255, 255, 0.72); border-radius: 3px; padding: 2px 3px; }
+.stage-overlap-tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 9px;
+  background: #fdf1e6;
+  color: #b85c1e;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
 .stage-band-coral { background: var(--coral); border-color: rgba(223, 102, 77, 0.26); }
 .stage-band-peach { background: var(--peach); border-color: rgba(211, 139, 84, 0.23); }
 .stage-band-sage { background: var(--sage); border-color: rgba(99, 132, 92, 0.25); }

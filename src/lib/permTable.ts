@@ -114,6 +114,8 @@ export const ACTION_MODULE: Record<string, PermModule> = {
   addRow: 'schedule', removeRow: 'schedule', moveRow: 'schedule', reorderRow: 'schedule', setPkgField: 'schedule',
   setPkgBuffer: 'schedule', reversePkg: 'schedule', reverseSchedule: 'schedule', setDelivery: 'schedule', setBuffer: 'schedule',
   saveCalendar: 'schedule', calendarFlow: 'schedule', saveCalendarArchives: 'schedule', addCustomNode: 'schedule',
+  /* REQ-066:处理新版资料、客户已回复、作废延期记录(已出报价是 Sales 的事,和修改费一样挂在项目上) */
+  matHandle: 'schedule', matReply: 'schedule', voidDelay: 'schedule', matQuote: 'projects',
   setSchedStyle: 'schedule', addSpecialRow: 'schedule', submitCompletion: 'schedule',
   // 信息清单
   setClStatus: 'checklist', addReceipt: 'checklist', editReceipt: 'checklist', removeReceipt: 'checklist', editCl: 'checklist', setClMode: 'checklist', setIncludeInterior: 'checklist',

@@ -19,6 +19,7 @@ import { useLang } from '@/lib/i18n';
 import { Icon, Pill, TM } from '../ui';
 import FragmentBar from '../FragmentBar';
 import MeetingsPanel, { GateStrip } from './MeetingsPanel';
+import DelayPanel from './DelayPanel';
 import type { Project } from '@/lib/types';
 
 export default function ScheduleTab({ p, pkgIdx, onExport, onPkg }: {
@@ -116,6 +117,9 @@ function PackageSchedule({ p, pkgIdx }: { p: Project; pkgIdx: number }) {
       <div style={{ marginBottom: 12 }}><ScheduleGantt p={p} pkgIdx={pkgIdx} /></div>
 
       <CalendarScheduleTab p={p} pkgIdx={pkgIdx} />
+
+      {/* REQ-066:延期记录 + 确认节点邮件带出「以 X 月 X 日版为准」 */}
+      <DelayPanel p={p} pkgIdx={pkgIdx} />
 
       {others.length > 0 && (
         <div className="panel" style={{ padding: '12px 16px', marginTop: 14 }} data-testid="sched-others">

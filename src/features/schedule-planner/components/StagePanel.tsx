@@ -10,6 +10,7 @@ import {
   type LocalDate,
   type StageSchedule
 } from '../domain/schedule'
+import { overlapWithNext } from '../domain/overlap'
 import { DateField } from './DateField'
 import { useLang } from '@/lib/i18n'
 
@@ -69,7 +70,8 @@ export function StagePanel({
 }: StagePanelProps) {
   const { lang, t } = useLang()
   const unit = excludeHolidays ? 'workdays' : 'days'
-  /* 「只移动这一个边界」:默认改结束日时后面整体顺延;勾上就只挤压下一阶段 */
+  /* 「只改这一段」(REQ-066,原来叫「只移动这一个边界」):默认改结束日时后面的阶段整体顺延;
+     勾上就只动这一个日期,后面的阶段不动 —— 延长就是和下一阶段多重合几天 */
   const [oneBoundary, setOneBoundary] = useState(false)
   /* 每行最近一次改日期的结果:不允许的原因(红)/ 选到周末假期的提醒(黄) */
   const [rowMsg, setRowMsg] = useState<Record<number, { kind: 'error' | 'warn'; text: string }>>({})
@@ -338,6 +340,12 @@ export function StagePanel({
                   {isOpen && stage.index === 0 && noStart && onEditDate && (
                     <span className="stage-need-hint" data-testid="stage-need-start">{t('选开始日期（在这里选，或在左边日历点一天）', 'Pick a start date (here, or click a day on the calendar)')}</span>
                   )}
+                  {/* REQ-066:和下一阶段重合几天 */}
+                  {overlapWithNext(schedules, stage.index) > 0 && (
+                    <span className="stage-overlap-tag" data-testid={`stage-overlap-${stage.index}`}>
+                      {t(`和下一阶段重合 ${overlapWithNext(schedules, stage.index)} 天`, `Overlaps the next stage by ${overlapWithNext(schedules, stage.index)} d`)}
+                    </span>
+                  )}
                   {rowMsg[stage.index] && (
                     <span className={`stage-row-msg stage-row-msg-${rowMsg[stage.index].kind}`} data-testid={`stage-msg-${stage.index}`}>{rowMsg[stage.index].text}</span>
                   )}
@@ -415,9 +423,9 @@ export function StagePanel({
       </ol>
 
       {onEditDate && (
-        <label className="stage-one-boundary" title={t('不勾:改某阶段结束日时,后面各阶段整体顺延(工期不变)。勾上:只挤压下一阶段。', 'Off: changing an end date shifts all later stages (durations kept). On: only the next stage is squeezed.')}>
+        <label className="stage-one-boundary" title={t('不勾:改某阶段结束日时,后面的阶段一起顺延(各自工期不变,已完成的阶段不动)。勾上:只改这一个日期,后面的阶段不动 —— 延长就是和下一阶段多重合几天,交付日期不变。阶段 02 起的开始日总是只改它自己。', 'Off: changing an end date shifts all later stages with it (durations kept; finished stages stay). On: only that date changes and later stages stay — extending means more overlap with the next stage, delivery unchanged. From stage 02 on, a start date always changes that stage only.')}>
           <input type="checkbox" checked={oneBoundary} onChange={(e) => setOneBoundary(e.target.checked)} data-testid="stage-one-boundary" />
-          {t('只移动这一个边界', 'Move only this boundary')}
+          {t('只改这一段（后面的阶段不动，可以重合）', 'Change this stage only (later stages stay; overlap allowed)')}
         </label>
       )}
       {!readOnly && <div className="stage-manage-row">

@@ -8,6 +8,9 @@
    REQ-065 加的:
    · 本轮意见未发确认 —— 过了意见截止时间,这一轮还在「收集各方意见」(负责 PM 的待办里同时有一条「汇总发确认」);
    · 重点修改 —— 某一轮加了重点标注(出图后消失)。
+   REQ-066 加的:
+   · 新版资料未处理 —— 已确认的资料又收到一版,还没选处理方式(负责 PM 的待办里同时有一条「处理新版资料」;处理后消失);
+   · 待办里还有:选了「保持原日期」第二天客户还没回复;选了「另开变更单收费」Sales 48 小时内出 revised quotation。
    一个项目一行(同一个项目缺几次会议合在一起写)。
    看得到哪些项目跟着项目列表走:PM 只有自己的项目,PD / BD(含 FW)、Sales 全部。点一下跳到项目的排期页。 */
 import React, { useMemo, useState } from 'react';
@@ -15,6 +18,9 @@ import { useStore } from './store';
 import { useLang } from '@/lib/i18n';
 import { meetingAlerts, meetingTodos, type MeetingAlert } from '@/lib/meetings';
 import { dueText, roundAlerts, roundTodos, statusIdx, STATUS, type RoundAlert } from '@/lib/revRounds';
+import { matAlerts, matQuoteTodos, matTodos, shortDay, type MatAlert } from '@/lib/delays';
+import { canQuoteRev } from '@/lib/permissions';
+import { projectSales } from '@/lib/revisions';
 import { svcName } from '@/lib/templates';
 import { fmtDate, parseISO } from '@/lib/project';
 import type { Project } from '@/lib/types';
@@ -31,6 +37,19 @@ function useRoundAlerts(): RoundAlert[] {
   const { projects } = useStore();
   return useMemo(() => roundAlerts(projects, Date.now()), [projects]);
 }
+/* REQ-066:新版资料的提醒(没选处理方式 / 客户没回复 / 待 Sales 报价) */
+function useMatAlerts(): MatAlert[] {
+  const { projects, kpiRules } = useStore();
+  return useMemo(() => matAlerts(projects, Date.now(), kpiRules.rev.quoteHours), [projects, kpiRules]);
+}
+const matName = (a: MatAlert, lang: 'zh' | 'en') => `${lang === 'zh' ? a.c.zh : a.c.en || a.c.zh} v${a.c.ver}`;
+function matLine(a: MatAlert, lang: 'zh' | 'en', t: T) {
+  if (a.type === 'reply') return t(`${matName(a, 'zh')}：选了「保持原日期」，客户还没回复优先做哪些（已 ${a.days} 天）—— 追一下，回复后点「客户已回复」`, `${matName(a, 'en')}: date kept, but the client has not replied with priorities (${a.days} d) — chase, then mark “Client replied”`);
+  if (a.type === 'quote') return t(`${matName(a, 'zh')}：另开变更单收费，${a.days} 小时前转给 Sales`, `${matName(a, 'en')}: chargeable variation, passed to Sales ${a.days} h ago`);
+  return t(`${matName(a, 'zh')}（${shortDay(a.c.date, 'zh')}收到）还没有选处理方式${a.days > 0 ? ` · 已 ${a.days} 天` : ' · 今天收到'}`,
+    `${matName(a, 'en')} (received ${shortDay(a.c.date, 'en')}) — handling not chosen yet${a.days > 0 ? ` · ${a.days} d` : ' · received today'}`);
+}
+const matSvc = (a: MatAlert, lang: 'zh' | 'en') => (a.pi >= 0 && a.p.packages[a.pi] ? ` · ${svcName(a.p.packages[a.pi].svc, lang)}` : '');
 const roundNo = (a: RoundAlert, t: T) => (a.round ? t(`第 ${a.round} 轮`, `Round ${a.round}`) : t('内部一轮', 'Internal round'));
 function roundLine(a: RoundAlert, lang: 'zh' | 'en', t: T) {
   const st = STATUS[statusIdx(a.r.status)];
@@ -86,12 +105,15 @@ export function RiskBoard() {
   const alerts = useMeetingAlerts();
   const groups = useMemo(() => groupAlerts(alerts), [alerts]);
   const rounds = useRoundAlerts();
+  const matAll = useMatAlerts();
+  const mats = useMemo(() => matAll.filter((a) => a.type === 'new'), [matAll]);
   const [all, setAll] = useState(false);
-  if (!groups.length && !rounds.length) return null;
-  const hard = groups.filter((g) => g.type !== 'soft').length + rounds.length;
-  const total = groups.length + rounds.length;
-  const roundsShown = all ? rounds : rounds.slice(0, 8);
-  const shown = all ? groups : groups.slice(0, Math.max(0, 8 - roundsShown.length));
+  if (!groups.length && !rounds.length && !mats.length) return null;
+  const hard = groups.filter((g) => g.type !== 'soft').length + rounds.length + mats.length;
+  const total = groups.length + rounds.length + mats.length;
+  const matsShown = all ? mats : mats.slice(0, 8);
+  const roundsShown = all ? rounds : rounds.slice(0, Math.max(0, 8 - matsShown.length));
+  const shown = all ? groups : groups.slice(0, Math.max(0, 8 - matsShown.length - roundsShown.length));
   return (
     <div className="panel clip" style={{ marginBottom: 20, borderColor: hard ? '#f0c9c4' : 'var(--border)' }} data-testid="risk-board">
       <div className="panel-head" style={{ background: hard ? '#fff6f4' : 'var(--hover-bg)' }}>
@@ -99,6 +121,18 @@ export function RiskBoard() {
           <span className="badge" data-testid="risk-count" style={{ background: hard ? 'var(--danger)' : 'var(--text2)', color: '#fff', marginLeft: 6 }}>{total}</span>
         </span>
       </div>
+      {matsShown.map((a) => (
+        <div key={`m-${a.c.id}`} className="row-hover" data-testid="risk-item" data-type="mat-new" data-pid={a.p.id}
+          style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 22px', borderTop: '1px solid var(--row-line)', cursor: 'pointer' }}
+          onClick={() => setView({ name: 'project', pid: a.p.id, tab: 'checklist' })}>
+          <span className="badge" style={{ flexShrink: 0, background: a.overdue ? '#b91c1c' : '#fde4e4', color: a.overdue ? '#fff' : '#b91c1c' }}>{t('新版资料未处理', 'New revision not handled')}</span>
+          <div style={{ minWidth: 0, flex: 1 }}>
+            <Ell style={{ fontSize: 13, fontWeight: 600, color: 'var(--navy900)' }}>{a.p.name}{matSvc(a, lang)}</Ell>
+            <div style={{ fontSize: 11.5, color: 'var(--text2)' }}>{matLine(a, lang, t)}</div>
+          </div>
+          <span style={{ fontSize: 12, color: 'var(--info)', flexShrink: 0 }}>{t('去处理 →', 'Handle →')}</span>
+        </div>
+      ))}
       {roundsShown.map((a) => (
         <div key={`r-${a.r.id}-${a.type}`} className="row-hover" data-testid="risk-item" data-type={`round-${a.type}`} data-pid={a.p.id}
           style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 22px', borderTop: '1px solid var(--row-line)', cursor: 'pointer' }}
@@ -261,3 +295,109 @@ export function ProjectRoundRisks({ pid }: { pid: string }) {
   );
 }
 export const useProjectRoundRiskCount = (pid: string) => useRoundAlerts().filter((a) => a.p.id === pid).length;
+
+/* REQ-066 · 我的待办(负责 PM):处理新版资料;选了「保持原日期」第二天客户还没回复 */
+export function MatTodos() {
+  const { me, setView } = useStore();
+  const { lang, t } = useLang();
+  const alerts = useMatAlerts();
+  const todos = useMemo(() => matTodos(alerts, me), [alerts, me]);
+  if (!todos.length) return null;
+  return (
+    <div className="panel clip" style={{ marginBottom: 18, borderColor: '#f0c9c4' }} data-testid="mat-todos">
+      <div className="panel-head" style={{ background: '#fff6f4' }}>
+        <span className="panel-title"><Icon name="flag" style={{ color: 'var(--danger)' }} />{t('处理新版资料', 'New material revisions to handle')}
+          <span className="badge" style={{ background: 'var(--danger)', color: '#fff', marginLeft: 6 }}>{todos.length}</span>
+        </span>
+      </div>
+      {todos.map((a) => (
+        <div key={`${a.c.id}-${a.type}`} className="row-hover" data-testid="mat-todo" data-type={a.type} data-pid={a.p.id}
+          style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 20px', borderTop: '1px solid var(--row-line)', cursor: 'pointer' }}
+          onClick={() => setView({ name: 'project', pid: a.p.id, tab: 'checklist' })}>
+          <div style={{ minWidth: 0, flex: 1 }}>
+            <Ell style={{ fontSize: 13, fontWeight: 600, color: 'var(--navy900)' }}>
+              {a.type === 'reply' ? t(`追客户回复优先项 · ${a.p.name}`, `Chase the client’s priorities · ${a.p.name}`) : t(`处理新版资料 · ${a.p.name}`, `Handle the new revision · ${a.p.name}`)}{matSvc(a, lang)}
+            </Ell>
+            <div style={{ fontSize: 11.5, color: a.overdue ? 'var(--danger)' : 'var(--text2)' }}>{matLine(a, lang, t)}</div>
+          </div>
+          <Icon name="back" size={15} style={{ transform: 'rotate(180deg)', color: 'var(--text2)' }} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/* REQ-066 · 另开变更单收费 → Sales 的待办(mode = 'sales':项目的 Sales 或项目没记 Sales);
+   PD / BD 的总览只看超过时限还没出的(mode = 'overdue')。时限用 REQ-063 规则里的「报价时限」(默认 48 小时) */
+export function MatQuoteList({ mode }: { mode: 'sales' | 'overdue' }) {
+  const { me, allUsers, kpiRules, dispatch, setView, setToast } = useStore();
+  const { lang, t } = useLang();
+  const alerts = useMatAlerts();
+  const [busy, setBusy] = useState('');
+  const items = useMemo(() => (mode === 'sales'
+    ? matQuoteTodos(alerts, me.name, (p) => projectSales(p, allUsers))
+    : alerts.filter((a) => a.type === 'quote' && a.overdue)), [alerts, mode, me.name, allUsers]);
+  if (!items.length) return null;
+  const hours = kpiRules.rev.quoteHours;
+  const over = items.filter((x) => x.overdue).length;
+  return (
+    <div className="panel clip" style={{ marginBottom: 18, borderColor: over ? 'var(--danger)' : '#f0d9a8' }} data-testid={mode === 'sales' ? 'mat-quote-todo' : 'mat-quote-overdue'}>
+      <div className="panel-head" style={{ background: over ? '#fdeeee' : '#fbf3e6' }}>
+        <span className="panel-title">
+          <Icon name="flag" style={{ color: over ? 'var(--danger)' : 'var(--bronze)' }} />
+          {mode === 'sales'
+            ? t(`设计变更单待出 revised quotation(${hours} 小时内)`, `Design-change variations awaiting a revised quotation (within ${hours} h)`)
+            : t(`超过 ${hours} 小时还没出报价的设计变更单`, `Design-change variations still unquoted after ${hours} h`)}
+          <span className="badge" style={{ background: over ? 'var(--danger)' : 'var(--bronze)', color: '#fff', marginLeft: 6 }}>{items.length}</span>
+        </span>
+      </div>
+      {items.map((a) => (
+        <div key={a.c.id} data-testid="mat-quote-item" data-overdue={a.overdue ? '1' : '0'} className="row-hover"
+          style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 20px', borderTop: '1px solid var(--row-line)', cursor: 'pointer' }}
+          onClick={() => setView({ name: 'project', pid: a.p.id, tab: 'checklist' })}>
+          <div style={{ minWidth: 0, flex: 1 }}>
+            <Ell style={{ fontSize: 13, fontWeight: 600, color: a.overdue ? 'var(--danger)' : 'var(--navy900)' }}>
+              {t(`${a.p.name}${matSvc(a, 'zh')} · ${matName(a, 'zh')}：${hours} 小时内出 revised quotation`, `${a.p.name}${matSvc(a, 'en')} · ${matName(a, 'en')}: send a revised quotation within ${hours} h`)}
+            </Ell>
+            <div style={{ fontSize: 11.5, color: a.overdue ? 'var(--danger)' : 'var(--text2)' }}>
+              {a.overdue ? t(`已过 ${a.days} 小时`, `${a.days} h ago — overdue`) : t(`${a.days} 小时前转来（已确认的资料更新，需要重做）`, `passed over ${a.days} h ago (a confirmed material was updated; rework needed)`)}
+              {a.c.done?.stageZh ? ` · ${t('影响', 'affects')}「${lang === 'zh' ? a.c.done.stageZh : a.c.done.stageEn}」` : ''}
+            </div>
+          </div>
+          {canQuoteRev(me, a.p) && (
+            <button className="btn-line sm" data-testid="mat-quote-done" disabled={busy === a.c.id}
+              onClick={async (e) => {
+                e.stopPropagation();
+                setBusy(a.c.id);
+                const ok = await dispatch(a.p.id, { type: 'matQuote', change: a.c.id }, { onError: (m) => setToast(`⚠ ${m}`) });
+                setBusy('');
+                if (ok) setToast(t('已标「已出报价」', 'Marked as quoted'));
+              }}>{t('已出报价', 'Quoted')}</button>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/* 项目详情「概览 · 风险与受阻」里这个项目自己的新版资料提醒 */
+export function ProjectMatRisks({ pid }: { pid: string }) {
+  const { setView } = useStore();
+  const { lang, t } = useLang();
+  const alerts = useMatAlerts().filter((a) => a.p.id === pid && a.type !== 'quote');
+  return (
+    <>
+      {alerts.map((a) => (
+        <div key={`mr-${a.c.id}-${a.type}`} data-testid="risk-mat" data-type={a.type} style={{ display: 'flex', gap: 12, padding: '15px 22px', borderBottom: '1px solid var(--row-line)', alignItems: 'flex-start' }}>
+          <span style={{ color: 'var(--danger)', flexShrink: 0, marginTop: 1, display: 'flex' }}><Icon name="alert" size={16} /></span>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: 13.5, fontWeight: 600 }}>{a.type === 'reply' ? t('客户还没回复优先做哪些', 'Client has not replied with priorities') : t('新版资料未处理', 'New revision not handled')}</div>
+            <div style={{ fontSize: 12, color: 'var(--text2)', marginTop: 2 }}>{matLine(a, lang, t)}</div>
+          </div>
+          <button className="btn-line sm" style={{ flexShrink: 0 }} onClick={() => setView({ name: 'project', pid, tab: 'checklist' })}>{t('去处理 →', 'Handle →')}</button>
+        </div>
+      ))}
+    </>
+  );
+}
+export const useProjectMatRiskCount = (pid: string) => useMatAlerts().filter((a) => a.p.id === pid && a.type !== 'quote').length;

@@ -5,12 +5,13 @@
    后面跟着依赖的需求一个一个加:
    · 内部查出错误数(REQ-065):本月每次出图平均查出几处,旁边是上月;
    · 截止后插进来的修改(REQ-065):本月有几次「已发客户确认之后又来的意见,被记到下一轮」。
-   · 延期天数(按原因)等 REQ-066。 */
+   · 延期天数(按原因)(REQ-066):本月记的延期记录,天数分 客户设计变更 / 资料逾期 / 内部。 */
 import React, { useMemo } from 'react';
 import { useStore } from './store';
 import { useLang } from '@/lib/i18n';
 import { companyCards, periodOf } from '@/lib/kpi';
 import { monthStats, prevMonth } from '@/lib/revRounds';
+import { monthDelays } from '@/lib/delays';
 import { localDay } from '@/lib/localDate';
 
 export default function MonthNumbers() {
@@ -21,6 +22,8 @@ export default function MonthNumbers() {
   const cards = useMemo(() => companyCards(projects, periodOf('month'), since063), [projects, since063]);
   const cur = useMemo(() => monthStats(projects, month), [projects, month]);
   const prev = useMemo(() => monthStats(projects, prevMonth(month)), [projects, month]);
+  const dl = useMemo(() => monthDelays(projects, month), [projects, month]);
+  const dlPrev = useMemo(() => monthDelays(projects, prevMonth(month)), [projects, month]);
   if (!full) return null;
   const tg = kpiRules.targets;
   const col = (v: number | null, good: boolean) => (v == null ? 'var(--text2)' : good ? 'var(--success)' : 'var(--danger)');
@@ -33,6 +36,8 @@ export default function MonthNumbers() {
       sub: cards.recover.total ? t(`应收费 ${cards.recover.total} 轮，已确认 ${cards.recover.confirmed} · 目标 ≥ ${tg.recover}%`, `${cards.recover.total} chargeable, ${cards.recover.confirmed} confirmed · target ≥ ${tg.recover}%`) : t('本月没有应收费的修改', 'No chargeable round this month') },
     { key: 'errors', title: t('内部查出错误数', 'Errors found internally'), value: cur.avgErrors == null ? '—' : t(`${cur.avgErrors} 处 / 次`, `${cur.avgErrors} / delivery`), color: 'var(--navy900)',
       sub: `${cur.outs ? t(`本月出图 ${cur.outs} 次，共 ${cur.errors} 处`, `${cur.outs} deliveries, ${cur.errors} errors this month`) : t('本月还没有出图的轮', 'No delivered round this month')} · ${t('上月', 'last month')} ${prev.avgErrors == null ? '—' : prev.avgErrors}` },
+    { key: 'delay', title: t('延期天数（按原因）', 'Delay days (by reason)'), value: t(`${dl.total} 天`, `${dl.total} d`), color: dl.internal ? 'var(--danger)' : 'var(--navy900)',
+      sub: `${t(`客户设计变更 ${dl.client} · 资料逾期 ${dl.material} · 内部 ${dl.internal}`, `client change ${dl.client} · late material ${dl.material} · internal ${dl.internal}`)} · ${t(`本月 ${dl.n} 条记录`, `${dl.n} record(s) this month`)} · ${t('上月', 'last month')} ${dlPrev.total}` },
     { key: 'late', title: t('截止后插进来的修改', 'Comments after the cut-off'), value: t(`${cur.late} 次`, String(cur.late)), color: cur.late ? 'var(--danger)' : 'var(--navy900)',
       sub: `${t('已发客户确认之后又来的意见，记到下一轮的次数', 'Comments that arrived after confirmation was sent and were deferred')} · ${t('上月', 'last month')} ${prev.late}` },
   ];

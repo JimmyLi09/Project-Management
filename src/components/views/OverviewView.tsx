@@ -14,7 +14,7 @@ import { useLang } from '@/lib/i18n';
 import { Avatar, Ell, healthColor, HM, Icon, Pill, ProgressBar } from '../ui';
 import type { Project } from '@/lib/types';
 import RevQuoteList from '../RevQuoteList';
-import { RiskBoard } from '../RiskBoard';
+import { MatQuoteList, RiskBoard } from '../RiskBoard';
 import MonthNumbers from '../MonthNumbers';
 
 export default function OverviewView() {
@@ -192,6 +192,8 @@ export default function OverviewView() {
 
       {/* REQ-063:超过 48 小时还没出 revised quotation 的修改轮(只 PD / BD 看) */}
       {isFull(me) && <RevQuoteList mode="overdue" />}
+      {/* REQ-066:设计变更单超过时限还没出报价的(只 PD / BD 看) */}
+      {isFull(me) && <MatQuoteList mode="overdue" />}
 
       {/* REQ-062:上线后新指派过负责 PM、但某个业务还没有到「可协助」的负责 PM 的项目(只 PD / BD 看,提醒不拦) */}
       {isFull(me) && capGapProjects.length > 0 && (

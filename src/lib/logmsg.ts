@@ -76,6 +76,16 @@ const REV_FEE: Record<string, [string, string]> = {
   free: ['免费', 'free'], due: ['应收费 · 待 Sales 报价', 'chargeable · awaiting Sales quote'],
   quoted: ['已出 revised quotation', 'revised quotation sent'], confirmed: ['客户已确认收费', 'client confirmed the charge'], waived: ['PD 批准免收', 'waived by PD'],
 };
+/* REQ-066 延期原因、新版资料的处理方式 */
+const DELAY_REASON: Record<string, [string, string]> = {
+  client: ['客户设计变更', 'client design change'], material: ['资料逾期', 'late material'], internal: ['内部', 'internal'],
+};
+const MAT_HOW: Record<string, [string, string]> = {
+  'adjust.cascade': ['调整日期 · 后面的阶段一起顺延', 'dates adjusted · later stages shifted'],
+  'adjust.only': ['调整日期 · 只延长这一段', 'dates adjusted · this stage only'],
+  keep: ['保持原日期 · 请客户确认优先做哪些', 'date kept · client to confirm priorities'],
+  charge: ['另开变更单收费', 'chargeable variation'],
+};
 const enumTerm = (map: Record<string, [string, string]>, v: string, lang: Lang) =>
   (map[v] ? map[v][lang === 'zh' ? 0 : 1] : v);
 
@@ -97,6 +107,8 @@ const JUDGE_ITEM: Record<string, [string, string]> = {
 /* 槽位名 → 怎么把值翻成当前语言。不在表里的槽位原样填。 */
 const TRANSLATED: Record<string, (v: string, lang: Lang) => string> = {
   svc: svcTerm,
+  dReason: (v, l) => enumTerm(DELAY_REASON, v, l),   // REQ-066
+  matHow: (v, l) => enumTerm(MAT_HOW, v, l),
   status: (v, l) => enumTerm(SCHED_STATUS, v, l),
   from: (v, l) => enumTerm(SCHED_STATUS, v, l),
   to: (v, l) => enumTerm(SCHED_STATUS, v, l),
@@ -194,6 +206,15 @@ export const LOG_MSG: Record<string, [string, string]> = {
   'cal.flowKeep': ['{svc} 日历排期保持原流程', '{svc} calendar keeps the previous flow'],
   'cal.flowUndo': ['{svc} 日历排期撤销更换,恢复原流程', '{svc} calendar switch undone; previous flow restored'],
   'cal.delivery': ['交付日按日历排期更新:{from} → {to}', 'Delivery updated from the calendar: {from} → {to}'],
+  /* REQ-066:原计划、延期记录、新版资料 */
+  'plan.lock': ['{svc} 开始了,锁定原计划(原交付 {to})', '{svc} started — original plan locked (original delivery {to})'],
+  'delay.add': ['{svc} 交付日期推后 {days} 天({from} → {to}),延期原因:{dReason}', '{svc} delivery moved {days} d later ({from} → {to}); delay reason: {dReason}'],
+  'delay.late': ['资料「{item}」比约定日期晚 {days} 天收到,记一条资料逾期', 'Material “{item}” arrived {days} d after the agreed date — late-material record added'],
+  'delay.void': ['作废延期记录「{item}」({days} 天):{reason}', 'Delay record “{item}” ({days} d) voided: {reason}'],
+  'mat.new': ['已确认的资料「{item}」收到第 {version} 版,等选处理方式', 'Confirmed material “{item}”: revision {version} received — handling to be chosen'],
+  'mat.handle': ['新版资料「{item}」:{matHow}(影响「{task}」,交付日期推后 {days} 天)', 'New revision “{item}”: {matHow} (affects “{task}”, delivery {days} d later)'],
+  'mat.reply': ['新版资料「{item}」:客户已回复优先做哪些', 'New revision “{item}”: client replied with priorities'],
+  'mat.quote': ['新版资料「{item}」的变更单:已出 revised quotation', 'New revision “{item}” variation: revised quotation sent'],
 
   /* 信息清单 */
   'cl.status': ['清单「{item}」:{clFrom}→{clTo}', 'Checklist “{item}”: {clFrom}→{clTo}'],

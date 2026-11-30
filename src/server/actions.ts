@@ -30,13 +30,18 @@ import { isHw } from '@/lib/jobFormat';
 import { APPROACH_BLOCK_MSG, APPROACH_CLOSED_MSG, isApproach, isClosedApproach } from '@/lib/approach';
 import { isLegacyFlow } from '@/lib/legacyStages';
 import { isLegacyCgiStages, type LocalDate } from '@/features/schedule-planner/domain/schedule';
+import { packRanges, pruneStarts, rangesOf } from '@/features/schedule-planner/domain/overlap';
+import {
+  calDelivery, calDone, changesOf, dcMailKey, delaysOf, dropChangeOfReceipt, isDelayReason, isMatHow, lockBaselines, needsDelayReason, newDelayId, noteLate,
+  noteNewVersion, planErrText, tryAdjust,
+} from '@/lib/delays';
 import { distributeByWeights, layoutFromStart } from '@/features/schedule-planner/domain/duration';
 import { cellLabel, labelsBeforeDrop, mirrorRow, setMode, syncCells, targetOf, type ClFields } from '@/lib/clCells';
 import { tplNamesFrom } from '@/lib/checklistScope';
 import {
   ALL, clGroups, dropSvc, findClItem, inScope, instOf, mergeIntoProject, moveToRemoved, projectSvcs, replaceSection, restoreRemoved,
 } from '@/lib/sharedChecklist';
-import type { CalendarSchedule, CalendarStage, ChecklistItem, ChecklistStatus, Project, ReceiptRecord, ScheduleRow, ScheduleStatus } from '@/lib/types';
+import type { CalendarSchedule, CalendarStage, ChecklistItem, ChecklistStatus, DelayReason, DelayRec, MatChange, MatHow, Project, ReceiptRecord, ScheduleRow, ScheduleStatus } from '@/lib/types';
 import { cleanReceipt, sortReceipts, syncFromLatest, syncToLatest } from '@/lib/receipts';
 import { applyProjField, projSourceOf } from '@/lib/records';
 import { logZh, type LogParams } from '@/lib/logmsg';
@@ -109,7 +114,9 @@ export type ProjectAction =
   | { type: 'setPoints'; value: number | null }
   | { type: 'setPkgTier'; pkg: number; id: string; value?: number | null }
   /* REQ-040: 日历排期存回项目 */
-  | { type: 'saveCalendar'; pkg: number; stages: CalendarStage[]; boundaries: string[]; syncDelivery?: boolean; excludeHolidays?: boolean }
+  /* REQ-066:starts = 阶段自己的开始日(可以和上一阶段重合);delay = 交付日期推后时必须带的延期原因 */
+  | { type: 'saveCalendar'; pkg: number; stages: CalendarStage[]; boundaries: string[]; syncDelivery?: boolean; excludeHolidays?: boolean;
+      starts?: Record<string, string>; delay?: { reason: DelayReason; note?: string } }
   | { type: 'calendarFlow'; pkg: number; choice: 'switch' | 'keep' | 'undo' }
   | { type: 'saveCalendarArchives'; pkg: number; archives: NonNullable<CalendarSchedule['archives']> }
   | { type: 'addOwner'; name: string }
@@ -168,6 +175,11 @@ export type ProjectAction =
   | { type: 'meetSetPkgs'; key: string; pkgs: string[] }
   | { type: 'gateOverride'; pkg: number; gate: GateKey; reason: string }
   | { type: 'setGateRow'; pkg: number; gate: GateKey; row: string }
+  /* REQ-066:处理新版资料(change = 已经记下的那条;或 item + rec = 现在记一版并处理)、客户已回复、已出报价、作废延期记录 */
+  | { type: 'matHandle'; change?: string; item?: string; cell?: string; rec?: Partial<ReceiptRecord>; pkg: number; stage: string; days: number; how: MatHow; cascade?: boolean }
+  | { type: 'matReply'; change: string }
+  | { type: 'matQuote'; change: string }
+  | { type: 'voidDelay'; id: string; why: string }
   | { type: 'restoreRisk'; key: string }
   | { type: 'editUpdate'; field: 'done' | 'nextNodes' | 'risks' | 'needDirector' | 'clientPending' | 'budget'; value: string }
   | { type: 'setDecision'; field: 'dDecision' | 'dStatus'; value: string }
@@ -305,6 +317,33 @@ function cellTarget(it: ChecklistItem, cell: unknown) {
   catch (e) { throw new ValidationError(e instanceof Error ? e.message : '请刷新页面后再改'); }
 }
 const cellName = (p: Project, it: ChecklistItem, cell?: string) => (it.cells && cell ? `${it.zh} · ${cellLabel(p, cell)}` : it.zh);
+/* REQ-066:资料超过约定日期才收到 → 自动记一条「资料逾期」(0 天) */
+function lateCheck(p: Project, by: string, it: ChecklistItem, cell: string | undefined, before: { status: ChecklistStatus; date: string }, t: ClFields) {
+  const rec = noteLate(p, it, cell, before, { status: t.status, date: t.date }, by, Date.now());
+  if (rec) logIt(p, by, 'delay.late', { item: cellName(p, it, cell), days: rec.lateDays });
+}
+/* REQ-042 追加一条收料记录(REQ-066 的「收到新版本」也走这里)。
+   原来是「已确认」、这条又是最新的一版 → 返回新记下的待处理新版本 */
+function pushReceipt(p: Project, by: string, it: ChecklistItem, cell: string | undefined, raw: Partial<ReceiptRecord> | undefined): MatChange | null {
+  const t = cellTarget(it, cell);
+  if (!Array.isArray(t.receipts)) t.receipts = [];
+  if (t.receipts.length >= 60) throw new ValidationError('一个信息项最多 60 条收料记录');
+  const before = { status: t.status, date: t.date };
+  const fresh = cleanReceipt(raw || {}, by);
+  /* 接收人默认就是录的人(多数时候是同一个),留个默认免得每条都要手填;
+     想改在表单里改,编辑时清空就是真清空,服务端不再回填。 */
+  if (!fresh.receivedBy) fresh.receivedBy = by;
+  t.receipts = sortReceipts([fresh, ...t.receipts]);
+  syncFromLatest(t);
+  t.updatedAt = Date.now();
+  mirrorRow(it);
+  logIt(p, by, raw?.fileName ? 'cl.receiptAddFile' : 'cl.receiptAdd',
+    { item: cellName(p, it, cell), file: raw?.fileName ? String(raw.fileName).slice(0, 60) : undefined });
+  lateCheck(p, by, it, cell, before, t);
+  const made = noteNewVersion(p, it, cell, t, before.status, fresh.id, by, Date.now());
+  if (made) logIt(p, by, 'mat.new', { item: cellName(p, it, cell), version: made.ver });
+  return made;
+}
 /* 模板里写明的范围(PD 在模板管理里设的)—— 规整分格时用 */
 const tplNamesOf = (p: Project, tplForSvc?: (svc: string) => Template) =>
   tplForSvc ? tplNamesFrom(Object.fromEntries(projectSvcs(p).map((s) => [s, tplForSvc(s)]))) : undefined;
@@ -441,6 +480,8 @@ export function applyAction(u: Identity, p: Project, a: ProjectAction, ctx: Acti
   /* REQ-057:进了「开票 / 收尾」,PM / Engineer 这边只读(下面各动作的 canEdit / canRowEdit 也会拦,
      这里先拦一道,给一句说得清楚的话)。Sales / Finance / PD / BD 照常。 */
   if (pmLocked(u, p)) throw new PermissionError(PM_CLOSED_MSG);
+  /* REQ-066:已经开始、还没记过原计划的业务(上线前就在做的项目),在这次改动之前先把现在的排期记成原计划 */
+  lockBaselines(p, u.name, Date.now(), 'golive');
   switch (a.type) {
     case 'toggleDone': {
       const { pk, r } = getRow(p, a.pkg, a.idx);
@@ -531,11 +572,13 @@ export function applyAction(u: Identity, p: Project, a: ProjectAction, ctx: Acti
       const { it } = getItem(p, a.item);
       const t = cellTarget(it, a.cell);
       const was = t.status;
+      const before = { status: t.status, date: t.date };
       t.status = a.value;
       syncToLatest(t, u.name);   // REQ-042: 行上改状态 = 改 Latest 那条
       t.updatedAt = Date.now();
       mirrorRow(it);
       logIt(p, u.name, 'cl.status', { item: cellName(p, it, a.cell), clFrom: was, clTo: a.value });
+      lateCheck(p, u.name, it, a.cell, before, t);   // REQ-066
       break;
     }
     /* ===== REQ-042: 每个信息项的多条收料记录 =====
@@ -545,19 +588,7 @@ export function applyAction(u: Identity, p: Project, a: ProjectAction, ctx: Acti
     case 'addReceipt': {
       if (!canEdit(u, p)) throw new PermissionError('无编辑权限');
       const { it } = getItem(p, a.item);
-      const t = cellTarget(it, a.cell);
-      if (!Array.isArray(t.receipts)) t.receipts = [];
-      if (t.receipts.length >= 60) throw new ValidationError('一个信息项最多 60 条收料记录');
-      const fresh = cleanReceipt(a.rec || {}, u.name);
-      /* 接收人默认就是录的人(多数时候是同一个),留个默认免得每条都要手填;
-         想改在表单里改,编辑时清空就是真清空,服务端不再回填。 */
-      if (!fresh.receivedBy) fresh.receivedBy = u.name;
-      t.receipts = sortReceipts([fresh, ...t.receipts]);
-      syncFromLatest(t);
-      t.updatedAt = Date.now();
-      mirrorRow(it);
-      logIt(p, u.name, a.rec?.fileName ? 'cl.receiptAddFile' : 'cl.receiptAdd',
-        { item: cellName(p, it, a.cell), file: a.rec?.fileName ? String(a.rec.fileName).slice(0, 60) : undefined });
+      pushReceipt(p, u.name, it, a.cell, a.rec);
       break;
     }
     case 'editReceipt': {
@@ -583,6 +614,7 @@ export function applyAction(u: Identity, p: Project, a: ProjectAction, ctx: Acti
       const list = t.receipts || [];
       if (!list.some((r) => r.id === a.id)) throw new ValidationError('找不到这条收料记录');
       t.receipts = list.filter((r) => r.id !== a.id);
+      dropChangeOfReceipt(p, a.id);   // REQ-066:这一版是记错的 → 还没处理的「新版本」跟着撤掉
       /* 全删光了就把老字段退回未收到,不要留一个「已收到」却查无记录的状态 */
       if (t.receipts.length) syncFromLatest(t);
       else { t.status = 'pending'; t.date = ''; t.received = ''; }
@@ -598,6 +630,7 @@ export function applyAction(u: Identity, p: Project, a: ProjectAction, ctx: Acti
       /* 名字是整行的;状态 / 内容 / 备注 / 负责人 / 日期是哪一格的(REQ-050) */
       const t: Record<string, unknown> & ClFields = a.field === 'zh' || a.field === 'en' ? (it as never) : (cellTarget(it, a.cell) as never);
       const was = t[a.field];
+      const before066 = { status: (t as unknown as ClFields).status, date: (t as unknown as ClFields).date };
       t[a.field] = String(a.value ?? '').slice(0, a.field === 'remark' ? 4000 : 500);
       /* REQ-013: filling in "received content / file name" auto-advances the
          item to Received and stamps today's date — but only from Pending and
@@ -613,6 +646,7 @@ export function applyAction(u: Identity, p: Project, a: ProjectAction, ctx: Acti
       if (a.field === 'received' || a.field === 'date') syncToLatest(t, u.name);
       t.updatedAt = Date.now();
       mirrorRow(it);
+      if (a.field === 'received') lateCheck(p, u.name, it, a.cell, before066, t as unknown as ClFields);   // REQ-066
       break;
     }
     /* REQ-028: 改项目名。权限沿用 canMeta —— PD/BD/Sales/PM 可改,viewer 只读。
@@ -944,6 +978,28 @@ export function applyAction(u: Identity, p: Project, a: ProjectAction, ctx: Acti
         throw new ValidationError('阶段数与分界点数对不上,请重新排一次');
       }
       const prev = pk.calendar;
+      /* REQ-066:阶段自己的开始日(可以重合)。只收认得的阶段、合法的日期;结束日要按阶段顺序一个比一个晚 */
+      const starts = boundaries.length ? pruneStarts(boundaries as LocalDate[], stages, a.starts && typeof a.starts === 'object' ? a.starts : null) : {};
+      if (boundaries.length) {
+        const ranges = rangesOf(boundaries as LocalDate[], stages, starts);
+        const packed = ranges ? packRanges(ranges, stages) : { error: 'startAfterEnd' as const, index: 0 };
+        if ('error' in packed) throw new ValidationError(`第 ${packed.index + 1} 个阶段:${planErrText(packed.error, 'zh')} / Stage ${packed.index + 1}: ${planErrText(packed.error, 'en')}`);
+      }
+      /* REQ-066:原计划锁定以后,交付日期往后推必须选延期原因(内部要写原因) */
+      const wasDelivery = calDelivery(prev);
+      const nextDelivery = boundaries.length ? boundaries[boundaries.length - 1] : '';
+      const pushed = needsDelayReason(pk, nextDelivery);
+      let delay: DelayRec | null = null;
+      if (pushed > 0) {
+        const reason = a.delay?.reason;
+        if (!isDelayReason(reason)) throw new ValidationError(`交付日期推后了 ${pushed} 天,请选延期原因(客户设计变更 / 资料逾期 / 内部) / Delivery moves ${pushed} d later — choose a delay reason`);
+        const note = String(a.delay?.note ?? '').trim().slice(0, 300);
+        if (reason === 'internal' && !note) throw new ValidationError('内部延期必须写原因 / An internal delay needs a reason');
+        delay = {
+          id: newDelayId(), at: Date.now(), by: u.name, date: localDay(), reason, days: pushed, ...(pk.id ? { pkg: pk.id } : {}),
+          what: '手动改日期', whatEn: 'Dates edited', how: 'manual', from: wasDelivery, to: nextDelivery, mail: '', ...(note ? { note } : {}),
+        };
+      }
       pk.calendar = {
         stages, boundaries,
         version: (prev?.version || 0) + 1,
@@ -953,7 +1009,12 @@ export function applyAction(u: Identity, p: Project, a: ProjectAction, ctx: Acti
         /* 已经提示过的选择留着;再存一次之后「撤销换阶段」就不再提供 */
         ...(prev?.flow047 ? { flow047: prev.flow047 } : {}),
         ...(prev?.flow048 ? { flow048: prev.flow048 } : {}),
+        ...(Object.keys(starts).length ? { starts } : {}),
       };
+      if (delay) {
+        p.delays = [...delaysOf(p), delay];
+        logIt(p, u.name, 'delay.add', { svc: pk.svc, dReason: delay.reason, days: delay.days, from: delay.from, to: delay.to });
+      }
       /* REQ-048:日历一保存,每个阶段写回成一行(待办、KPI、负载、报表、导出读的都是行) */
       writeBack(p, a.pkg);
       /* 打通交付日:最后一个分界点就是这份业务排到的交付日。
@@ -988,6 +1049,8 @@ export function applyAction(u: Identity, p: Project, a: ProjectAction, ctx: Acti
         if (!cal.flowUndo) throw new ValidationError('没有可撤销的更换');
         cal.stages = cal.flowUndo.stages;
         cal.boundaries = cal.flowUndo.boundaries;
+        /* REQ-066:换阶段前的重合跟着换回来 */
+        if (cal.flowUndo.starts && Object.keys(cal.flowUndo.starts).length) cal.starts = cal.flowUndo.starts; else delete cal.starts;
         /* REQ-048:换阶段时阶段行也跟着换了,撤销时原样换回;换的时候挪去留底的那几行拿回来 */
         if (cal.flowUndo.rows) {
           const back = new Set(cal.flowUndo.rows.map((r) => r.id));
@@ -1017,7 +1080,8 @@ export function applyAction(u: Identity, p: Project, a: ProjectAction, ctx: Acti
         boundaries = layoutFromStart(b[0], next.map((x) => x.weeks), ex);
       }
       const oldRows = JSON.parse(JSON.stringify(pk.schedule)) as ScheduleRow[];
-      cal.flowUndo = { stages: cal.stages, boundaries: cal.boundaries, rows: oldRows };
+      cal.flowUndo = { stages: cal.stages, boundaries: cal.boundaries, rows: oldRows, ...(cal.starts ? { starts: cal.starts } : {}) };
+      delete cal.starts;   // REQ-066:阶段换了,原来各阶段自己的开始日对不上了
       /* 阶段 id 带上包号和时间,别和老行的 id 撞上 */
       const tag = Date.now().toString(36);
       cal.stages = next.map((x, i) => ({ id: `${pk.svc}-${tag}-${i}`, name: x.name, ...(x.nameEn ? { nameEn: x.nameEn } : {}), tone: x.tone, note: '', ...(x.weeks !== undefined ? { weeks: x.weeks } : {}) }));
@@ -2048,6 +2112,100 @@ export function applyAction(u: Identity, p: Project, a: ProjectAction, ctx: Acti
       logIt(p, u.name, 'meet.gateRow', { svc: pk.svc, gate: a.gate === 'm12' ? 'M1 / M2' : 'M3', task: r ? r.task : '—' });
       break;
     }
+    /* ===== REQ-066:已确认的资料又来了新版本 → 选处理方式 =====
+       调整日期:受影响的阶段延长 days 天,后面的阶段一起顺延(cascade)或不动(只延长这一段,和下一阶段多重合);
+       保持原日期 / 另开变更单收费:日期不变。三种都记一条延期记录(原因 = 客户设计变更;天数 = 交付日期推后了几天)。
+       PM 发完 DC 邮件点「确认 · 邮件已发」才到这里。已完成的阶段不被顺延。 */
+    case 'matHandle': {
+      if (!canEdit(u, p)) throw new PermissionError('无编辑权限 / No permission to edit this project');
+      const pi = Number(a.pkg);
+      const pk = p.packages[pi];
+      if (!pk) throw new ValidationError('无效的服务包 / Invalid service');
+      if (!isMatHow(a.how)) throw new ValidationError('请选处理方式 / Choose how to handle it');
+      const days = Number(a.days);
+      if (!Number.isInteger(days) || days < 0 || days > 60) throw new ValidationError('需要多做的天数填 0 – 60 的整数 / Extra days must be a whole number from 0 to 60');
+      const stageId = String(a.stage ?? '');
+      const st = pk.calendar?.stages.find((x) => x.id === stageId);
+      const row = pk.schedule.find((r) => r.id === stageId && isStageRow(r));
+      if (!st && !row) throw new ValidationError('找不到受影响的阶段,请刷新 / Stage not found — refresh');
+      const stageZh = st?.name || row?.task || '', stageEn = st?.nameEn || row?.taskEn || stageZh;
+      /* 哪一条新版本:已经记下的;或者现在记一版(只有「已确认」的资料才走这条路) */
+      let c: MatChange | undefined;
+      if (a.change) {
+        c = changesOf(p).find((x) => x.id === a.change);
+        if (!c) throw new ValidationError('找不到这条新版本(可能刚被别人处理或撤掉),请刷新 / New revision not found — refresh');
+        if (c.done) throw new ValidationError('这条新版本已经处理过了 / This revision has already been handled');
+      } else if (a.item) {
+        const { it } = getItem(p, a.item);
+        const t = cellTarget(it, a.cell);
+        if (t.status !== 'confirmed') throw new ValidationError('只有「已确认」的资料才走「收到新版本」;还没确认的直接加一条收料记录 / Only confirmed materials take “New revision received” — otherwise just add a receipt');
+        const made = pushReceipt(p, u.name, it, a.cell, { ...(a.rec || {}), status: 'received' });
+        if (!made) throw new ValidationError('新版本的收到日期不能早于上一版 / The new revision cannot be dated before the previous one');
+        c = made;
+      } else throw new ValidationError('请先选一条新版本 / Pick the new revision first');
+      const from = calDelivery(pk.calendar);
+      let to = from, delta = 0;
+      if (a.how === 'adjust') {
+        const r = tryAdjust(pk, stageId, days, !!a.cascade);
+        if (!r.ok) throw new ValidationError(`${planErrText(r.error, 'zh')} / ${planErrText(r.error, 'en')}`);
+        const cal = pk.calendar!;
+        if (JSON.stringify([r.boundaries, r.starts]) !== JSON.stringify([cal.boundaries, cal.starts || {}])) {
+          cal.boundaries = r.boundaries;
+          if (Object.keys(r.starts).length) cal.starts = r.starts; else delete cal.starts;
+          cal.version += 1; cal.updatedAt = Date.now(); cal.updatedBy = u.name;
+          delete cal.flowUndo;
+          writeBack(p, pi);
+          pk.delivery = r.to;
+          /* 项目交付日原来就是这份业务的交付日(或者新日期更晚)→ 跟着改 */
+          if (r.delta !== 0 && (!p.delivery || p.delivery === from || r.to > p.delivery)) {
+            const was = p.delivery;
+            p.delivery = r.to;
+            if (was !== r.to) logIt(p, u.name, 'cal.delivery', { from: was, to: r.to });
+          }
+        }
+        to = r.to; delta = r.delta;
+      }
+      const mail = dcMailKey(a.how, delta);
+      const rec: DelayRec = {
+        id: newDelayId(), at: Date.now(), by: u.name, date: localDay(), reason: 'client', days: Math.max(0, delta), ...(pk.id ? { pkg: pk.id } : {}),
+        what: `${c.zh} v${c.ver}`, whatEn: `${c.en} v${c.ver}`,
+        how: a.how === 'adjust' ? (a.cascade ? 'adjust.cascade' : 'adjust.only') : a.how,
+        stage: stageZh, stageEn, extend: days, ...(from ? { from, to } : {}), mail, change: c.id,
+      };
+      p.delays = [...delaysOf(p), rec];
+      c.done = { at: Date.now(), by: u.name, how: a.how, pkg: pk.id || '', stage: stageId, stageZh, stageEn, days, ...(a.how === 'adjust' ? { cascade: !!a.cascade } : {}), delta, mail, delay: rec.id };
+      logIt(p, u.name, 'mat.handle', { item: rec.what, matHow: rec.how, task: stageZh, days: rec.days });
+      break;
+    }
+    /* 保持原日期:客户回复了优先做哪些(第二天的提醒到此为止) */
+    case 'matReply': {
+      if (!canEdit(u, p)) throw new PermissionError('无编辑权限 / No permission to edit this project');
+      const c = changesOf(p).find((x) => x.id === a.change);
+      if (!c || c.done?.how !== 'keep' || c.reply) throw new ValidationError('这条不需要再标「客户已回复」,请刷新 / Nothing to mark here — refresh');
+      c.reply = { at: Date.now(), by: u.name };
+      logIt(p, u.name, 'mat.reply', { item: `${c.zh} v${c.ver}` });
+      break;
+    }
+    /* 另开变更单收费:Sales 已出 revised quotation */
+    case 'matQuote': {
+      if (!canQuoteRev(u, p)) throw new PermissionError('只有 Sales、PD / BD 能标「已出报价」 / Only Sales and PD / BD can mark it quoted');
+      const c = changesOf(p).find((x) => x.id === a.change);
+      if (!c || c.done?.how !== 'charge' || c.quote) throw new ValidationError('这条不需要再标「已出报价」,请刷新 / Nothing to mark here — refresh');
+      c.quote = { at: Date.now(), by: u.name };
+      logIt(p, u.name, 'mat.quote', { item: `${c.zh} v${c.ver}` });
+      break;
+    }
+    /* 延期记录记错了:PD / BD 作废(不删,不再计数) */
+    case 'voidDelay': {
+      if (!isFull(u)) throw new PermissionError('只有 PD / BD 能作废延期记录 / Only PD / BD can void a delay record');
+      const why = String(a.why ?? '').trim().slice(0, 200);
+      if (!why) throw new ValidationError('请写作废原因 / Give a reason for voiding');
+      const d = delaysOf(p).find((x) => x.id === a.id);
+      if (!d || d.void) throw new ValidationError('找不到这条延期记录(或已经作废),请刷新 / Delay record not found — refresh');
+      d.void = { at: Date.now(), by: u.name, why };
+      logIt(p, u.name, 'delay.void', { item: d.what, days: d.days, reason: why });
+      break;
+    }
     case 'dismissRisk': {
       if (!canEdit(u, p)) throw new PermissionError('无编辑权限');
       if (!a.key) throw new ValidationError('无效的风险标识');
@@ -2066,6 +2224,12 @@ export function applyAction(u: Identity, p: Project, a: ProjectAction, ctx: Acti
     }
     default:
       throw new ValidationError('未知操作');
+  }
+  /* REQ-066:这次改动让某份业务的第一个阶段开始了 → 锁定原计划(之后改日期才算延期) */
+  for (const pk of p.packages || []) {
+    if (!pk.plan0 && lockBaselines({ ...p, packages: [pk] } as Project, u.name, Date.now(), 'start')) {
+      logIt(p, u.name, 'plan.lock', { svc: pk.svc, to: pk.plan0!.delivery });
+    }
   }
   /* v2.2 §5.1/§5.2: keep the derived Production/Commercial status fresh after
      every mutation (stage is derived at read time via projStage). */
