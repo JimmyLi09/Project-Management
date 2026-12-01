@@ -7,9 +7,52 @@
 import React, { useMemo, useState } from 'react';
 import { useLang } from '@/lib/i18n';
 import { useStore } from '../../store';
-import { ASSIST, LEVELS, TRAIN_BIZ, TRAIN_BIZ_KEYS, bizLabel, rubricResult } from '@/lib/train';
+import { ASSIST, LEVELS, TRAIN_BIZ, TRAIN_BIZ_KEYS, bizLabel, rubricResult, stageNo } from '@/lib/train';
+import type { ProbAlert } from '@/lib/train068';
+import Markdown from '../../Markdown';
 import { StageDetail, StageGrid, PersonHeader } from './Mine';
-import { findStep, stageLabel, trainAct, type Bundle, type QueueItem } from './shared';
+import { NoviceBoard, RubricXForm } from './Exit068';
+import { findStep, fmtDay, stageLabel, trainAct, type Bundle, type QueueItem } from './shared';
+
+/* REQ-068:到第 N 周还没出关的人 —— PD / BD 决定延长还是结束试用 */
+function ProbationRow({ a, run }: { a: ProbAlert; run: (body: Record<string, unknown>) => Promise<boolean> }) {
+  const { lang, t } = useLang();
+  const [mode, setMode] = useState<'' | 'extend' | 'end'>('');
+  const [until, setUntil] = useState('');
+  const [note, setNote] = useState('');
+  const miss = a.checks.filter((c) => !c.met);
+  return (
+    <div data-testid="prob-row" data-user={a.user} style={{ padding: '12px 18px', borderTop: '1px solid var(--row-line)' }}>
+      <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+        <b style={{ fontSize: 13.5 }}>{a.user}</b>
+        <span style={{ fontSize: 12.5 }}>{t(`第 ${a.week} 周 · 入职 ${fmtDay(a.start)}${a.mentor ? ` · 带教人 ${a.mentor}` : ''}`, `Week ${a.week} · started ${fmtDay(a.start)}${a.mentor ? ` · mentor ${a.mentor}` : ''}`)}</span>
+        <span className="badge" style={{ background: '#fdecea', color: '#98342b' }}>{a.extendedTo ? t(`延长到 ${fmtDay(a.extendedTo)} 也过了 ${a.days} 天`, `${a.days}d past the extension to ${fmtDay(a.extendedTo)}`) : t(`超过新人期 ${a.days} 天还没出关`, `${a.days}d past the induction, not yet through`)}</span>
+        <div style={{ flex: 1 }} />
+        <button className="btn-line sm" data-testid="prob-extend" onClick={() => setMode(mode === 'extend' ? '' : 'extend')}>{t('延长', 'Extend')}</button>
+        <button className="btn-line sm danger" data-testid="prob-end" onClick={() => setMode(mode === 'end' ? '' : 'end')}>{t('结束试用', 'End probation')}</button>
+      </div>
+      <div style={{ fontSize: 12, color: 'var(--text2)', marginTop: 4 }} data-testid="prob-miss">
+        {miss.length ? <>{t('出关考核还差:', 'Still missing for the exit assessment: ')}{miss.map((c) => `${lang === 'zh' ? c.zh : c.en}(${c.got} / ${c.need})`).join(lang === 'zh' ? ';' : '; ')}</> : t('前置条件已齐,还没考完三项。', 'The prerequisites are met; the three assessments are not all passed yet.')}
+      </div>
+      {mode === 'extend' && (
+        <div style={{ display: 'flex', gap: 6, marginTop: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+          <span style={{ fontSize: 12.5 }}>{t('延长到', 'Extend to')}</span>
+          <input className="in sm" type="date" value={until} onChange={(e) => setUntil(e.target.value)} data-testid="prob-until" />
+          <input className="in sm" style={{ flex: 1, minWidth: 200 }} value={note} onChange={(e) => setNote(e.target.value)} placeholder={t('说明(选填)', 'Note (optional)')} data-testid="prob-note" />
+          <button className="btn-navy sm" disabled={!until} style={!until ? { opacity: 0.45, cursor: 'not-allowed' } : undefined} data-testid="prob-extend-ok" onClick={async () => { if (await run({ op: 'probExtend', user: a.user, until, note })) setMode(''); }}>{t('确定延长', 'Confirm')}</button>
+        </div>
+      )}
+      {mode === 'end' && (
+        <div style={{ display: 'flex', gap: 6, marginTop: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+          <input className="in sm" style={{ flex: 1, minWidth: 240 }} value={note} onChange={(e) => setNote(e.target.value)} placeholder={t('原因(必填)', 'Reason (required)')} data-testid="prob-reason" />
+          <button className="btn-navy sm" disabled={!note.trim()} style={!note.trim() ? { opacity: 0.45, cursor: 'not-allowed' } : undefined} data-testid="prob-end-ok"
+            onClick={async () => { if (confirm(t(`确定结束 ${a.user} 的试用?(只在培训里记录,账号不会被停用)`, `End ${a.user}'s probation? (Recorded in training only; the account is not disabled)`)) && await run({ op: 'probEnd', user: a.user, note })) setMode(''); }}>{t('确定结束试用', 'Confirm')}</button>
+          <span style={{ fontSize: 11.5, color: 'var(--text2)' }}>{t('只在培训里记录;账号要停用请到「用户与权限」。', 'Recorded in training only; disable the account under Users & permissions if needed.')}</span>
+        </div>
+      )}
+    </div>
+  );
+}
 
 function ScoreForm({ items, pass, onSubmit }: { items: { zh: string; en: string }[]; pass: { avg: number; min: number }; onSubmit: (scores: { s: number; c: string }[], comment: string) => void }) {
   const { lang, t } = useLang();
@@ -97,13 +140,22 @@ export default function Review({ b, onData }: { b: Bundle; onData: (b: Bundle) =
   };
   const projName = (id?: string) => allProjects.find((p) => p.id === id)?.name || id || '';
   const qid = (q: QueueItem) => `${q.kind}:${q.user}:${q.key}:${q.id || ''}`;
-  const kindName = (k: string) => ({ task: t('实操签核', 'Task sign-off'), present: t('讲解', 'Presentation'), sim: t('模拟演练', 'Simulation'), placement: t('定级', 'Placement'), cexam: t('课程考核', 'Course assessment') } as Record<string, string>)[k] || k;
+  const kindName = (k: string) => ({ task: t('实操签核', 'Task sign-off'), present: t('讲解', 'Presentation'), sim: t('模拟演练', 'Simulation'), placement: t('定级', 'Placement'), cexam: t('课程考核', 'Course assessment'), case: t('综合案例演练', 'Integrated case'), retro: t('实战复盘', 'Retrospective') } as Record<string, string>)[k] || k;
   const person = b.people.find((p) => p.user === who) || null;
   const cur = person?.stages.find((s) => s.key === sel) || person?.stages.find((s) => s.status === 'open') || person?.stages[0] || null;
   const mine = useMemo(() => b.people.filter((p) => b.me.admin || b.me.mentees.includes(p.user)), [b]);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      {b.me.admin && b.probation.length > 0 && (
+        <div className="panel clip" data-testid="prob-list">
+          <div className="panel-head" style={{ flexWrap: 'wrap', gap: 8, justifyContent: 'flex-start' }}>
+            <span className="panel-title">{t(`到第 ${b.config.exit.weeks} 周还没出关`, `Not through by week ${b.config.exit.weeks}`)} ({b.probation.length})</span>
+            <span style={{ fontSize: 11.5, color: 'var(--text2)' }}>{t('由 PD / BD 决定延长还是结束试用', 'PD / BD decide whether to extend or end the probation')}</span>
+          </div>
+          {b.probation.map((a) => <ProbationRow key={a.user} a={a} run={run} />)}
+        </div>
+      )}
       <div className="panel clip" data-testid="review-queue">
         <div className="panel-head"><span className="panel-title">{t('待我评估', 'Waiting for my assessment')} ({b.queue.length})</span></div>
         {b.queue.length === 0 && <div style={{ padding: 22, fontSize: 13, color: 'var(--text2)' }}>{t('没有待评估的事项。', 'Nothing to assess.')}</div>}
@@ -135,6 +187,19 @@ export default function Review({ b, onData }: { b: Bundle; onData: (b: Bundle) =
               {openQ === id && (q.kind === 'present' || q.kind === 'sim') && rubric && (
                 <ScoreForm items={rubric.items} pass={b.config.pass} onSubmit={(scores, c) => run({ op: 'score', id: q.id, scores, comment: c })} />
               )}
+              {(q.kind === 'case' || q.kind === 'retro') && q.note && <div style={{ fontSize: 12.5, marginTop: 6 }}>{t('学员备注:', 'Learner note: ')}{q.note}</div>}
+              {q.kind === 'case' && (() => { const e = b.exitQueue.find((x) => x.id === q.id); return e ? <div style={{ fontSize: 11.5, color: 'var(--text2)', marginTop: 4 }} data-testid="case-who">{t(`已打分:${e.scored.join('、') || '还没有'} · ${e.mode === 'all' ? `要 ${e.names.join(' + ')} 都打完` : `要 ${e.need} 位 PD / BD`}`, `Scored by: ${e.scored.join(', ') || 'no one yet'} · ${e.mode === 'all' ? `needs ${e.names.join(' + ')}` : `needs ${e.need} of PD / BD`}`)}</div> : null; })()}
+              {openQ === id && q.kind === 'case' && (
+                <>
+                  {b.me.keys && (lang === 'zh' ? b.config.exit.case.keyZh : b.config.exit.case.keyEn || b.config.exit.case.keyZh).trim() && (
+                    <div style={{ marginTop: 8, padding: '10px 14px', background: '#faf9f6', borderRadius: 8, border: '1px solid var(--border)' }} data-testid="case-key"><Markdown src={lang === 'zh' ? b.config.exit.case.keyZh : b.config.exit.case.keyEn || b.config.exit.case.keyZh} /></div>
+                  )}
+                  <RubricXForm rubric={b.config.exit.case.rubric} rule="panel" pass={b.config.pass} onSubmit={(scores, c) => run({ op: 'exitScore', id: q.id, scores, comment: c })} />
+                </>
+              )}
+              {openQ === id && q.kind === 'retro' && (
+                <RubricXForm rubric={b.config.exit.retro.rubric} rule="avg" pass={{ avg: b.config.exit.retro.avg, min: 1 }} onSubmit={(scores, c) => run({ op: 'exitScore', id: q.id, scores, comment: c })} />
+              )}
               {openQ === id && q.kind === 'placement' && (
                 <PlacementForm q={q} onSubmit={(bizs, levels, c) => run({ op: 'placement', user: q.user, bizs, levels, comment: c })} />
               )}
@@ -155,7 +220,7 @@ export default function Review({ b, onData }: { b: Bundle; onData: (b: Bundle) =
         {b.overdue.length === 0 && <div style={{ padding: 18, fontSize: 12.5, color: 'var(--text2)' }}>{t('没有超时的关。', 'Nothing overdue.')}</div>}
         {b.overdue.map((o) => (
           <div key={o.user + o.stage} data-testid="overdue-row" style={{ display: 'flex', gap: 10, padding: '10px 18px', borderTop: '1px solid var(--row-line)', fontSize: 13, alignItems: 'center' }}>
-            <b>{o.user}</b><span>{lang === 'zh' ? `关 ${o.sid.slice(1)} · ${o.title.zh}` : `Stage ${o.sid.slice(1)} · ${o.title.en || o.title.zh}`}{o.track !== 'main' ? ` · ${bizLabel(o.track, lang)}` : ''}</span>
+            <b>{o.user}</b><span>{lang === 'zh' ? `关 ${stageNo(o.sid)} · ${o.title.zh}` : `Stage ${stageNo(o.sid)} · ${o.title.en || o.title.zh}`}{o.track !== 'main' ? ` · ${bizLabel(o.track, lang)}` : ''}</span>
             <div style={{ flex: 1 }} />
             <span className="badge" style={{ background: '#fdecea', color: '#98342b' }}>{t(`已超 ${o.days} 天`, `${o.days} days late`)}</span>
           </div>
@@ -182,10 +247,12 @@ export default function Review({ b, onData }: { b: Bundle; onData: (b: Bundle) =
             </select>
             <button className="btn-line sm" disabled={!newBiz} data-testid="open-track" onClick={async () => { if (await run({ op: 'openTrack', user: person.user, biz: newBiz })) setNewBiz(''); }}>＋ {t('开路径', 'Open track')}</button>
           </div>
-          <StageGrid v={person} sel={cur?.key || null} onSel={setSel} />
+          {person.novice
+            ? <NoviceBoard v={person} b={b} sel={cur?.key || null} onSel={setSel} mentor onData={onData} detail={cur ? <StageDetail v={person} s={cur} b={b} readOnly onData={onData} /> : null} />
+            : <StageGrid v={person} sel={cur?.key || null} onSel={setSel} />}
           {cur && (
             <>
-              <StageDetail v={person} s={cur} b={b} readOnly onData={onData} />
+              {!person.novice && <StageDetail v={person} s={cur} b={b} readOnly onData={onData} />}
               {cur.status === 'open' && cur.steps.filter((st) => st.def.kind === 'task' && !st.def.project && st.state !== 'done').map((st) => (
                 <div key={st.key} className="panel" style={{ padding: '10px 14px', display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                   <span style={{ fontSize: 12.5 }}>{stageLabel(cur, lang)} · <b>{lang === 'zh' ? st.def.zh : st.def.en}</b></span>

@@ -4,6 +4,8 @@
    页面不自己判,免得两边口径不一样。单元测试直接测这里。
    REQ-036 的老路径(lib/training.ts)不动,页面上放在「其他培训」。 */
 import { KB_BIZ, bizOfSvc, type KbBiz } from './bizMap';
+import { DEFAULT_ASSESSORS, DEFAULT_EXIT, DEFAULT_MODULES, ROTATION_DUE_DAY, SITE_TASKS, type Assessors, type ExitCfg, type TModule } from './train068cfg';
+import type { ExitView } from './train068';
 
 export const DAY = 86_400_000;
 
@@ -75,12 +77,15 @@ export interface TStep {
   sec?: string;            // docset:板块
   rubric?: RubricKey;      // present / sim
   project?: ProjectRole;   // task:提交时必须关联一个自己是 跟项目 / 协助 / 负责 PM 的项目
+  late?: boolean;          // REQ-068:这一步不卡过关评估(现场任务要等有现场才能做,可以先考小测验);过关还是要它
   passScore?: number;      // quiz:这一份的及格线(空 = 用全局)
 }
 export type StageId = 's0' | 's1' | 's2' | 's3' | 's4';
 export interface TStage { id: StageId; zh: string; en: string; dueDay: number; upZh: string; upEn: string; steps: TStep[]; gate: TStep[] }
 export const STAGE_TARGET: Partial<Record<StageId, Lv>> = { s2: 1, s3: 2, s4: 3 };   // 过关后这个业务升到几级
 export const STAGE_NO: Record<StageId, number> = { s0: 0, s1: 1, s2: 2, s3: 3, s4: 4 };
+/* REQ-068:关 2 = 全业务轮岗(7 个业务),原来的关 3、关 4 合成「关 3 · 主业务实战」的上下两段 —— 页面上的关号 */
+export const stageNo = (sid: string) => ({ s0: '0', s1: '1', s2: '2', s3: '3-1', s4: '3-2' } as Record<string, string>)[sid] || sid.slice(1);
 
 export interface Rubric { zh: string; en: string; items: { zh: string; en: string }[] }
 export interface Course {
@@ -106,6 +111,10 @@ export interface TrainConfig {
   courses: Course[];
   coursesNote: { zh: string; en: string };
   promo: Promo[];
+  /* REQ-068 */
+  modules: TModule[];                   // 3 个必修模块(带教人按评分表打分)
+  exit: ExitCfg;                        // 出关考核:综合笔试、综合案例演练、实战复盘
+  assessors: Assessors;                 // 带教人、评审人名单(空 = 默认规则)
 }
 
 /* ── 预置内容(首次启动写进库;PD / BD 之后在「路径与评分表」里改) ── */
@@ -151,20 +160,27 @@ export const DEFAULT_MAIN: TStage[] = [
     ] },
 ];
 
+/* REQ-068 · 关 2 全业务轮岗:7 个业务每个都要 —— 读 B、C、D → 小测验(8 题,80 分及格)→ 能力矩阵自动到「了解」。
+   实体模型、LED · 投影、中控各多一项现场任务(带教人勾选)。原来关 2 里的「讲解」不再要。 */
+export function rotStage(biz: string): TStage {
+  const b = KB_BIZ.find((x) => x.key === biz);
+  const zh = b?.zh || biz, en = b?.en || biz;
+  const site = SITE_TASKS[biz];
+  return { id: 's2', zh: '全业务轮岗', en: 'Rotation through every service', dueDay: ROTATION_DUE_DAY, upZh: `${zh} → 了解`, upEn: `${en} → Aware`,
+    steps: [
+      { id: 'B', kind: 'docset', biz: 'cur', sec: 'B', zh: `${zh} · B 交接 + 制作流程`, en: `${en} · B Handover + production flow` },
+      { id: 'C', kind: 'docset', biz: 'cur', sec: 'C', zh: `${zh} · C 清单 · 排期 · 阶段准备`, en: `${en} · C Checklist · schedule · stage prep` },
+      { id: 'D', kind: 'docset', biz: 'cur', sec: 'D', zh: `${zh} · D 关键节点 + 总结邮件`, en: `${en} · D Milestones + summary emails` },
+      ...(site ? [{ id: 'site', kind: 'task' as StepKind, late: true, zh: `现场任务:${site.zh}`, en: `On-site task: ${site.en}` }] : []),
+    ],
+    gate: [{ id: 'quiz', kind: 'quiz', zh: `${zh} 小测验`, en: `${en} quiz` }] };
+}
+
 export function defaultBizStages(biz: string): TStage[] {
   const b = KB_BIZ.find((x) => x.key === biz);
   const zh = b?.zh || biz, en = b?.en || biz;
   return [
-    { id: 's2', zh: '业务了解', en: 'Know the service', dueDay: 21, upZh: `${zh} → 了解`, upEn: `${en} → Aware`,
-      steps: [
-        { id: 'B', kind: 'docset', biz: 'cur', sec: 'B', zh: `${zh} · B 交接 + 制作流程`, en: `${en} · B Handover + production flow` },
-        { id: 'C', kind: 'docset', biz: 'cur', sec: 'C', zh: `${zh} · C 清单 · 排期 · 阶段准备`, en: `${en} · C Checklist · schedule · stage prep` },
-        { id: 'D', kind: 'docset', biz: 'cur', sec: 'D', zh: `${zh} · D 关键节点 + 总结邮件`, en: `${en} · D Milestones + summary emails` },
-      ],
-      gate: [
-        { id: 'quiz', kind: 'quiz', zh: `${zh} 小测验`, en: `${en} quiz` },
-        { id: 'talk', kind: 'present', rubric: 'present', zh: `讲解:${zh}的完整流程`, en: `Presentation: the whole ${en} workflow` },
-      ] },
+    rotStage(biz),
     { id: 's3', zh: '跟项目', en: 'Shadow a project', dueDay: 45, upZh: `${zh} → 可协助`, upEn: `${en} → Can assist`,
       steps: [{ id: 'shadow', kind: 'task', project: 'shadow', zh: `跟 1 个${zh}的真实项目(参加交接会、看完每个确认节点)`, en: `Shadow 1 real ${en} project (join the handover, follow every sign-off)` }],
       gate: [
@@ -226,6 +242,9 @@ export function defaultConfig(): TrainConfig {
     courses: JSON.parse(JSON.stringify(DEFAULT_COURSES)),
     coursesNote: { ...DEFAULT_COURSES_NOTE },
     promo: JSON.parse(JSON.stringify(DEFAULT_PROMO)),
+    modules: JSON.parse(JSON.stringify(DEFAULT_MODULES)),
+    exit: JSON.parse(JSON.stringify(DEFAULT_EXIT)),
+    assessors: JSON.parse(JSON.stringify(DEFAULT_ASSESSORS)),
   };
 }
 
@@ -270,12 +289,15 @@ export type StageStatus = 'locked' | 'open' | 'passed' | 'exempt';
 export interface StageView {
   key: string; track: string; sid: StageId; def: TStage; status: StageStatus;
   steps: StepView[]; gate: StepView[]; learnDone: boolean; gateDone: boolean;
+  gateOpen: boolean;      // 可以约评估 / 开始测验了:学习步骤(不算标了 late 的)都做完
   due: number | null; overdueDays: number; passedAt: number | null; exemptBy: string;
   unlocked: boolean;      // 前一关是否已过(免修的关也要前一关过了,后面的关才解锁)
 }
 export interface PersonView {
   user: string; mentor: string; noviceStart: number | null; novice: boolean;
   selected: string[]; tracks: string[];
+  rotation: string[];     // REQ-068:关 2 要轮岗的业务(在新人期 = 7 个都要;不在新人期 = 空)
+  exit?: ExitView;        // REQ-068:必修模块、出关考核、试用期状态(服务端算好挂上来)
   levels: Record<string, number>;
   stages: StageView[];
   noviceDone: boolean; assistCount: number; independentCount: number;
@@ -336,6 +358,7 @@ export function personView(cfg: TrainConfig, d: TrainData, kb: KbIndex, quiz: Qu
     const steps = def.steps.map((s) => stepView(cfg, d, s, key, track, kb, quiz, mapDocId));
     const gate = def.gate.map((s) => stepView(cfg, d, s, key, track, kb, quiz, mapDocId));
     const learnDone = steps.every((s) => DONE_STEP.has(s.state));
+    const gateOpen = steps.every((s) => s.def.late || DONE_STEP.has(s.state));
     const gateDone = gate.every((s) => s.state === 'passed');
     const pass = d.passes[key];
     const target = STAGE_TARGET[def.id];
@@ -344,7 +367,7 @@ export function personView(cfg: TrainConfig, d: TrainData, kb: KbIndex, quiz: Qu
     const due = novice && d.noviceStart != null ? d.noviceStart + def.dueDay * DAY : null;
     const overdueDays = status === 'open' && due != null && now > due ? Math.floor((now - due) / DAY) + 1 : 0;
     const src = d.levels[track]?.source || '';
-    stages.push({ key, track, sid: def.id, def, status, steps, gate, learnDone, gateDone, due, overdueDays, passedAt: pass?.at ?? null,
+    stages.push({ key, track, sid: def.id, def, status, steps, gate, learnDone, gateDone, gateOpen, due, overdueDays, passedAt: pass?.at ?? null,
       exemptBy: exempt ? (src === 'placement' ? 'placement' : 'level') : '', unlocked });
   };
   const [m0, m1] = [cfg.main.find((s) => s.id === 's0'), cfg.main.find((s) => s.id === 's1')];
@@ -352,10 +375,15 @@ export function personView(cfg: TrainConfig, d: TrainData, kb: KbIndex, quiz: Qu
     if (m0) build('main', m0, novice);
     if (m1) build('main', m1, ok('s0'));
   }
-  for (const biz of tracks) {
+  /* REQ-068:在新人期的人,关 2 是 7 个业务都要(全业务轮岗);关 3(原来的关 3、关 4)只给主业务和加开的业务 */
+  const rotation = novice ? [...TRAIN_BIZ_KEYS] as string[] : [];
+  for (const biz of TRAIN_BIZ_KEYS) {
+    const opened = tracks.includes(biz);
+    if (!opened && !rotation.includes(biz)) continue;
     const defs = stagesFor(cfg, biz);
     const pre1 = novice || d.passes.s1 ? ok('s1') || !m1 : true;   // 新人期内要关 1 通过;新人期之外加开的业务不卡关 1
     for (const def of defs) {
+      if (!opened && def.id !== 's2') continue;
       const prev = def.id === 's2' ? pre1 : ok(stageKeyOf(biz, def.id === 's3' ? 's2' : 's3'));
       build(biz, def, prev);
     }
@@ -364,7 +392,7 @@ export function personView(cfg: TrainConfig, d: TrainData, kb: KbIndex, quiz: Qu
   const assistCount = selected.filter((b) => (levels[b] || 0) >= ASSIST).length;
   const independentCount = selected.filter((b) => (levels[b] || 0) >= INDEPENDENT).length;
   const noviceDone = selected.length > 0 && assistCount === selected.length && independentCount >= 1;
-  return { user: d.user, mentor: d.mentor, noviceStart: d.noviceStart, novice, selected, tracks, levels, stages, noviceDone, assistCount, independentCount };
+  return { user: d.user, mentor: d.mentor, noviceStart: d.noviceStart, novice, selected, tracks, rotation, levels, stages, noviceDone, assistCount, independentCount };
 }
 
 /* 这一关学习步骤做完了、评估也都过了、还没记「过关」—— 服务端每次改完都调一次,记过关 + 自动升级 */
@@ -379,7 +407,7 @@ export function canAct(v: PersonView, stepKey: string): { ok: boolean; why: stri
     if (!st) continue;
     if (s.status === 'locked') return { ok: false, why: '这一关还没解锁 / This stage is still locked', step: st, stage: s };
     if (s.status === 'passed' || s.status === 'exempt') return { ok: false, why: '这一关已经过了 / This stage is already complete', step: st, stage: s };
-    if (st.gate && !s.learnDone) return { ok: false, why: '先把这一关的学习步骤做完,才能约评估 / Finish the learning steps of this stage first', step: st, stage: s };
+    if (st.gate && !s.gateOpen) return { ok: false, why: '先把这一关的学习步骤做完,才能约评估 / Finish the learning steps of this stage first', step: st, stage: s };
     return { ok: true, why: '', step: st, stage: s };
   }
   return { ok: false, why: '没有这一步 / No such step' };

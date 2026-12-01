@@ -8,7 +8,7 @@ import {
   pkgOwnerGate, pmLevelFromPosition, promoChecklist, readyToPass, rubricResult, type TrainData,
 } from '../train.ts';
 import {
-  addAssess, addTrack, ensure062, finishAssess, gateOn, getConfig, levelsOf, loadData, markRead, prefillPmLevels, reconcile,
+  addAssess, addTrack, ensure062, ensure068, finishAssess, gateOn, getConfig, levelsOf, loadData, markRead, prefillPmLevels, reconcile,
   saveQuiz, savePlacement, seed062, setConfigPart, setLevel, setMark, setMentor, setNoviceStart, skillLog, viewOf,
 } from '../../server/trainStore.ts';
 import { canEdit, canEditQuizOnly, canEditTraining, canSeeAllTraining, canSeeProject, isOnProject } from '../permissions.ts';
@@ -39,7 +39,7 @@ function oldDb() {
   d.prepare("INSERT INTO training_attempts (path_id, user_name, score) VALUES ('tp1', 'Alice', 90)").run();
   return d;
 }
-function newDb() { const d = oldDb(); ensure062(d); seed062(d, T0); return d; }
+function newDb() { const d = oldDb(); ensure062(d); ensure068(d); seed062(d, T0); return d; }   // ensure068:REQ-068 加的 4 张表(db.ts 里也是紧跟着建)
 const dumpOld = (d: Database.Database) => JSON.stringify(['training_paths', 'training_progress', 'training_attempts'].map((t) => d.prepare(`SELECT * FROM ${t}`).all()));
 
 test('只加表加列:REQ-036 的老路径、进度、成绩原样;重复执行不出错;预置不重复建', () => {

@@ -28,9 +28,12 @@ import { localDay } from '@/lib/localDate';
 import { pointRulesFor } from './kpiRules';
 import type { Project, User } from '@/lib/types';
 
-export class TrainError extends Error { constructor(msg: string, public status = 400) { super(msg); } }
-const deny = (zh: string, en: string) => new TrainError(`${zh} / ${en}`, 403);
-const bad = (zh: string, en: string) => new TrainError(`${zh} / ${en}`, 400);
+import { TrainError, bad, deny } from './trainErr';
+import { OPS_068, act068, reviewerUsers } from './train068';
+import { CASE_KEY, RETRO_KEY, caseReviewers, probAlerts, redactKeys, retroReviewers } from '@/lib/train068';
+import { G_BANK_KEY } from '@/lib/train068cfg';
+import { bankCounts, listPanel } from './trainStore';
+export { TrainError };
 
 export interface Me { name: string; role: string; pmLevel: string; admin: boolean; eligible: boolean; mentees: string[] }
 export function meOf(d: Database.Database, u: Pick<User, 'name' | 'role'>): Me {
@@ -129,6 +132,22 @@ export function bundle(user: Pick<User, 'name' | 'role'>, now = Date.now()) {
       if (allIn) queue.push({ user: n, kind: 'cexam', stage: c.id, key, title: { zh: `${c.code} ${c.zh} · 考核`, en: `${c.code} ${c.en} · assessment` }, at: 0 });
     }
   }
+  /* REQ-068:出关考核里已约、等我打分的综合案例演练 / 实战复盘(评审不一定是带教人,所以单独查) */
+  const rvUsers = reviewerUsers(d);
+  const booked = (d.prepare("SELECT * FROM tr_assess WHERE key IN ('exit.case', 'exit.retro') AND status = 'booked' ORDER BY at, id").all() as Record<string, unknown>[]).map(rowToAssess);
+  const panels = listPanel(d, booked.filter((a) => a.key === CASE_KEY).map((a) => a.id));
+  const exitQ: { user: string; id: number; kind: string; scored: string[]; need: number; mode: string; names: string[] }[] = [];
+  for (const a of booked) {
+    if (a.key === CASE_KEY) {
+      const rv = caseReviewers(cfg, rvUsers, a.user);
+      const scored = panels.filter((p) => p.assess === a.id).map((p) => p.reviewer);
+      exitQ.push({ user: a.user, id: a.id, kind: 'case', scored, need: rv.need, mode: rv.mode, names: rv.names });
+      if (rv.names.includes(me.name) && !scored.includes(me.name)) queue.push({ user: a.user, kind: 'case', stage: 'exit', key: CASE_KEY, id: a.id, title: { zh: `出关考核 · ${cfg.exit.case.zh}`, en: `Exit assessment · ${cfg.exit.case.en}` }, at: a.at, note: a.note });
+    } else if (a.key === RETRO_KEY) {
+      const names = retroReviewers(cfg, rvUsers, a.user, users.find((u) => u.name === a.user)?.mentor || '');
+      if (names.includes(me.name)) queue.push({ user: a.user, kind: 'retro', stage: 'exit', key: RETRO_KEY, id: a.id, title: { zh: `出关考核 · ${cfg.exit.retro.zh}`, en: `Exit assessment · ${cfg.exit.retro.en}` }, at: a.at, note: a.note });
+    }
+  }
   const overdue = views.filter((v) => canReview(me, v.user)).flatMap((v) => v.stages.filter((s) => s.overdueDays > 0).map((s) => ({ user: v.user, stage: s.key, track: s.track, sid: s.sid, title: { zh: s.def.zh, en: s.def.en }, days: s.overdueDays, due: s.due })));
 
   /* 能力矩阵 */
@@ -137,11 +156,13 @@ export function bundle(user: Pick<User, 'name' | 'role'>, now = Date.now()) {
   const matrix = canSeeMatrix(me) ? people.filter((u) => visible.has(u.name)).map((u) => {
     const v = u.name === me.name ? myView : views.find((x) => x.user === u.name) || view(u.name);
     const lv = Object.fromEntries(TRAIN_BIZ_KEYS.map((b) => [b, levelRows.find((r) => r.user === u.name && r.biz === b)?.level ?? 0]));
-    const menteesDone = users.filter((x) => x.mentor === u.name).map((x) => (x.name === me.name ? myView : views.find((y) => y.user === x.name) || view(x.name))).filter((x) => x.noviceDone).length;
+    /* REQ-068:「带教 N 名新人走完新人期」= 带的新人里已转正的 */
+    const menteesDone = users.filter((x) => x.mentor === u.name).map((x) => (x.name === me.name ? myView : views.find((y) => y.user === x.name) || view(x.name))).filter((x) => x.exit?.status === 'confirmed').length;
     const promo = promoFor(cfg, u.pmLevel);
     return {
       name: u.name, role: u.role, position: u.position, pmLevel: u.pmLevel, mentor: u.mentor, noviceStart: u.noviceStart,
       levels: lv, selected: v.selected, noviceDone: v.noviceDone, assistCount: v.assistCount, independentCount: v.independentCount,
+      exit: v.exit ? { status: v.exit.status, week: v.exit.week, weeks: v.exit.weeks, overdueDays: v.exit.overdueDays, aware: v.exit.aware, at: v.exit.probation?.at ?? null } : null,
       overdueDays: Math.max(0, ...v.stages.map((s) => s.overdueDays)),
       teachHint: TRAIN_BIZ_KEYS.filter((b) => lv[b] === INDEPENDENT && (lc[u.name]?.[b] || 0) >= 3),
       /* REQ-063:晋级条件里的「连续 N 个季度项目分值」用 KPI 的季度积分(最近 N 个已结束的季度,现算不落库) */
@@ -175,10 +196,17 @@ export function bundle(user: Pick<User, 'name' | 'role'>, now = Date.now()) {
       if (st.kind === 'docset' && !(kb[st.biz === 'cur' ? track : st.biz || '']?.[st.sec || ''] || []).length) warn.empty.push(key);
     }
   }
+  /* REQ-068:答案与评分要点只给 PD / BD、带教人、评审人;带教人名单填了就只有名单里的人能被指定 */
+  const lists = cfg.assessors;
+  const seeKeys = me.admin || me.mentees.length > 0 || lists.case.includes(me.name) || lists.retro.includes(me.name) || lists.mentors.includes(me.name);
+  const canMentor = (u: { name: string; role: string; pmLevel?: string }) => (lists.mentors.length ? lists.mentors.includes(u.name) : mentorEligible(u));
   return {
-    me: { ...me, noviceStart: meRow?.noviceStart ?? null, mentor: meRow?.mentor || '', matrix: canSeeMatrix(me), quiz: canMaintainQuiz(me) },
+    me: { ...me, noviceStart: meRow?.noviceStart ?? null, mentor: meRow?.mentor || '', matrix: canSeeMatrix(me), quiz: canMaintainQuiz(me), keys: seeKeys },
     gateOn: gateOn(d),
-    config: cfg,
+    config: seeKeys ? cfg : redactKeys(cfg, !(myView.exit?.status === 'novice' && !myView.exit.unlocked)),
+    bank: bankCounts(qi),
+    probation: me.admin ? probAlerts(views) : [],
+    exitQueue: exitQ.filter((x) => me.admin || x.names.includes(me.name) || x.user === me.name),
     quizInfo: qi,
     warn,
     mine,
@@ -190,7 +218,7 @@ export function bundle(user: Pick<User, 'name' | 'role'>, now = Date.now()) {
     log,
     assess: assessForMatrix,
     courses,
-    users: users.filter((u) => !u.deleted && !u.disabled).map((u) => ({ name: u.name, role: u.role, pmLevel: me.admin || visible.has(u.name) ? u.pmLevel : undefined, eligible: mentorEligible(u) })),
+    users: users.filter((u) => !u.deleted && !u.disabled).map((u) => ({ name: u.name, role: u.role, pmLevel: me.admin || visible.has(u.name) ? u.pmLevel : undefined, eligible: canMentor(u) })),
   };
 }
 
@@ -440,7 +468,9 @@ export function act(user: Pick<User, 'name' | 'role'>, b: Body, now = Date.now()
       if (mentor) {
         if (mentor === who) throw bad('不能自己带自己', 'Cannot mentor yourself');
         const m = trainUser(d, mentor);
-        if (!m || m.deleted || m.disabled || !mentorEligible(m)) throw bad('带教人要是 PD / BD,或 PM 级别是 Senior PM / PM Director', 'A mentor must be PD / BD, or a Senior PM / PM Director');
+        const list = cfg.assessors.mentors;   // REQ-068:带教人名单填了,就只能指定名单里的人
+        if (list.length && (!m || m.deleted || m.disabled || !list.includes(mentor))) throw bad('带教人要在「带教人名单」里(路径与评分表 → 带教人和评审人)', 'The mentor must be on the mentor list (Paths & rubrics → Mentors and assessors)');
+        if (!m || m.deleted || m.disabled || (!list.length && !mentorEligible(m))) throw bad('带教人要是 PD / BD,或 PM 级别是 Senior PM / PM Director', 'A mentor must be PD / BD, or a Senior PM / PM Director');
       }
       setMentor(d, who, mentor);
       break;
@@ -479,7 +509,8 @@ export function act(user: Pick<User, 'name' | 'role'>, b: Body, now = Date.now()
       break;
     }
     default:
-      throw bad('不认识的操作', 'Unknown action');
+      if (!OPS_068.has(op)) throw bad('不认识的操作', 'Unknown action');
+      result = act068(d, me, cfg, op, b, now, touched);   // REQ-068:必修模块、出关考核、试用期
   }
   for (const n of touched) reconcile(d, n, me.name, now);
   return { ok: true, result };
@@ -507,10 +538,16 @@ export function quizForMaintainer(user: Pick<User, 'name' | 'role'>, key: string
   const me = meOf(d, user);
   if (!canMaintainQuiz(me)) throw deny('只有 PD / BD 和带教人可以维护题库', 'Only PD / BD and mentors can maintain quizzes');
   const cfg = getConfig(d);
+  const myView = viewOf(d, me.name, now, cfg);
+  /* REQ-068:自己还在新人期(还要考综合笔试)的人,题库的答案都不给看 */
+  if (myView.exit?.status === 'novice') throw deny('你还在新人期,要考综合笔试,不能看题库的答案', 'You are still in the induction and will sit the written exam, so you cannot see the answers');
+  if (key === G_BANK_KEY) {   // 通用规则题库:只用于出关考核的综合笔试
+    return { key, step: { id: 'G', kind: 'quiz' as const, zh: '通用规则题库(综合笔试用)', en: 'General rules bank (written exam)' }, ...getQuiz(d, key), defaultPass: cfg.exit.exam.pass };
+  }
   const st = quizStep(cfg, key);
   if (!st) throw bad('没有这份测验', 'No such quiz');
   /* 自己还要考这一份的(新人期里还没过),不给答案 */
-  const mine = stepOf(viewOf(d, me.name, now, cfg), key);
+  const mine = stepOf(myView, key);
   if (mine && mine.state !== 'passed') throw deny('这份测验你自己还要考,不能看答案', 'You still have to take this quiz, so you cannot see the answers');
   return { key, step: st, ...getQuiz(d, key), defaultPass: st.passScore ?? cfg.pass.quiz };
 }

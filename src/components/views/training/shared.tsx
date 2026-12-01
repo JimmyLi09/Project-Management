@@ -4,9 +4,10 @@
 import React from 'react';
 import { useLang } from '@/lib/i18n';
 import {
-  LEVELS, STEP_KINDS, bizLabel, lvName,
+  LEVELS, STEP_KINDS, bizLabel, lvName, stageNo,
   type Assess, type PersonView, type PromoItem, type StageView, type StepView, type TrainConfig, type QuizInfo,
 } from '@/lib/train';
+import type { ProbAlert } from '@/lib/train068';
 
 export interface TUserLite { name: string; role: string; pmLevel?: string; eligible: boolean }
 export interface QueueItem { user: string; kind: string; stage: string; key: string; id?: number; title: { zh: string; en: string }; at: number; project?: string; note?: string; ready?: boolean; self?: Record<string, string> | null }
@@ -14,13 +15,18 @@ export interface MatrixRow {
   name: string; role: string; position: string; pmLevel: string; mentor: string; noviceStart: number | null;
   levels: Record<string, number>; selected: string[]; noviceDone: boolean; assistCount: number; independentCount: number; overdueDays: number;
   teachHint: string[];
+  exit: { status: string; week: number; weeks: number; overdueDays: number; aware: number; at: number | null } | null;   // REQ-068
   promo: { id: string; from: string; to: string; items: PromoItem[] } | null;
 }
 export interface LogRow { id: number; user: string; biz: string; from_level: number; to_level: number; source: string; reason: string; ref: string; at: number; by: string }
 export interface Bundle {
-  me: { name: string; role: string; pmLevel: string; admin: boolean; eligible: boolean; mentees: string[]; noviceStart: number | null; mentor: string; matrix: boolean; quiz: boolean };
+  me: { name: string; role: string; pmLevel: string; admin: boolean; eligible: boolean; mentees: string[]; noviceStart: number | null; mentor: string; matrix: boolean; quiz: boolean; keys: boolean };
   gateOn: boolean;
   config: TrainConfig;
+  /* REQ-068:各题库现在几题;到第 N 周还没出关的人(只给 PD / BD);已约的综合案例演练(谁打过分了) */
+  bank: Record<string, number>;
+  probation: ProbAlert[];
+  exitQueue: { user: string; id: number; kind: string; scored: string[]; need: number; mode: string; names: string[] }[];
   quizInfo: QuizInfo;
   warn: { noquiz: string[]; empty: string[] };
   mine: PersonView | null;
@@ -52,7 +58,7 @@ export function LvBadge({ v, small }: { v: number; small?: boolean }) {
 }
 
 export const stageLabel = (s: Pick<StageView, 'track' | 'sid' | 'def'>, lang: 'zh' | 'en') =>
-  `${lang === 'zh' ? '关' : 'Stage'} ${s.sid.slice(1)} · ${lang === 'zh' ? s.def.zh : s.def.en || s.def.zh}${s.track !== 'main' ? ` · ${bizLabel(s.track, lang)}` : ''}`;
+  `${lang === 'zh' ? '关' : 'Stage'} ${stageNo(s.sid)} · ${lang === 'zh' ? s.def.zh : s.def.en || s.def.zh}${s.track !== 'main' ? ` · ${bizLabel(s.track, lang)}` : ''}`;
 
 export function StatusTag({ s }: { s: StageView }) {
   const { t } = useLang();
