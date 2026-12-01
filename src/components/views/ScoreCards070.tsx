@@ -38,7 +38,11 @@ function CardForm({ kind, pid, grp, card, onSaved, label }: { kind: CardKind; pi
           <Score5 value={s[i]} onChange={(n) => setS(s.map((x, k) => (k === i ? n : x)))} testid={`sc-q${i + 1}`} />
         </div>
       ))}
-      {def.text && <input className="in sm" value={text} maxLength={2000} data-testid="sc-text" placeholder={lang === 'zh' ? def.text.zh : def.text.en} onChange={(e) => setText(e.target.value)} />}
+      {def.text && (
+        <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12.5 }}>{lang === 'zh' ? def.text.zh : def.text.en}
+          <input className="in sm" value={text} maxLength={2000} data-testid="sc-text" placeholder={t('写一两句', 'A sentence or two')} onChange={(e) => setText(e.target.value)} />
+        </label>
+      )}
       <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
         <button className="btn-navy sm" data-testid="sc-save" disabled={busy || !ok || !dirty} style={off(busy || !ok || !dirty)}
           onClick={async () => { setBusy(true); const r = await kqPost({ op: 'card', project: pid, kind, grp, s, text }); setBusy(false); if (!r.ok) { setToast(`⚠ ${r.error}`); return; } setToast(t('已保存', 'Saved')); onSaved(); }}>{card ? t('改', 'Update') : t('提交', 'Submit')}</button>

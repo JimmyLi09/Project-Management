@@ -112,6 +112,11 @@ function MeetingCard({ p, s, open, onToggle, locked }: { p: Project; s: Session;
         {d
           ? <span className="badge" data-testid="meet-state" style={{ background: '#e6f2ec', color: '#0f6a48' }}>✓ {t('已开', 'Held')} · {d.date}</span>
           : <span className="badge" data-testid="meet-state" style={{ background: '#fbf0dc', color: '#a8690b' }}>{t('未开', 'Not held')}</span>}
+        {/* REQ-070:M1 开完后 E1 发没发,收起来也看得到 */}
+        {d && s.stored && !s.lib && s.covers.includes('M1') && (
+          <span className="badge" data-testid="meet-e1" data-on={s.stored.e1 ? '1' : '0'} style={s.stored.e1 ? { background: '#e6f2ec', color: '#0f6a48' } : { background: '#fbf0dc', color: '#a8690b' }}>
+            {s.stored.e1 ? t('E1 已发 ✓', 'E1 sent ✓') : t('E1 还没勾「已发」', 'E1 not ticked as sent')}</span>
+        )}
         <div style={{ flex: 1 }} />
         <span style={{ fontSize: 11.5, color: 'var(--text2)' }}>{t('时间', 'When')}：{L(s.whenZh, s.whenEn)}</span>
         <span style={{ fontSize: 12, color: 'var(--info)' }}>{open ? t('收起', 'Collapse') : t('展开', 'Expand')}</span>

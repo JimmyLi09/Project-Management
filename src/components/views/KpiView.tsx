@@ -157,7 +157,7 @@ export default function KpiView() {
       {q070 && <QualityBoard period={period} />}
       {q070 && (
         <div className="panel" data-testid="kpi-legacy-bar" style={{ padding: '10px 16px', display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', fontSize: 12, color: 'var(--text2)' }}>
-          <span>{t('原来的几栏（积分产出、准时交付率、一次通过、项目负载、平均修改轮数）保留在明细里；「加权总分」改名为质量分，看上面那张表。', 'The earlier columns (points, on-time delivery, first pass, workload, average rounds) are kept in the breakdown; the “weighted total” is now the quality score in the table above.')}</span>
+          <span>{t('原来的几栏（积分产出、准时交付率、售后质量 = 完工审批一次通过、项目负载、平均修改轮数、修改费回收率）保留在明细里；「加权总分」改名为质量分，看上面那张表。', 'The earlier columns (points, on-time delivery, post-sales quality = first-pass completion approval, workload, average rounds, fee recovery) are kept in the breakdown; the “weighted total” is now the quality score in the table above.')}</span>
           <div style={{ flex: 1 }} />
           <button className="btn-line sm" data-testid="kpi-legacy-toggle" onClick={() => setLegacy(!legacy)}>{legacy ? t('收起明细', 'Hide breakdown') : t('展开明细（原来的几栏）', 'Show breakdown (earlier columns)')}</button>
         </div>
