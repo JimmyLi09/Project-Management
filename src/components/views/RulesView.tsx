@@ -11,6 +11,7 @@ import {
 } from '@/lib/points';
 import KpiRulesTab from './KpiRulesTab';
 import VisionSettingsTab from './VisionSettingsTab';
+import MeetingRulesTab from './MeetingRulesTab';
 import { localDay } from '@/lib/localDate';
 
 /* ===== REQ-038: 规则设置 · 积分规则 =====
@@ -20,15 +21,16 @@ import { localDay } from '@/lib/localDate';
    REQ-037 的 KPI 规则是本页第二个标签页。 */
 export default function RulesView() {
   const { t } = useLang();
-  const [tab, setTab] = useState<'points' | 'kpi' | 'vision'>('points');
+  const [tab, setTab] = useState<'points' | 'kpi' | 'meet' | 'vision'>('points');
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       <div className="detail-tabs" style={{ borderTop: 'none' }}>
         <button className={`detail-tab${tab === 'points' ? ' active' : ''}`} onClick={() => setTab('points')}>{t('积分规则', 'Points rules')}</button>
         <button className={`detail-tab${tab === 'kpi' ? ' active' : ''}`} onClick={() => setTab('kpi')}>{t('KPI 规则', 'KPI rules')}</button>
+        <button className={`detail-tab${tab === 'meet' ? ' active' : ''}`} onClick={() => setTab('meet')} data-testid="rules-tab-meet">{t('交接会议', 'Handover meetings')}</button>
         <button className={`detail-tab${tab === 'vision' ? ' active' : ''}`} onClick={() => setTab('vision')} data-testid="rules-tab-vision">{t('识别服务', 'Recognition')}</button>
       </div>
-      {tab === 'points' ? <PointRulesTab /> : tab === 'kpi' ? <KpiRulesTab /> : <VisionSettingsTab />}
+      {tab === 'points' ? <PointRulesTab /> : tab === 'kpi' ? <KpiRulesTab /> : tab === 'meet' ? <MeetingRulesTab /> : <VisionSettingsTab />}
     </div>
   );
 }

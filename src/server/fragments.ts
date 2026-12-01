@@ -129,6 +129,10 @@ export function trimPackage(pkg: ServicePackage, mode: 'entire' | 'schedule' | '
   /* REQ-063:修改记录是原项目和客户之间的事,不跟着复制 */
   delete out.revisions;
   delete out.reasonMeeting;
+  /* REQ-064:行换了新 id,卡阶段的行按规则重新算;破例开工是原项目的事 */
+  delete out.gateRows;
+  delete out.gateOverrides;
+  delete out.addedAt;
   if (mode === 'checklist') out.schedule = [];
   /* Job Record never rides along: its fields (尺寸/链接/安装日期/保修) belong to
      one physical job and would show up as stale rows in Project Registers. */

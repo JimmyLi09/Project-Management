@@ -132,6 +132,7 @@ function setupDb(db: Database.Database): Database.Database {
   migrateContactRoles(db);
   setup062(db);
   setup063(db);
+  setup064(db);
   scheduleBackups(db);
   scheduleUsagePrune(db);
   return db;
@@ -283,6 +284,18 @@ function setup063(d: Database.Database) {
     d.prepare('INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(SINCE_KEY_063, day);
     console.log(`[REQ-063] 记下修改记录的上线日:${day}`);
   } catch (e) { console.warn('[REQ-063] 记上线日失败(KPI 看板按「全是老项目」算平均修改轮数):', e); }
+}
+
+/* ===== REQ-064 交接会议:记下上线时间 =====
+   这之后建的项目 / 加的业务,会议没记录对应的阶段不能开始;之前的老项目只显示卡片和提醒,不拦。
+   只写一次(已有就不动);只加一行设置,不碰任何旧数据。 */
+function setup064(d: Database.Database) {
+  try {
+    const row = d.prepare('SELECT value FROM app_settings WHERE key = ?').get('req064Since') as { value: string } | undefined;
+    if (row?.value) return;
+    d.prepare('INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run('req064Since', String(Date.now()));
+    console.log(`[REQ-064] 记下交接会议的上线时间:${localDay()}(这之后新建的项目才卡阶段)`);
+  } catch (e) { console.warn('[REQ-064] 记上线时间失败(会议只显示、不卡阶段):', e); }
 }
 
 /* ===== REQ-052 联系人角色改存键 =====

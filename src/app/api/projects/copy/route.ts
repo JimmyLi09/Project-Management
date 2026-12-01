@@ -69,6 +69,7 @@ export async function POST(req: NextRequest) {
   delete copy.mig053;
   delete copy.approach;   // REQ-054:复制出来的一律是正式项目(有编号),复制售前记录也一样
   delete copy.trainees;   // REQ-062:跟项目 / 协助成员是原项目的实战记录,不跟着复制
+  delete copy.meetings;   // REQ-064:交接会议是原项目开的,新项目重新开
   delete copy.capGaps;
   delete copy.checklistRemoved;
   if (mode !== 'entire') copy.schedStyle = src.schedStyle; // template style still travels

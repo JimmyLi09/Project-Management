@@ -9,6 +9,12 @@ import {
   canAssign, canCommercial, canDecide, canEdit, canEditFinance, canEditModule, canRowEdit, isFull, canMeta, canMarkInvoice, pmLocked,
   canEditRev, canQuoteRev, canRecordRev, canWaiveRev } from '@/lib/permissions';
 import { DEFAULT_REV_RULES, SETTLED, clientRounds, recompute, revsOf, roundMap, type RevRules, type RevSrc } from '@/lib/revisions';
+import {
+  BLOCK_MSG, DEFAULT_MEETING_RULES, GATE_KEYS, canAddMeeting, canEditMeeting, canRecordMeeting, coversOf, findSession, gateEnforced, gateRowIdx,
+  isStarting, meetingHeld, missingMeetings, stampGateRows, tplsOf, type GateKey, type Meeting, type MeetingRules,
+} from '@/lib/meetings';
+import { isStageRow } from '@/lib/scheduleSync';
+import { localDay } from '@/lib/localDate';
 import { PM_CLOSED_MSG } from '@/lib/closeout';
 import { ACTION_MODULE, PERM_MODULES, type PermModule } from '@/lib/permTable';
 import { buildPackage, deriveStatuses, fitWindow, newId, parseISO, isoDate, totalDays } from '@/lib/project';
@@ -41,6 +47,8 @@ export interface ActionCtx {
   warns?: string[];
   /* REQ-063:修改记录的轮次规则(今天生效的 KPI 规则里那份)。不传用出厂值 */
   rev?: RevRules;
+  /* REQ-064:交接会议的模板和上线时间。路由里传;不传(单元测试)= 不卡阶段、用出厂模板 */
+  meet?: { rules: MeetingRules; since: number };
 }
 
 export type ProjectAction =
@@ -127,6 +135,17 @@ export type ProjectAction =
   | { type: 'deleteRevision'; pkg: number; id: string }
   | { type: 'setRevFee'; pkg: number; id: string; fee: 'quoted' | 'confirmed' | 'waived'; reason?: string }
   | { type: 'reasonMeeting'; pkg: number; note: string }
+  /* REQ-064 交接会议。key = 会议 id,或还没动过的那张卡的 v:<种类>:<服务包 id> */
+  | { type: 'meetTick'; key: string; item: string; on: boolean }
+  | { type: 'meetAddAgenda'; key: string; text: string }
+  | { type: 'meetRemoveAgenda'; key: string; item: string }
+  | { type: 'meetRecord'; key: string; date: string; note: string }
+  | { type: 'meetEdit'; id: string; date?: string; note?: string }
+  | { type: 'meetAdd'; lib: string; pkgs?: string[] }
+  | { type: 'meetRemove'; id: string }
+  | { type: 'meetSetPkgs'; key: string; pkgs: string[] }
+  | { type: 'gateOverride'; pkg: number; gate: GateKey; reason: string }
+  | { type: 'setGateRow'; pkg: number; gate: GateKey; row: string }
   | { type: 'restoreRisk'; key: string }
   | { type: 'editUpdate'; field: 'done' | 'nextNodes' | 'risks' | 'needDirector' | 'clientPending' | 'budget'; value: string }
   | { type: 'setDecision'; field: 'dDecision' | 'dStatus'; value: string }
@@ -319,6 +338,31 @@ const revTextOf = (v: unknown, what: [string, string], max: number): string => {
 };
 const REV_DENY = '只有 PD / BD 和项目负责 PM 能记修改 / Only PD / BD and the project PM can record revisions';
 
+/* ---- REQ-064 交接会议 ---- */
+const meetRules = (ctx: ActionCtx) => ctx.meet?.rules || DEFAULT_MEETING_RULES;
+const MEET_DENY = '只有 PD / BD、负责 PM 能记会议(M1 还有 Sales) / Only PD / BD and the lead PM can record meetings (plus Sales for M1)';
+const MEET_DONE = '这次会议已经记录,只读;要改请找 PD / BD / This meeting is already recorded and read-only; ask PD / BD to change it';
+/* 找到这次会议,先看这个人能不能动它;还没存过的(只是按规则排出来的卡)这时候才存下来 —— 被拒的操作不留下任何东西 */
+function meetOf(p: Project, ctx: ActionCtx, key: unknown, u: Identity) {
+  const s = typeof key === 'string' ? findSession(p, meetRules(ctx), key) : null;
+  if (!s) throw new ValidationError('找不到这次会议(可能刚被别人改过),请刷新 / Meeting not found — refresh the page');
+  if (!canRecordMeeting(u, p, s.kind)) throw new PermissionError(MEET_DENY);
+  if (s.stored?.done) throw new ValidationError(MEET_DONE);
+  let m = s.stored;
+  if (!m) {
+    m = { id: 'mt' + newId(), kind: s.kind, pkgs: s.pkgs.map((x) => x.pk.id!), ticks: [], own: [] };
+    (p.meetings ||= []).push(m);
+  }
+  return { s, m };
+}
+const svcTitle = (pk: { svc: string; label?: string }) => (SVC[pk.svc]?.label || pk.svc) + (pk.label ? ` · ${pk.label}` : '');
+/* 阶段要标为「进行中 / 已完成」:上线后新建的项目,对应的会议没记录就拦(PD / BD 也一样,要破例开工) */
+function gateStart(ctx: ActionCtx, p: Project, pk: Project['packages'][number], idx: number, from: string, to: string) {
+  if (!ctx.meet || !isStarting(from, to) || !gateEnforced(p, pk, ctx.meet.since)) return;
+  const miss = missingMeetings(p, pk, idx, ctx.meet.rules);
+  if (miss.length) throw new ValidationError(BLOCK_MSG(miss));
+}
+
 /* REQ-051:权限表里这个模块的编辑权限 */
 function needModule(u: Identity, mod: PermModule) {
   if (canEditModule(u, mod)) return;
@@ -333,6 +377,8 @@ const APPROACH_BLOCKED = new Set<string>([
   'submitHandover', 'editHandover', 'acceptHandover', 'submitCompletion', 'decideCompletion', 'salesVerify', 'raiseVariation',
   'toggleInvoiced', 'markInvoiced', 'undoInvoice', 'editFinance', 'setInvoiceStatus', 'setPaymentStatus', 'setPaymentRisk',
   'setArchived',
+  /* REQ-064:售前记录还没接单,没有交接会议 */
+  'meetTick', 'meetAddAgenda', 'meetRemoveAgenda', 'meetRecord', 'meetEdit', 'meetAdd', 'meetRemove', 'meetSetPkgs', 'gateOverride', 'setGateRow',
 ]);
 
 export function applyAction(u: Identity, p: Project, a: ProjectAction, ctx: ActionCtx = {}): void {
@@ -351,23 +397,27 @@ export function applyAction(u: Identity, p: Project, a: ProjectAction, ctx: Acti
       const { pk, r } = getRow(p, a.pkg, a.idx);
       if (!canRowEdit(u, p, r)) throw new PermissionError('无编辑权限');
       const was = r.status;
+      gateStart(ctx, p, pk, a.idx, was, was === 'done' ? 'todo' : 'done');   // REQ-064
       r.status = r.status === 'done' ? 'todo' : 'done';
       logIt(p, u.name, 'sched.statusSvc', { svc: pk.svc, task: r.task, from: was, to: r.status });
       break;
     }
     case 'cycleStatus': {
-      const { r } = getRow(p, a.pkg, a.idx);
+      const { pk, r } = getRow(p, a.pkg, a.idx);
       if (!canRowEdit(u, p, r)) throw new PermissionError('无编辑权限');
       const o: ScheduleStatus[] = ['todo', 'wip', 'done', 'block'];
       const was = r.status;
+      gateStart(ctx, p, pk, a.idx, was, o[(o.indexOf(r.status) + 1) % o.length]);   // REQ-064
       r.status = o[(o.indexOf(r.status) + 1) % o.length];
       logIt(p, u.name, 'sched.status', { task: r.task, from: was, to: r.status });
       break;
     }
     case 'setRowStatus': {
-      const { r } = getRow(p, a.pkg, a.idx);
+      const { pk, r } = getRow(p, a.pkg, a.idx);
       if (!canRowEdit(u, p, r)) throw new PermissionError('无编辑权限');
       const was = r.status;
+      if (!['todo', 'wip', 'done', 'block'].includes(a.status)) throw new ValidationError('无效的状态');
+      gateStart(ctx, p, pk, a.idx, was, a.status);   // REQ-064
       r.status = a.status;
       logIt(p, u.name, 'sched.status', { task: r.task, from: was, to: r.status });
       break;
@@ -1357,6 +1407,9 @@ export function applyAction(u: Identity, p: Project, a: ProjectAction, ctx: Acti
           built.id = pk.id;
           pk.schedule = built.schedule;
           pk.calendar = built.calendar;   // REQ-048:阶段 = 行,一起带上
+          /* REQ-064:记下什么时候加的(上线后加的业务才卡会议)、会议卡在哪一行前 */
+          pk.addedAt = Date.now();
+          stampGateRows(pk, meetRules(ctx));
           /* REQ-044: 模板清单并进项目的共用清单 —— 同名项不重复,只多一个服务标签。
              REQ-050: 同一种服务的第二份起不再另起「(#2)」那一条:规格项同一行里多一格 */
           const inst = instOf(p, p.packages.length - 1);
@@ -1644,6 +1697,127 @@ export function applyAction(u: Identity, p: Project, a: ProjectAction, ctx: Acti
       if (n < rules.reasonAt) throw new ValidationError(`客户修改还没到 ${rules.reasonAt} 轮 / Fewer than ${rules.reasonAt} client rounds`);
       pk.reasonMeeting = { at: Date.now(), by: u.name, note: revTextOf(a.note, ['原因会结论', 'Meeting conclusion'], 500), rounds: n };
       logIt(p, u.name, 'rev.meeting', { svc: pk.svc, n });
+      break;
+    }
+    /* ===== REQ-064 交接会议 ===== */
+    case 'meetTick': {
+      const { s, m } = meetOf(p, ctx, a.key, u);
+      if (!s.agenda.some((x) => x.id === a.item)) throw new ValidationError('这条议程已经不在了,请刷新 / This agenda item no longer exists — refresh');
+      m.ticks = a.on ? [...new Set([...m.ticks, a.item])] : m.ticks.filter((x) => x !== a.item);
+      break;   // 勾议程不记日志(太碎),记录会议时记一条
+    }
+    case 'meetAddAgenda': {
+      const { s, m } = meetOf(p, ctx, a.key, u);
+      const text = String(a.text ?? '').trim().slice(0, 200);
+      if (!text) throw new ValidationError('请写议程内容 / Write the agenda item');
+      if (m.own.length >= 20) throw new ValidationError('一次会议最多加 20 条 / At most 20 extra items per meeting');
+      m.own.push({ id: 'o' + newId(), text });
+      logIt(p, u.name, 'meet.agenda', { zh: s.zh, en: s.en, text });
+      break;
+    }
+    case 'meetRemoveAgenda': {
+      const { s, m } = meetOf(p, ctx, a.key, u);
+      if (!m.own.some((x) => x.id === a.item)) throw new ValidationError('只能去掉给本项目加的那几条(模板里的在规则设置改) / Only items added for this project can be removed');
+      m.own = m.own.filter((x) => x.id !== a.item);
+      m.ticks = m.ticks.filter((x) => x !== a.item);
+      break;
+    }
+    case 'meetRecord': {
+      const { s, m } = meetOf(p, ctx, a.key, u);
+      const left = s.agenda.filter((x) => !m.ticks.includes(x.id));
+      if (left.length) throw new ValidationError(`议程还有 ${left.length} 条没勾 / ${left.length} agenda item(s) not ticked yet`);
+      const note = String(a.note ?? '').trim().slice(0, 4000);
+      if (!note) throw new ValidationError('请写这次会议的要点 / Write the key points of the meeting');
+      const date = String(a.date ?? '').trim() || localDay();
+      if (!validDay(date)) throw new ValidationError('日期格式不对(要 YYYY-MM-DD) / Date must be YYYY-MM-DD');
+      m.ticks = s.agenda.map((x) => x.id);
+      m.done = { at: Date.now(), by: u.name, date, note, zh: s.zh, en: s.en, whoZh: s.whoZh, whoEn: s.whoEn, outZh: s.outZh, outEn: s.outEn,
+        agenda: s.agenda.map((x) => ({ id: x.id, zh: x.zh, en: x.en, ...(x.own ? { own: true } : {}) })) };
+      logIt(p, u.name, 'meet.record', { zh: s.zh, en: s.en, date });
+      break;
+    }
+    case 'meetEdit': {
+      if (!canEditMeeting(u)) throw new PermissionError('记录后只有 PD / BD 能改 / Only PD / BD can change a recorded meeting');
+      const m = (p.meetings || []).find((x) => x.id === a.id);
+      if (!m?.done) throw new ValidationError('这次会议还没记录 / This meeting is not recorded yet');
+      const note = a.note !== undefined ? String(a.note).trim().slice(0, 4000) : m.done.note;
+      if (!note) throw new ValidationError('要点不能为空 / Key points are required');
+      const date = a.date !== undefined ? String(a.date).trim() : m.done.date;
+      if (!validDay(date)) throw new ValidationError('日期格式不对(要 YYYY-MM-DD) / Date must be YYYY-MM-DD');
+      m.done = { ...m.done, note, date, editedAt: Date.now(), editedBy: u.name };
+      logIt(p, u.name, 'meet.edit', { zh: m.done.zh, en: m.done.en });
+      break;
+    }
+    case 'meetAdd': {
+      if (!canAddMeeting(u, p)) throw new PermissionError('只有 PD / BD 和负责 PM 能给项目加会议 / Only PD / BD and the lead PM can add a meeting');
+      const tpl = meetRules(ctx).library.find((t) => t.key === a.lib);
+      if (!tpl) throw new ValidationError('可选会议库里没有这一种 / No such optional meeting');
+      if ((p.meetings || []).length >= 60) throw new ValidationError('一个项目最多 60 次会议 / At most 60 meetings per project');
+      const ids = p.packages.map((x) => x.id).filter((x): x is string => !!x);
+      const pkgs = Array.isArray(a.pkgs) && a.pkgs.length ? [...new Set(a.pkgs.map(String))].filter((x) => ids.includes(x)) : ids;
+      if (!pkgs.length) throw new ValidationError('请选这次会议讲哪个业务 / Pick the services this meeting covers');
+      (p.meetings ||= []).push({ id: 'mt' + newId(), kind: tpl.key, lib: true, pkgs, ticks: [], own: [] });
+      logIt(p, u.name, 'meet.add', { zh: tpl.zh, en: tpl.en || tpl.zh });
+      break;
+    }
+    case 'meetRemove': {
+      const m = (p.meetings || []).find((x) => x.id === a.id);
+      if (!m) throw new ValidationError('找不到这次会议,请刷新 / Meeting not found — refresh');
+      if (!(m.lib ? canAddMeeting(u, p) : canRecordMeeting(u, p, m.kind))) throw new PermissionError(MEET_DENY);
+      if (m.done) throw new ValidationError('已记录的会议不能删 / A recorded meeting cannot be removed');
+      p.meetings = (p.meetings || []).filter((x) => x.id !== a.id);
+      if (m.lib) logIt(p, u.name, 'meet.remove', { kind: m.kind });
+      break;
+    }
+    case 'meetSetPkgs': {
+      const { s, m } = meetOf(p, ctx, a.key, u);
+      const ids = p.packages.map((x) => x.id).filter((x): x is string => !!x);
+      const pkgs = [...new Set((Array.isArray(a.pkgs) ? a.pkgs : []).map(String))].filter((x) => ids.includes(x));
+      if (!pkgs.length) throw new ValidationError('至少选一个业务 / Pick at least one service');
+      if (!s.lib) {
+        const kinds = coversOf(s.kind);
+        for (const id of pkgs) {
+          const pk = p.packages.find((x) => x.id === id)!;
+          const tk = tplsOf(meetRules(ctx), pk.svc).map((t) => t.key);
+          if (!kinds.every((k) => tk.includes(k))) throw new ValidationError(`「${svcTitle(pk)}」没有这种会议 / “${SVC[pk.svc]?.en || pk.svc}” has no such meeting`);
+          if (kinds.some((k) => meetingHeld(p, id, k))) throw new ValidationError(`「${svcTitle(pk)}」的这次会议已经开过了 / Already held for “${SVC[pk.svc]?.en || pk.svc}”`);
+        }
+        /* 一个业务同一种会议只在一张没记录的卡里:从别的卡挪过来 */
+        for (const o of p.meetings || []) {
+          if (o === m || o.lib || o.done || !coversOf(o.kind).some((k) => kinds.includes(k))) continue;
+          o.pkgs = o.pkgs.filter((x) => !pkgs.includes(x));
+        }
+        p.meetings = (p.meetings || []).filter((o) => o === m || o.lib || o.done || o.pkgs.some((x) => ids.includes(x)));
+      }
+      m.pkgs = pkgs;
+      logIt(p, u.name, 'meet.pkgs', { zh: s.zh, en: s.en, svcList: pkgs.map((id) => p.packages.find((x) => x.id === id)!.svc).join(',') });
+      break;
+    }
+    case 'gateOverride': {
+      if (!canEditMeeting(u)) throw new PermissionError('只有 PD / BD 能破例开工 / Only PD / BD can start without the meeting');
+      const pk = revPkg(p, a.pkg);
+      if (!GATE_KEYS.includes(a.gate)) throw new ValidationError('无效的会议阶段 / Invalid gate');
+      const gi = gateRowIdx(pk, a.gate, meetRules(ctx));
+      if (gi < 0) throw new ValidationError('这个业务这一步不卡会议 / This service has no meeting gate here');
+      if ((pk.gateOverrides || []).some((o) => o.gate === a.gate)) throw new ValidationError('已经破例过了 / Already overridden');
+      const miss = missingMeetings(p, pk, gi, meetRules(ctx)).filter((x) => x.gate === a.gate);
+      if (!miss.length) throw new ValidationError('会议已经记录,不用破例 / The meeting is recorded — no override needed');
+      const reason = String(a.reason ?? '').trim().slice(0, 500);
+      if (!reason) throw new ValidationError('破例开工必须写原因 / A reason is required to start without the meeting');
+      pk.gateOverrides = [...(pk.gateOverrides || []), { gate: a.gate, reason, by: u.name, at: Date.now() }];
+      logIt(p, u.name, 'meet.override', { svc: pk.svc, kinds: miss[0].zh.join(' / '), task: pk.schedule[gi].task, reason });
+      break;
+    }
+    case 'setGateRow': {
+      if (!canEditMeeting(u)) throw new PermissionError('只有 PD / BD 能改会议卡在哪个阶段 / Only PD / BD can change which stage a meeting gates');
+      const pk = revPkg(p, a.pkg);
+      if (!GATE_KEYS.includes(a.gate)) throw new ValidationError('无效的会议阶段 / Invalid gate');
+      const row = String(a.row ?? '');
+      const r = row ? pk.schedule.find((x) => x.id === row) : null;
+      if (row && (!r || !isStageRow(r))) throw new ValidationError('找不到这个阶段,请刷新 / Stage not found — refresh');
+      const cur = (g: GateKey) => { const i = gateRowIdx(pk, g, meetRules(ctx)); return i >= 0 ? pk.schedule[i].id || '' : ''; };
+      pk.gateRows = { m12: cur('m12'), m3: cur('m3'), [a.gate]: row };
+      logIt(p, u.name, 'meet.gateRow', { svc: pk.svc, gate: a.gate === 'm12' ? 'M1 / M2' : 'M3', task: r ? r.task : '—' });
       break;
     }
     case 'dismissRisk': {

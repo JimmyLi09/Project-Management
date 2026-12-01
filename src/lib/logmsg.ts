@@ -337,6 +337,16 @@ export const LOG_MSG: Record<string, [string, string]> = {
   'rev.removeInternal': ['{svc} 删除一条内部修改:{note}', '{svc}: deleted an internal revision: {note}'],
   'rev.fee': ['{svc} 第 {n} 轮修改:{revFee}', '{svc} revision round {n}: {revFee}'],
   'rev.meeting': ['{svc} 修改已 {n} 轮,已开原因会', '{svc}: {n} revision rounds — review meeting held'],
+  /* REQ-064 交接会议(名称中英各存一份:{zh} / {en}) */
+  'meet.record': ['记录会议「{zh}」已开({date})', 'Recorded meeting “{en}” as held ({date})'],
+  'meet.edit': ['修改已记录的会议「{zh}」', 'Edited the recorded meeting “{en}”'],
+  'meet.agenda': ['给会议「{zh}」加一条本项目的议程:{text}', 'Added a project-only agenda item to “{en}”: {text}'],
+  'meet.add': ['给项目加一次会议「{zh}」(不卡阶段)', 'Added a meeting “{en}” to the project (does not gate a stage)'],
+  'meet.remove': ['去掉还没记录的会议:{kind}', 'Removed an unrecorded meeting: {kind}'],
+  'meet.pkgs': ['会议「{zh}」改为讲这几个业务:{svcList}', 'Meeting “{en}” now covers: {svcList}'],
+  'meet.override': ['{svc} 破例开工:没开 {kinds} 就开始「{task}」。原因:{reason}', '{svc}: started “{task}” without meeting {kinds}. Reason: {reason}'],
+  'meet.rules': ['修改交接会议规则(模板 / 卡哪个阶段 / 一起开会的业务)', 'Changed the handover-meeting rules (templates / gated stages / grouped services)'],
+  'meet.gateRow': ['{svc}:{gate} 改为卡在「{task}」前', '{svc}: {gate} now gates “{task}”'],
   'risk.dismiss': ['标记风险已处理:{key}', 'Risk dismissed: {key}'],
   'risk.restore': ['恢复风险:{key}', 'Risk restored: {key}'],
 
