@@ -7,7 +7,10 @@ import type { GateCtx } from './assignGate';
 import { canRemovePkg, PKG_LAST_MSG, PKG_STARTED_MSG } from '@/lib/pkgRemove';
 import {
   canAssign, canCommercial, canDecide, canEdit, canEditFinance, canEditModule, canRowEdit, isFull, canMeta, canMarkInvoice, pmLocked,
-  canEditRev, canQuoteRev, canRecordRev, canWaiveRev } from '@/lib/permissions';
+  canEditRev, canQuoteRev, canRecordRev, canWaiveRev, backupEdits } from '@/lib/permissions';
+import {
+  DEFAULT_TEAM_RULES, blocking, isComplexity, leadOf, maxComplexFor, needsReason, teamChecks, type Complexity, type Person, type TeamRules,
+} from '@/lib/team067';
 import { DEFAULT_REV_RULES, SETTLED, clientRounds, recompute, revsOf, roundMap, type RevFile, type RevRules, type RevSrc, type Revision } from '@/lib/revisions';
 import {
   DEFAULT_ROUND_RULES, canStartRound, cleanCauses, commentParts, isRound, lateOpen, partsOf, sourcesForNew, sourcesOf, srcOfCauses, statusIdx,
@@ -62,6 +65,14 @@ export interface ActionCtx {
   file?: RevFile;
   /* REQ-064:交接会议的模板和上线时间。路由里传;不传(单元测试)= 不卡阶段、用出厂模板 */
   meet?: { rules: MeetingRules; since: number };
+  /* REQ-067:指派负责 / 后备 PM 时要的数据(谁是谁、能力等级、在带几个复杂项目、规则)。路由里传 server/teamGate 的 teamCtx */
+  team?: TeamCtx;
+}
+export interface TeamCtx {
+  person: (name: string) => Person | null;
+  gate: () => boolean;
+  rules: () => TeamRules;
+  load: (name: string, exceptPid?: string) => { complex: number; total: number; backup: number };
 }
 
 export type ProjectAction =
@@ -180,6 +191,8 @@ export type ProjectAction =
   | { type: 'matReply'; change: string }
   | { type: 'matQuote'; change: string }
   | { type: 'voidDelay'; id: string; why: string }
+  /* REQ-067:复杂度 + 负责 PM + 后备 PM 一起存(只有 PD / BD);reason = 「已带复杂项目」破例的原因 */
+  | { type: 'setTeam'; complexity: Complexity; lead: string; backup?: string; reason?: string }
   | { type: 'restoreRisk'; key: string }
   | { type: 'editUpdate'; field: 'done' | 'nextNodes' | 'risks' | 'needDirector' | 'clientPending' | 'budget'; value: string }
   | { type: 'setDecision'; field: 'dDecision' | 'dStatus'; value: string }
@@ -207,10 +220,15 @@ export function transferInProject(
 ): boolean {
   let changed = false;
   if ((p.owners || []).includes(from)) {
-    p.owners = p.owners.filter((n) => n !== from);
-    if (!p.owners.includes(to)) p.owners.push(to);
+    /* REQ-067:负责 PM = owners[0] —— 换人时接手人放在原来的位置,负责 PM 转给谁谁就是负责 PM */
+    const next: string[] = [];
+    for (const n of p.owners) { const m = n === from ? to : n; if (!next.includes(m)) next.push(m); }
+    p.owners = next;
     changed = true;
   }
+  /* REQ-067:后备 PM 也跟着转;转完后备和负责成了同一个人,后备清空(总览会提示补) */
+  if (p.backupPm === from) { p.backupPm = to; changed = true; }
+  if (p.backupPm && p.backupPm === (p.owners || [])[0]) delete p.backupPm;
   /* REQ-043: 工程师也是项目级指派 —— 人休假 / 离职时,这一栏不跟着走,项目
      就还挂在走掉的人名下,新来的人看不见它。 */
   if (p.engineer === from) { p.engineer = to; changed = true; }
@@ -458,10 +476,43 @@ function needModule(u: Identity, mod: PermModule) {
   throw new PermissionError(`你的角色没有「${m.zh}」的编辑权限 / Your role can't edit "${m.en}"`);
 }
 
+/* REQ-067:排期这一块(排期、日历、交接会议所在的页面)后备 PM 也能改 */
+const canSched = (u: Identity, p: Project) => canEdit(u, p) || backupEdits(u, p);
+
+/* REQ-067:指派检查(setTeam 和新建项目共用)。红的抛 400;黄的没写原因抛 400;只提醒的放进 warns */
+export function runTeamChecks(ctx: ActionCtx, p: Project, complexity: unknown, lead: string, backup: string, reason: string) {
+  const T = ctx.team;
+  const who = (n: string): Person | null => {
+    if (!n) return null;
+    const x = T ? T.person(n) : { name: n, role: '', pmLevel: '', levels: {} };
+    if (!x) throw new ValidationError(`找不到「${n}」这个账号 / No account named “${n}”`);
+    return x;
+  };
+  const L = who(lead), B = who(backup);
+  const load = T && lead ? T.load(lead, p.id) : { complex: 0, total: 0, backup: 0 };
+  const max = maxComplexFor(T ? T.rules() : DEFAULT_TEAM_RULES, L?.pmLevel || '');
+  const checks = teamChecks({ complexity: complexity as string, lead: L, backup: B, svcs: (p.packages || []).map((k) => k.svc), gate: T ? T.gate() : false, leadComplex: load.complex, maxComplex: max });
+  const red = blocking(checks);
+  if (red.length) throw new ValidationError(red.map((c) => `${c.zh} / ${c.en}`).join('\n'));
+  if (needsReason(checks) && !reason) throw new ValidationError(`${checks.find((c) => c.tone === 'yellow')!.zh}请写破例原因。 / ${checks.find((c) => c.tone === 'yellow')!.en} Write the reason.`);
+  for (const c of checks) if (c.tone === 'note') ctx.warns?.push(c.zh);
+  return { checks, load, max };
+}
+/* 把一组人放进项目(复杂度、负责 PM 排第一、后备 PM、破例记录) */
+function putTeam(p: Project, by: string, complexity: Complexity, lead: string, backup: string, reason: string, r: { checks: ReturnType<typeof teamChecks>; load: { complex: number }; max: number }) {
+  p.complexity = complexity;
+  const owners = (p.owners || []).filter((n) => n !== lead);
+  const fresh = !(p.owners || []).includes(lead);
+  p.owners = [lead, ...owners];
+  if (fresh) p.capCheckAt = Date.now();   // REQ-062:有过新指派
+  if (backup) p.backupPm = backup; else delete p.backupPm;
+  if (needsReason(r.checks)) p.teamOverrides = [...(p.teamOverrides || []), { at: Date.now(), by, kind: 'complexLoad', who: lead, n: r.load.complex, max: r.max, reason: reason.slice(0, 300) }];
+}
+
 /* Mutates p in place. Throws PermissionError / ValidationError. */
 /* REQ-054:售前记录上不能做的动作(按钮也藏起来,这里是后端那一道) */
 const APPROACH_BLOCKED = new Set<string>([
-  'addOwner', 'setEngineer', 'transferProject', 'addTrainee',
+  'addOwner', 'setEngineer', 'transferProject', 'addTrainee', 'setTeam',
   'submitHandover', 'editHandover', 'acceptHandover', 'submitCompletion', 'decideCompletion', 'salesVerify', 'raiseVariation',
   'toggleInvoiced', 'markInvoiced', 'undoInvoice', 'editFinance', 'setInvoiceStatus', 'setPaymentStatus', 'setPaymentRisk',
   'setArchived',
@@ -514,19 +565,19 @@ export function applyAction(u: Identity, p: Project, a: ProjectAction, ctx: Acti
     }
     case 'editSched': {
       const { r } = getRow(p, a.pkg, a.idx);
-      if (!canEdit(u, p)) throw new PermissionError('无编辑权限');
+      if (!canSched(u, p)) throw new PermissionError('无编辑权限');
       (r as any)[a.field] = a.field === 's' || a.field === 'e' ? schedDay(a.value) : a.value;
       if (a.field === 's' || a.field === 'e') logIt(p, u.name, 'sched.date', { task: r.task, field: a.field, value: a.value });
       break;
     }
     case 'editSchedNum': {
       const { r } = getRow(p, a.pkg, a.idx);
-      if (!canEdit(u, p)) throw new PermissionError('无编辑权限');
+      if (!canSched(u, p)) throw new PermissionError('无编辑权限');
       r.weeks = Number(a.value) || 0;
       break;
     }
     case 'addRow': {
-      if (!canEdit(u, p)) throw new PermissionError('无编辑权限');
+      if (!canSched(u, p)) throw new PermissionError('无编辑权限');
       const pk = p.packages[a.pkg];
       if (!pk) throw new ValidationError('无效的服务包');
       pk.schedule.push({
@@ -538,14 +589,14 @@ export function applyAction(u: Identity, p: Project, a: ProjectAction, ctx: Acti
       break;
     }
     case 'removeRow': {
-      if (!canEdit(u, p)) throw new PermissionError('无编辑权限');
+      if (!canSched(u, p)) throw new PermissionError('无编辑权限');
       const { pk, r } = getRow(p, a.pkg, a.idx);
       logIt(p, u.name, 'sched.removeRow', { task: r.task });
       pk.schedule.splice(a.idx, 1);
       break;
     }
     case 'moveRow': {
-      if (!canEdit(u, p)) throw new PermissionError('无编辑权限');
+      if (!canSched(u, p)) throw new PermissionError('无编辑权限');
       const { pk } = getRow(p, a.pkg, a.idx);
       const j = a.idx + (a.dir === 1 ? 1 : -1);
       if (j < 0 || j >= pk.schedule.length) break; // at an edge, no-op
@@ -556,7 +607,7 @@ export function applyAction(u: Identity, p: Project, a: ProjectAction, ctx: Acti
     }
     case 'reorderRow': {
       // REQ-002: drag-to-reorder — move a phase from one index to another
-      if (!canEdit(u, p)) throw new PermissionError('无编辑权限');
+      if (!canSched(u, p)) throw new PermissionError('无编辑权限');
       const pk = p.packages[a.pkg];
       if (!pk) throw new ValidationError('无效的服务包');
       const n = pk.schedule.length;
@@ -863,7 +914,7 @@ export function applyAction(u: Identity, p: Project, a: ProjectAction, ctx: Acti
       break;
     }
     case 'setPkgField': {
-      if (!canEdit(u, p)) throw new PermissionError('无编辑权限');
+      if (!canSched(u, p)) throw new PermissionError('无编辑权限');
       if (a.field === 'resourceLinks') needModule(u, 'record');   // 资料链接属于项目档案
       const pk = p.packages[a.pkg];
       if (!pk) throw new ValidationError('无效的服务包');
@@ -878,7 +929,7 @@ export function applyAction(u: Identity, p: Project, a: ProjectAction, ctx: Acti
       break;
     }
     case 'setPkgBuffer': {
-      if (!canEdit(u, p)) throw new PermissionError('无编辑权限');
+      if (!canSched(u, p)) throw new PermissionError('无编辑权限');
       const pk = p.packages[a.pkg];
       if (!pk) throw new ValidationError('无效的服务包');
       pk.buffer = Number(a.value) || 0;
@@ -886,7 +937,7 @@ export function applyAction(u: Identity, p: Project, a: ProjectAction, ctx: Acti
       break;
     }
     case 'reversePkg': {
-      if (!canEdit(u, p)) throw new PermissionError('无编辑权限');
+      if (!canSched(u, p)) throw new PermissionError('无编辑权限');
       const pk = p.packages[a.pkg];
       if (!pk) throw new ValidationError('无效的服务包');
       const del = parseISO(pk.delivery);
@@ -905,7 +956,7 @@ export function applyAction(u: Identity, p: Project, a: ProjectAction, ctx: Acti
       break;
     }
     case 'reverseSchedule': {
-      if (!canEdit(u, p)) throw new PermissionError('无编辑权限');
+      if (!canSched(u, p)) throw new PermissionError('无编辑权限');
       const del = parseISO(p.delivery);
       if (!del) throw new ValidationError('请先填交付日 Delivery date');
       const total = totalDays(p) + (p.buffer || 0);
@@ -921,12 +972,12 @@ export function applyAction(u: Identity, p: Project, a: ProjectAction, ctx: Acti
       break;
     }
     case 'setDelivery': {
-      if (!canEdit(u, p)) throw new PermissionError('无编辑权限');
+      if (!canSched(u, p)) throw new PermissionError('无编辑权限');
       p.delivery = a.value;
       break;
     }
     case 'setBuffer': {
-      if (!canEdit(u, p)) throw new PermissionError('无编辑权限');
+      if (!canSched(u, p)) throw new PermissionError('无编辑权限');
       p.buffer = Number(a.value) || 0;
       break;
     }
@@ -957,7 +1008,7 @@ export function applyAction(u: Identity, p: Project, a: ProjectAction, ctx: Acti
        只存 boundaries + 阶段 + 备注;起止和工期是派生值,存下来早晚对不上。
        与老的 schedule 数组并存 —— 导出 / KPI / 进度统计读的还是那一套。 */
     case 'saveCalendar': {
-      if (!canEdit(u, p)) throw new PermissionError('无编辑权限');
+      if (!canSched(u, p)) throw new PermissionError('无编辑权限');
       const pk = p.packages[a.pkg];
       if (!pk) throw new ValidationError('无效的服务包');
       const stages = (Array.isArray(a.stages) ? a.stages : []).slice(0, 50).map((x, i) => ({
@@ -1035,7 +1086,7 @@ export function applyAction(u: Identity, p: Project, a: ProjectAction, ctx: Acti
        switch:换成当前 CGI 模板的阶段,把原来的整段日期(首日 → 末日)按新阶段的默认周数重新分配,
                原来的阶段和日期留在 flowUndo,可撤销;keep:保持不变,不再提示;undo:换回原来的。 */
     case 'calendarFlow': {
-      if (!canEdit(u, p)) throw new PermissionError('无编辑权限');
+      if (!canSched(u, p)) throw new PermissionError('无编辑权限');
       const pk = p.packages[a.pkg];
       if (!pk) throw new ValidationError('无效的服务包');
       const cal = pk.calendar;
@@ -1096,7 +1147,7 @@ export function applyAction(u: Identity, p: Project, a: ProjectAction, ctx: Acti
       break;
     }
     case 'saveCalendarArchives': {
-      if (!canEdit(u, p)) throw new PermissionError('无编辑权限');
+      if (!canSched(u, p)) throw new PermissionError('无编辑权限');
       const pk = p.packages[a.pkg];
       if (!pk) throw new ValidationError('无效的服务包');
       if (!pk.calendar) throw new ValidationError('还没有日历排期');
@@ -1119,6 +1170,8 @@ export function applyAction(u: Identity, p: Project, a: ProjectAction, ctx: Acti
       const nm = (a.name || '').trim();
       if (!nm) throw new ValidationError('名字不能为空');
       p.owners = p.owners || [];
+      /* REQ-067:没有负责 PM 时加的这个人就是负责 PM,不能和后备是同一个人 */
+      if (!p.owners.length && nm === p.backupPm) throw new ValidationError('后备 PM 不能和负责 PM 是同一个人 / The backup PM cannot be the same person as the lead PM');
       if (!p.owners.includes(nm)) { gateOwnerIn(ctx, p, nm); p.owners.push(nm); }
       logIt(p, u.name, 'owner.add', { name: nm });
       break;
@@ -1152,6 +1205,8 @@ export function applyAction(u: Identity, p: Project, a: ProjectAction, ctx: Acti
     case 'removeOwner': {
       if (!canAssign(u, p)) throw new PermissionError('仅 PD/BD 可调整人员');
       p.owners = (p.owners || []).filter((n) => n !== a.name);
+      /* REQ-067:负责 PM 拿掉后,下一个人成了负责 PM —— 他要是后备,后备清掉 */
+      if (p.backupPm && p.backupPm === (p.owners || [])[0]) delete p.backupPm;
       break;
     }
     /* REQ-043: 项目工程师。和指派 PM 同一档权限 —— 这个字段决定谁看得见、
@@ -1163,6 +1218,27 @@ export function applyAction(u: Identity, p: Project, a: ProjectAction, ctx: Acti
       if (nm === was) break;
       p.engineer = nm || undefined;
       logIt(p, u.name, nm ? (was ? 'eng.replace' : 'eng.set') : 'eng.clear', { name: nm, was });
+      break;
+    }
+    /* ===== REQ-067:复杂度 + 负责 PM + 后备 PM(只有 PD / BD,含 FW)=====
+       4 种提示:等级不够(派项目限制开着 = 红,关着只提醒)/ 已带复杂项目(黄,写原因可存)/ 没有后备(红)/ 后备和负责相同(红)。
+       交接已提交、还没接单的,接单 PM 跟着换成新的负责 PM。 */
+    case 'setTeam': {
+      if (!canAssign(u, p)) throw new PermissionError('只有 PD / BD 能指派负责 PM 和后备 PM / Only PD / BD can assign the lead and backup PM');
+      const lead = String(a.lead || '').trim(), backup = String(a.backup || '').trim(), reason = String(a.reason || '').trim();
+      const r = runTeamChecks(ctx, p, a.complexity, lead, backup, reason);
+      if (!isComplexity(a.complexity)) throw new ValidationError('请选复杂度 / Choose the complexity');
+      const was = { c: p.complexity, lead: leadOf(p), backup: p.backupPm || '' };
+      putTeam(p, u.name, a.complexity, lead, backup, reason, r);
+      const h = p.handover;
+      if (h && h.status === 'submitted' && h.assignedPmId !== lead) {
+        logIt(p, u.name, h.assignedPmId ? 'wf.handoverReassign' : 'wf.handoverAssign', { from: h.assignedPmId || '—', to: lead });
+        h.assignedPmId = lead;
+      }
+      if (was.c !== p.complexity || was.lead !== lead || was.backup !== backup) {
+        logIt(p, u.name, 'team.set', { cplx: p.complexity, lead, backup: backup || '—' });
+      }
+      if (needsReason(r.checks)) logIt(p, u.name, 'team.override', { lead, n: r.load.complex, reason: reason.slice(0, 120) });
       break;
     }
     case 'transferProject': {
@@ -1247,21 +1323,24 @@ export function applyAction(u: Identity, p: Project, a: ProjectAction, ctx: Acti
       break;
     }
     /* ===== v2.2 Version 1A · S2 — Sales → PM handover ===== */
+    /* REQ-067(JM 1129):Sales 提交 → PD / BD(含 FW)指派 → PM 接单。Sales 不能指定 PM(接口 403);
+       PD / BD 提交时可以直接指定。没指定时:项目已经有负责 PM 就交给他,没有就等 PD / BD 在「负责 / 后备 PM」里指派 */
     case 'submitHandover': {
       if (!canCommercial(u, p)) throw new PermissionError('仅 Sales / PD / BD 可提交交接');
-      const pm = String(a.assignedPmId || '').trim();
-      if (!pm) throw new ValidationError('请指定接单 PM');
+      const asked = String(a.assignedPmId || '').trim();
+      if (asked && !canAssign(u, p)) throw new PermissionError('Sales 不能指定 PM:提交后由 PD / BD 指派 / Sales cannot pick the PM — PD / BD assign it after you submit');
+      const pm = asked || leadOf(p);
       const h = p.handover!;
       if (h.status === 'accepted') throw new ValidationError('该项目已被 PM 接单,无法重复交接');
-      if (!(p.owners || []).includes(pm)) gateOwnerIn(ctx, p, pm);   // REQ-062:接单 PM 会成为负责 PM
+      if (asked && !(p.owners || []).includes(pm)) gateOwnerIn(ctx, p, pm);   // REQ-062:接单 PM 会成为负责 PM
       h.status = 'submitted';
       h.salesBrief = String(a.salesBrief || '');
       h.assignedPmId = pm;
       h.submittedBy = u.name;
       h.submittedAt = Date.now();
       /* make sure the assigned PM owns the project so it flows to My Tasks */
-      if (!(p.owners || []).includes(pm)) p.owners = [...(p.owners || []), pm];
-      logIt(p, u.name, 'wf.handoverSubmit', { pm });
+      if (pm && !(p.owners || []).includes(pm)) p.owners = [...(p.owners || []), pm];
+      logIt(p, u.name, pm ? 'wf.handoverSubmit' : 'wf.handoverSubmitNoPm', { pm });
       break;
     }
     /* REQ-022: PM 接收之前,Sales 还能改简报或改派 PM。
@@ -1275,21 +1354,24 @@ export function applyAction(u: Identity, p: Project, a: ProjectAction, ctx: Acti
       if (h.status !== 'submitted') {
         throw new ValidationError(h.status === 'accepted' ? 'PM 已接单,交接不可再改' : '尚未发起交接');
       }
-      const pm = String(a.assignedPmId || '').trim();
-      if (!pm) throw new ValidationError('请指定接单 PM');
-      const was = h.assignedPmId;
-      if (!(p.owners || []).includes(pm)) gateOwnerIn(ctx, p, pm);   // REQ-062
+      /* REQ-067:Sales 只能改简报;换 PM 只有 PD / BD */
+      const was = h.assignedPmId || '';
+      const pm = a.assignedPmId === undefined ? was : String(a.assignedPmId || '').trim();
+      if (pm !== was && !canAssign(u, p)) throw new PermissionError('Sales 不能指定 PM,由 PD / BD 指派 / Sales cannot pick the PM — PD / BD assign it');
+      if (!pm && was) throw new ValidationError('请指定接单 PM');
+      if (pm && !(p.owners || []).includes(pm)) gateOwnerIn(ctx, p, pm);   // REQ-062
       h.salesBrief = String(a.salesBrief || '');
       h.assignedPmId = pm;
       /* 新 PM 要能在「我的待办」里看到项目;原 PM 留在成员里不动 ——
          他可能是 PD 另外指派的,这里不该替人做减法。 */
-      if (!(p.owners || []).includes(pm)) p.owners = [...(p.owners || []), pm];
+      if (pm && !(p.owners || []).includes(pm)) p.owners = [...(p.owners || []), pm];
       logIt(p, u.name, was === pm ? 'wf.handoverEdit' : 'wf.handoverReassign', { from: was, to: pm });
       break;
     }
     case 'acceptHandover': {
       const h = p.handover!;
       if (h.status !== 'submitted') throw new ValidationError('当前没有待接收的交接');
+      if (!h.assignedPmId) throw new ValidationError('还没指派 PM:等 PD / BD 指派后由 PM 接单 / No PM assigned yet — PD / BD assign one, then the PM accepts');
       const isAssignedPm = u.name === h.assignedPmId;
       if (!isAssignedPm && !isFull(u)) throw new PermissionError('仅被指派的 PM(或 PD/BD)可接单');
       h.status = 'accepted';
@@ -1687,7 +1769,7 @@ export function applyAction(u: Identity, p: Project, a: ProjectAction, ctx: Acti
     }
     case 'addCustomNode': {
       // §5: manual ad-hoc schedule node (sample / extra request)
-      if (!canEdit(u, p)) throw new PermissionError('无编辑权限');
+      if (!canSched(u, p)) throw new PermissionError('无编辑权限');
       const pk = p.packages[a.pkg];
       if (!pk) throw new ValidationError('无效的服务包');
       const name = String(a.name || '').slice(0, 200).trim();
@@ -1705,14 +1787,14 @@ export function applyAction(u: Identity, p: Project, a: ProjectAction, ctx: Acti
     }
     case 'setSchedStyle': {
       // REQ-018: which schedule template this project uses (view + export)
-      if (!canEdit(u, p)) throw new PermissionError('无编辑权限');
+      if (!canSched(u, p)) throw new PermissionError('无编辑权限');
       if (!['classic', 'weeks', 'dates'].includes(a.value)) throw new ValidationError('无效的排期样式');
       p.schedStyle = a.value;
       break;
     }
     case 'addSpecialRow': {
       // REQ-018 style B: red milestone / holiday band rows
-      if (!canEdit(u, p)) throw new PermissionError('无编辑权限');
+      if (!canSched(u, p)) throw new PermissionError('无编辑权限');
       const pk = p.packages[a.pkg];
       if (!pk) throw new ValidationError('无效的服务包');
       const text = String(a.text || '').slice(0, 200).trim();
@@ -2117,7 +2199,7 @@ export function applyAction(u: Identity, p: Project, a: ProjectAction, ctx: Acti
        保持原日期 / 另开变更单收费:日期不变。三种都记一条延期记录(原因 = 客户设计变更;天数 = 交付日期推后了几天)。
        PM 发完 DC 邮件点「确认 · 邮件已发」才到这里。已完成的阶段不被顺延。 */
     case 'matHandle': {
-      if (!canEdit(u, p)) throw new PermissionError('无编辑权限 / No permission to edit this project');
+      if (!canSched(u, p)) throw new PermissionError('无编辑权限 / No permission to edit this project');
       const pi = Number(a.pkg);
       const pk = p.packages[pi];
       if (!pk) throw new ValidationError('无效的服务包 / Invalid service');
@@ -2179,7 +2261,7 @@ export function applyAction(u: Identity, p: Project, a: ProjectAction, ctx: Acti
     }
     /* 保持原日期:客户回复了优先做哪些(第二天的提醒到此为止) */
     case 'matReply': {
-      if (!canEdit(u, p)) throw new PermissionError('无编辑权限 / No permission to edit this project');
+      if (!canSched(u, p)) throw new PermissionError('无编辑权限 / No permission to edit this project');
       const c = changesOf(p).find((x) => x.id === a.change);
       if (!c || c.done?.how !== 'keep' || c.reply) throw new ValidationError('这条不需要再标「客户已回复」,请刷新 / Nothing to mark here — refresh');
       c.reply = { at: Date.now(), by: u.name };

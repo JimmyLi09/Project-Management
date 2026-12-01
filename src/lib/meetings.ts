@@ -434,9 +434,10 @@ const full = (u: Who) => u.role === 'director' || u.role === 'bd';
 const owner = (u: Who, p: Project) => (p.owners || []).includes(u.name);
 /* 记录会议 / 勾议程 / 加一条 / 改哪几个业务一起开:PD / BD、负责 PM;M1(和合并卡)Sales 也可以。其他角色只读 */
 export const canRecordMeeting = (u: Who, p: Project, kind: string) =>
-  full(u) || owner(u, p) || (u.role === 'sales' && coversOf(kind).includes('M1'));
+  full(u) || owner(u, p) || (!!p.backupPm && p.backupPm === u.name)   // REQ-067:后备 PM(排期页上的会议)
+  || (u.role === 'sales' && coversOf(kind).includes('M1'));
 /* 给本项目加一次会议(可选会议库) */
-export const canAddMeeting = (u: Who, p: Project) => full(u) || owner(u, p);
+export const canAddMeeting = (u: Who, p: Project) => full(u) || owner(u, p) || (!!p.backupPm && p.backupPm === u.name);
 /* 记录后只读;PD / BD 可以改。破例开工、改卡哪个阶段也只有 PD / BD */
 export const canEditMeeting = (u: Who) => full(u);
 

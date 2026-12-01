@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useStore, useWho } from '../store';
 import {
   deliverySlack, fmtDate, infoProgress, isRiskDismissed, nextFreeze, overdueItems, parseISO,
@@ -30,6 +30,8 @@ import ExportOverlay from './ExportOverlay';
 import TransferModal from '../TransferModal';
 import { GateNote, gateText, useAssignCheck } from '../AssignHint';
 import { bizLabel } from '@/lib/train';
+import TeamEditor, { checksFor, teamOk, useTeamLoad, type TeamValue } from '../TeamEditor';
+import { complexityName, needsBackup, teamLine } from '@/lib/team067';
 import InvoiceModal from '../InvoiceModal';
 import { ApproachBanner } from './ApproachList';
 import { isApproach } from '@/lib/approach';
@@ -163,7 +165,9 @@ export default function ProjectDetail() {
                 </button>
               )}
               <span>
-                · PM {(p.owners || []).join(', ') || t('未指派', 'unassigned')}
+                {/* REQ-067:标题下面「负责 X · 后备 Y」(所有人都看得到);同一个项目还有别的负责人时跟在后面 */}
+                · <span data-testid="team-line">{teamLine(p, lang, who) || `PM ${t('未指派', 'unassigned')}`}</span>
+                {(p.owners || []).length > 1 ? <> · PM {(p.owners || []).slice(1).join(', ')}</> : null}
                 {/* REQ-043: 工程师和 PM 并排 —— 指派了才显示,老项目这一栏是空的 */}
                 {p.engineer ? <> · {t('工程师', 'Engineer')} {p.engineer}</> : null}
                 {p.start ? <> · {t('起', 'from')} {fmtDate(parseISO(p.start))}</> : null}
@@ -328,6 +332,8 @@ export default function ProjectDetail() {
           </div>
         </div>
       )}
+      {/* REQ-067:复杂度 + 负责 PM + 后备 PM + PM 负荷 —— 只有 PD / BD(含 FW)看得到、能改 */}
+      {canAssign(me, p) && <TeamPanel p={p} />}
       {/* REQ-022: 售后卡片对 PM 整块隐藏后,「接受交接」这个按钮也跟着没了。
           给被指派的 PM 一条独立的接单横幅 —— 他要的只是这一个动作,
           不需要为此把整套售后流程重新摆到他面前。 */}
@@ -384,6 +390,55 @@ export default function ProjectDetail() {
         />
       )}
     </>
+  );
+}
+
+/* ===== REQ-067 · 负责 / 后备 PM(只有 PD / BD)=====
+   老项目复杂度先空着(总览提示补);标准和复杂项目要后备 PM。保存 = setTeam(服务端同一套检查)。 */
+function TeamPanel({ p }: { p: Project }) {
+  const { dispatch, setToast } = useStore();
+  const { lang, t } = useLang();
+  const svcs = useMemo(() => (p.packages || []).map((k) => k.svc), [p.packages]);
+  const load = useTeamLoad(p.id, svcs);
+  const saved: TeamValue = { complexity: p.complexity || '', lead: (p.owners || [])[0] || '', backup: p.backupPm || '', reason: '' };
+  const [v, setV] = useState<TeamValue>(saved);
+  const savedKey = JSON.stringify(saved);
+  useEffect(() => { setV(JSON.parse(savedKey)); }, [savedKey]);
+  const [open, setOpen] = useState(!p.complexity);
+  const [busy, setBusy] = useState(false);
+  const cs = checksFor(load, v, svcs);
+  const dirty = JSON.stringify({ ...v, reason: '' }) !== savedKey;
+  async function save() {
+    setBusy(true);
+    const ok = await dispatch(p.id, { type: 'setTeam', complexity: v.complexity as never, lead: v.lead, backup: v.backup, reason: v.reason }, { onError: (m) => setToast(`⚠ ${m}`) });
+    setBusy(false);
+    if (ok) { setToast(t(`已保存：负责 ${v.lead}${v.backup ? ` · 后备 ${v.backup}` : ''}`, `Saved: lead ${v.lead}${v.backup ? ` · backup ${v.backup}` : ''}`)); setOpen(false); }
+  }
+  return (
+    <div className="panel" data-testid="team-panel" style={{ padding: '12px 20px', marginBottom: 20 }}>
+      <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+        <span className="panel-title" style={{ fontSize: 14 }}>{t('负责 / 后备 PM', 'Lead / backup PM')}</span>
+        <span style={{ fontSize: 11.5, color: 'var(--text2)' }}>{t('只有 PD / BD 看得到', 'PD / BD only')}</span>
+        <span className="badge" data-testid="team-cx-now" style={{ background: p.complexity === 'complex' ? '#fde4e4' : 'var(--hover-bg)', color: p.complexity === 'complex' ? '#b91c1c' : 'var(--text2)' }}>
+          {t('复杂度', 'Complexity')} · {complexityName(p.complexity, lang)}
+        </span>
+        <span style={{ fontSize: 12.5 }}>{teamLine(p, lang) || t('还没指派负责 PM', 'No lead PM yet')}</span>
+        {needsBackup(p.complexity) && !p.backupPm && <span className="badge" style={{ background: '#fdf1e6', color: '#b85c1e' }} data-testid="team-no-backup">{t('没有后备 PM', 'No backup PM')}</span>}
+        <span style={{ flex: 1 }} />
+        <button className="btn-line sm" data-testid="team-toggle" onClick={() => setOpen(!open)}>{open ? t('收起', 'Collapse') : t('指派 / 修改', 'Assign / edit')}</button>
+      </div>
+      {open && (
+        <div style={{ marginTop: 10 }}>
+          <TeamEditor svcs={svcs} pid={p.id} value={v} onChange={setV} load={load} followers={p.trainees || []} />
+          <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+            {(() => { const off = busy || !load || !dirty || !teamOk(cs, v); return (
+              <button className="btn-navy sm" data-testid="team-save" disabled={off} style={off ? { opacity: 0.45, cursor: 'not-allowed' } : undefined} onClick={save}>{t('保存', 'Save')}</button>
+            ); })()}
+            <button className="btn-line sm" disabled={busy} onClick={() => { setV(saved); setOpen(false); }}>{t('取消', 'Cancel')}</button>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -1019,10 +1074,12 @@ function WorkflowPanel({ p, users, me, dispatch }: {
     </span>
   );
 
+  /* REQ-067:Sales 提交时不指定 PM(PD / BD 指派);PD / BD 自己提交可以直接选 */
+  const canPick = canAssign(me, p);
+  const lead = (p.owners || [])[0] || '';
   async function submit() {
-    if (!pm) return;
     setBusy(true);
-    await dispatch(p.id, { type: 'submitHandover', salesBrief: brief, assignedPmId: pm });
+    await dispatch(p.id, { type: 'submitHandover', salesBrief: brief, ...(canPick && pm ? { assignedPmId: pm } : {}) } as never);
     setBusy(false);
   }
 
@@ -1107,13 +1164,19 @@ function WorkflowPanel({ p, users, me, dispatch }: {
               <textarea className="in" placeholder={t('交接简报:范围 / 商务要点 / 客户注意事项…', 'Handover brief: scope / commercials / client notes…')}
                 value={brief} onChange={(e) => setBrief(e.target.value)} style={{ minHeight: 64 }} />
               <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                <select className="in sm" value={pm} onChange={(e) => setPm(e.target.value)} style={{ minWidth: 180 }} data-testid="handover-pm">
-                  <option value="">{t('— 指派接单 PM —', '— assign PM —')}</option>
-                  {pmNames.map(pmOpt)}
-                </select>
-                <button className="btn-navy sm" disabled={busy || !pm || pmBlocked} onClick={submit} data-testid="handover-submit">{t('提交交接', 'Submit handover')}</button>
+                {canPick ? (
+                  <select className="in sm" value={pm} onChange={(e) => setPm(e.target.value)} style={{ minWidth: 180 }} data-testid="handover-pm">
+                    <option value="">{lead ? t(`— 交给负责 PM ${lead} —`, `— to the lead PM ${lead} —`) : t('— 提交后再指派 —', '— assign after submitting —')}</option>
+                    {pmNames.map(pmOpt)}
+                  </select>
+                ) : (
+                  <span style={{ fontSize: 12.5, color: 'var(--text2)' }} data-testid="handover-pm-note">
+                    {lead ? t(`提交后交给负责 PM ${who(lead)}`, `Goes to the lead PM ${who(lead)}`) : t('提交后由 PD / BD 指派负责 PM', 'PD / BD assign the lead PM after you submit')}
+                  </span>
+                )}
+                <button className="btn-navy sm" disabled={busy || (canPick && !!pm && pmBlocked)} onClick={submit} data-testid="handover-submit">{t('提交交接', 'Submit handover')}</button>
               </div>
-              {pm && !(p.owners || []).includes(pm) && <GateNote name={pm} r={chk.results[pm]} gate={chk.gate} testid="handover-gate" />}
+              {canPick && pm && !(p.owners || []).includes(pm) && <GateNote name={pm} r={chk.results[pm]} gate={chk.gate} testid="handover-gate" />}
             </div>
           ) : (
             <div style={{ fontSize: 12.5, color: 'var(--text2)' }}>{t('等待 Sales 发起交接。', 'Waiting for Sales to start the handover.')}</div>
@@ -1122,12 +1185,14 @@ function WorkflowPanel({ p, users, me, dispatch }: {
 
         {h && h.status === 'submitted' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <div style={{ fontSize: 12.5 }}>
-              {t('已交接给', 'Handed to')} <b style={{ color: 'var(--navy900)' }}>{who(h.assignedPmId)}</b> · <span style={{ color: 'var(--warning)' }}>{t('待接单', 'awaiting acceptance')}</span>
+            <div style={{ fontSize: 12.5 }} data-testid="handover-status">
+              {h.assignedPmId
+                ? <>{t('已交接给', 'Handed to')} <b style={{ color: 'var(--navy900)' }}>{who(h.assignedPmId)}</b> · <span style={{ color: 'var(--warning)' }}>{t('待接单', 'awaiting acceptance')}</span></>
+                : <span style={{ color: 'var(--warning)', fontWeight: 600 }}>{t('待 PD / BD 指派负责 PM', 'Waiting for PD / BD to assign the lead PM')}{canPick ? t('（在上面「负责 / 后备 PM」里指派）', ' (use “Lead / backup PM” above)') : ''}</span>}
               <span style={{ color: 'var(--text2)' }}> · {who(h.submittedBy)} {fmtDate(new Date(h.submittedAt))}</span>
             </div>
             {h.salesBrief && <div style={{ fontSize: 12.5, whiteSpace: 'pre-wrap', background: 'var(--hover-bg)', borderRadius: 8, padding: '9px 11px' }}>{h.salesBrief}</div>}
-            {(isAssignedPm || isFull(me)) && (
+            {!!h.assignedPmId && (isAssignedPm || isFull(me)) && (
               <button className="btn-navy sm" style={{ alignSelf: 'flex-start' }} onClick={() => dispatch(p.id, { type: 'acceptHandover' })}>
                 ✓ {t('接受交接,进入生产', 'Accept handover → Production')}
               </button>
@@ -1138,16 +1203,19 @@ function WorkflowPanel({ p, users, me, dispatch }: {
                 <textarea className="in" value={brief} onChange={(e) => setBrief(e.target.value)} style={{ minHeight: 64 }}
                   placeholder={t('交接简报:范围 / 商务要点 / 客户注意事项…', 'Handover brief: scope / commercials / client notes…')} />
                 <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                  <select className="in sm" value={pm} onChange={(e) => setPm(e.target.value)} style={{ minWidth: 180 }}>
-                    <option value="">{t('— 指派接单 PM —', '— assign PM —')}</option>
-                    {pmNames.map(pmOpt)}
-                  </select>
-                  <button className="btn-navy sm" disabled={busy || !pm || pmBlocked}
+                  {/* REQ-067:换 PM 只有 PD / BD;Sales 只改简报 */}
+                  {canPick && (
+                    <select className="in sm" value={pm} onChange={(e) => setPm(e.target.value)} style={{ minWidth: 180 }}>
+                      <option value="">{t('— 指派接单 PM —', '— assign PM —')}</option>
+                      {pmNames.map(pmOpt)}
+                    </select>
+                  )}
+                  <button className="btn-navy sm" disabled={busy || (canPick && ((!pm && !!h.assignedPmId) || pmBlocked))}
                     onClick={async () => {
                       setBusy(true);
                       /* 走 editHandover 而不是 submitHandover —— 后者一个工作流版本
                          只允许提交一次(防重复提交),改内容不该消耗那把钥匙。 */
-                      const ok = await dispatch(p.id, { type: 'editHandover', salesBrief: brief, assignedPmId: pm });
+                      const ok = await dispatch(p.id, { type: 'editHandover', salesBrief: brief, ...(canPick && pm ? { assignedPmId: pm } : {}) } as never);
                       setBusy(false);
                       if (ok) setEditHandover(false);
                     }}>{t('保存修改', 'Save changes')}</button>
@@ -1156,8 +1224,8 @@ function WorkflowPanel({ p, users, me, dispatch }: {
                 {pm && !(p.owners || []).includes(pm) && <GateNote name={pm} r={chk.results[pm]} gate={chk.gate} />}
               </div>
             ) : (
-              <button className="btn-line sm" style={{ alignSelf: 'flex-start' }}
-                title={t('PM 接收前还可以改简报或换人', 'Editable until the PM accepts')}
+              <button className="btn-line sm" style={{ alignSelf: 'flex-start' }} data-testid="handover-edit"
+                title={canPick ? t('PM 接收前还可以改简报或换人', 'Editable until the PM accepts') : t('PM 接收前还可以改简报', 'The brief is editable until the PM accepts')}
                 onClick={() => { setBrief(h.salesBrief || ''); setPm(h.assignedPmId || ''); setEditHandover(true); }}>
                 ✎ {t('修改交接', 'Edit handover')}
               </button>

@@ -8,7 +8,8 @@
    它的写操作本来就被权限表挡住了。 */
 
 import type { Identity } from './permissions';
-import { canSeeModule } from './permissions';
+import { canSeeModule, isFull } from './permissions';
+import { redactTeam } from './team067';
 import type { Project } from './types';
 
 export function redactProject<T extends Project>(u: Identity, p: T): T {
@@ -19,8 +20,14 @@ export function redactProject<T extends Project>(u: Identity, p: T): T {
     contacts: !canSeeModule(u, 'contacts'),
     finance: !canSeeModule(u, 'finance'),
   };
-  if (!Object.values(hide).some(Boolean)) return p;
-  const q = JSON.parse(JSON.stringify(p)) as T;
+  /* REQ-067:复杂度(标准 / 复杂)、破例记录、复杂度和后备 PM 的日志只给 PD / BD */
+  if (!Object.values(hide).some(Boolean)) {
+    if (isFull(u)) return p;
+    const r = redactTeam(p);
+    const hl = logHiddenFor(u);
+    return (r.log || []).some((e) => hl(e.k)) ? { ...r, log: (r.log || []).filter((e) => !hl(e.k)) } : r;
+  }
+  const q = JSON.parse(JSON.stringify(isFull(u) ? p : redactTeam(p))) as T;
   if (hide.schedule) {
     (q.packages || []).forEach((pk) => {
       pk.schedule = (pk.schedule || []).map((r) => ({ ...r, task: '', taskEn: '', note: '', delayNote: '' }));
@@ -67,7 +74,9 @@ export function redactProject<T extends Project>(u: Identity, p: T): T {
 export function logHiddenFor(u: Identity): (k?: string) => boolean {
   const h = (m: Parameters<typeof canSeeModule>[1]) => !canSeeModule(u, m);
   const schedule = h('schedule'), checklist = h('checklist'), record = h('record'), contacts = h('contacts'), finance = h('finance');
+  const team = !isFull(u);   // REQ-067
   return (k?: string) => !!k && (
+    (team && /^team\./.test(k)) ||
     (schedule && /^(sched|cal)\./.test(k))
     || (checklist && /^(cl|frag)\./.test(k))
     || (record && /^(record|job)\./.test(k))

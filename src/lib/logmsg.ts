@@ -86,6 +86,8 @@ const MAT_HOW: Record<string, [string, string]> = {
   keep: ['保持原日期 · 请客户确认优先做哪些', 'date kept · client to confirm priorities'],
   charge: ['另开变更单收费', 'chargeable variation'],
 };
+/* REQ-067 复杂度 */
+const CPLX: Record<string, [string, string]> = { simple: ['简单', 'Simple'], standard: ['标准', 'Standard'], complex: ['复杂', 'Complex'] };
 const enumTerm = (map: Record<string, [string, string]>, v: string, lang: Lang) =>
   (map[v] ? map[v][lang === 'zh' ? 0 : 1] : v);
 
@@ -109,6 +111,7 @@ const TRANSLATED: Record<string, (v: string, lang: Lang) => string> = {
   svc: svcTerm,
   dReason: (v, l) => enumTerm(DELAY_REASON, v, l),   // REQ-066
   matHow: (v, l) => enumTerm(MAT_HOW, v, l),
+  cplx: (v, l) => enumTerm(CPLX, v, l),   // REQ-067
   status: (v, l) => enumTerm(SCHED_STATUS, v, l),
   from: (v, l) => enumTerm(SCHED_STATUS, v, l),
   to: (v, l) => enumTerm(SCHED_STATUS, v, l),
@@ -206,6 +209,9 @@ export const LOG_MSG: Record<string, [string, string]> = {
   'cal.flowKeep': ['{svc} 日历排期保持原流程', '{svc} calendar keeps the previous flow'],
   'cal.flowUndo': ['{svc} 日历排期撤销更换,恢复原流程', '{svc} calendar switch undone; previous flow restored'],
   'cal.delivery': ['交付日按日历排期更新:{from} → {to}', 'Delivery updated from the calendar: {from} → {to}'],
+  /* REQ-067:复杂度、负责 / 后备 PM(只有 PD / BD 看得到这几条) */
+  'team.set': ['复杂度「{cplx}」· 负责 PM {lead} · 后备 PM {backup}', 'Complexity “{cplx}” · lead PM {lead} · backup PM {backup}'],
+  'team.override': ['{lead} 已在带 {n} 个复杂项目,PD / BD 破例指派:{reason}', '{lead} already leads {n} complex project(s); PD / BD made an exception: {reason}'],
   /* REQ-066:原计划、延期记录、新版资料 */
   'plan.lock': ['{svc} 开始了,锁定原计划(原交付 {to})', '{svc} started — original plan locked (original delivery {to})'],
   'delay.add': ['{svc} 交付日期推后 {days} 天({from} → {to}),延期原因:{dReason}', '{svc} delivery moved {days} d later ({from} → {to}); delay reason: {dReason}'],
@@ -273,6 +279,9 @@ export const LOG_MSG: Record<string, [string, string]> = {
   'wf.handoverSubmit': ['提交交接给 PM「{pm}」', 'Handover submitted to PM “{pm}”'],
   'wf.handoverEdit': ['修改交接简报', 'Handover brief edited'],
   'wf.handoverReassign': ['交接改派 PM「{from}」→「{to}」', 'Handover reassigned: “{from}” → “{to}”'],
+  /* REQ-067:Sales 提交时不指定 PM,PD / BD 再指派 */
+  'wf.handoverSubmitNoPm': ['提交交接,等 PD / BD 指派 PM', 'Handover submitted — waiting for PD / BD to assign the PM'],
+  'wf.handoverAssign': ['交接指派 PM「{to}」', 'Handover assigned to PM “{to}”'],
   'wf.handoverAccept': ['接受交接,进入生产', 'Handover accepted — production started'],
   'wf.completionSubmit': ['提交完成包', 'Completion package submitted'],
   'wf.completionApprove': ['批准完成包', 'Completion package approved'],
@@ -371,6 +380,7 @@ export const LOG_MSG: Record<string, [string, string]> = {
   'round.out': ['{svc} 第 {n} 轮:已出图,内部查出 {errors} 处错误', '{svc} round {n}: delivered — internal check found {errors} error(s)'],
   'round.back': ['{svc} 第 {n} 轮:撤回一步', '{svc} round {n}: stepped back one status'],
   'round.rules': ['改了修改记录的规则(截止时间 / 意见来源 / 重点标注)', 'Changed the revision rules (cut-off times / comment sources / major-change options)'],
+  'team.rules': ['改了项目成员的规则(「复杂」的参考定义 / 复杂项目上限)', 'Changed the project-team rules (complex-project definition / complex-project limit)'],
   /* REQ-064 交接会议(名称中英各存一份:{zh} / {en}) */
   'meet.record': ['记录会议「{zh}」已开({date})', 'Recorded meeting “{en}” as held ({date})'],
   'meet.edit': ['修改已记录的会议「{zh}」', 'Edited the recorded meeting “{en}”'],

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { appendAudit, getEffectiveTemplate, insertProject, listProjects, nextProjectSerial } from '@/server/db';
 import { currentUser } from '@/server/session';
-import { canCreate, identityOf, visibleProjects } from '@/lib/permissions';
+import { canAssign, canCreate, identityOf, visibleProjects } from '@/lib/permissions';
 import { newProject } from '@/lib/project';
 import { SVC } from '@/lib/templates';
 import { logZh } from '@/lib/logmsg';
@@ -9,6 +9,9 @@ import { redactProject, redactProjects } from '@/lib/permRedact';
 import { checkOwner, withCapGaps } from '@/server/assignGate';
 import { getMeetingRules } from '@/server/meetingRules';
 import { stampGateRows } from '@/lib/meetings';
+import { runTeamChecks, ValidationError } from '@/server/actions';
+import { teamCtx } from '@/server/teamGate';
+import { isComplexity } from '@/lib/team067';
 
 export async function GET() {
   const user = await currentUser();
@@ -28,6 +31,12 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: '仅销售 / PD / BD 可创建项目' }, { status: 403 });
   }
   const body = await req.json().catch(() => ({}));
+  /* REQ-067(JM 1129):只有 PD / BD(含 FW)能指派 PM。Sales 建项目不带负责 PM / 后备 PM / 复杂度(接口 403),交接提交后由 PD / BD 指派 */
+  const me = identityOf(user);
+  const ownersIn = Array.isArray(body.owners) ? body.owners.map(String).filter(Boolean) : [];
+  if (!canAssign(me) && (ownersIn.length || body.backupPm || body.complexity)) {
+    return NextResponse.json({ error: 'Sales 不能指定 PM:建好项目、提交交接后由 PD / BD 指派 / Sales cannot pick the PM — PD / BD assign it after the handover is submitted' }, { status: 403 });
+  }
   const name = String(body.name || '').trim();
   if (!name) return NextResponse.json({ error: '项目名称不能为空' }, { status: 400 });
   const services = Array.isArray(body.services)
@@ -77,6 +86,25 @@ export async function POST(req: NextRequest) {
     warns.push(...r.warns);
   }
   if ((p.owners || []).length) p.capCheckAt = Date.now();
+  /* REQ-067:PD / BD 建项目时选了复杂度,就按 4 种提示检查(和项目里「负责 / 后备 PM」那一块一样),存进去 */
+  if (body.complexity !== undefined && body.complexity !== '') {
+    if (!isComplexity(body.complexity)) return NextResponse.json({ error: '无效的复杂度 / Invalid complexity' }, { status: 400 });
+    const lead = (p.owners || [])[0] || '', backup = String(body.backupPm || '').trim(), reason = String(body.teamReason || '').trim();
+    if (!lead && backup) return NextResponse.json({ error: '先选负责 PM 再选后备 PM / Choose the lead PM before the backup PM' }, { status: 400 });
+    const ctx = { team: teamCtx, warns };
+    try {
+      /* 可以先不选负责 PM(之后在项目里指派);选了就按 4 种提示检查 */
+      const r = lead ? runTeamChecks(ctx, p, body.complexity, lead, backup, reason) : { checks: [], load: { complex: 0 }, max: 0 };
+      p.complexity = body.complexity;
+      if (backup) p.backupPm = backup;
+      if (r.checks.some((c) => c.tone === 'yellow')) p.teamOverrides = [{ at: Date.now(), by: user.name, kind: 'complexLoad', who: lead, n: r.load.complex, max: r.max, reason: reason.slice(0, 300) }];
+    } catch (e) {
+      if (e instanceof ValidationError) return NextResponse.json({ error: e.message }, { status: 400 });
+      throw e;
+    }
+  } else if (body.backupPm) {
+    return NextResponse.json({ error: '先选复杂度再选后备 PM / Choose the complexity before the backup PM' }, { status: 400 });
+  }
   p.serial = nextProjectSerial(); // REQ-006: auto project NO.
   const no = String(p.serial).padStart(3, '0');
   p.log.unshift({ at: Date.now(), by: user.name, text: logZh('proj.create', { no }), k: 'proj.create', p: { no } });

@@ -38,7 +38,7 @@ export interface PersonWork { projects: string[]; todos: number; checklist: numb
 export function workOf(projects: Project[], name: string): PersonWork {
   const out: PersonWork = { projects: [], todos: 0, checklist: 0 };
   for (const p of projects) {
-    const owns = (p.owners || []).includes(name) || p.engineer === name || (p.perm || []).includes(name)
+    const owns = (p.owners || []).includes(name) || p.engineer === name || (p.perm || []).includes(name) || p.backupPm === name   // REQ-067
       || (p.packages || []).some((pk) => pk.owner === name)
       || (p.handover?.assignedPmId === name && p.handover.status !== 'accepted');
     if (owns && !p.archived) out.projects.push(p.id);
@@ -62,6 +62,7 @@ export function renameInProject(p: Project, from: string, to: string): number {
   const lists: ('owners' | 'perm')[] = ['owners', 'perm'];
   for (const k of lists) { const next = swapList(p[k], from, to); if (next !== p[k]) { p[k] = next as string[]; n++; } }
   if (p.engineer === from) { p.engineer = to; n++; }
+  if (p.backupPm === from) { p.backupPm = to; n++; }   // REQ-067
   if (p.handover && p.handover.assignedPmId === from) { p.handover.assignedPmId = to; n++; }
   /* REQ-062:跟项目 / 协助成员 */
   (p.trainees || []).forEach((t) => { if (t.name === from) { t.name = to; n++; } });
@@ -83,6 +84,9 @@ export function handOverWork(p: Project, from: string, to: { projects: string; t
   if (to.projects) {
     for (const k of ['owners', 'perm'] as const) { const next = swapList(p[k], from, to.projects); if (next !== p[k]) { p[k] = next as string[]; c.projects++; } }
     if (p.engineer === from) { p.engineer = to.projects; c.projects++; }
+    /* REQ-067:后备 PM 也交给接手人;交完和负责 PM 成了同一个人就清掉(总览会提示补) */
+    if (p.backupPm === from) { p.backupPm = to.projects; c.projects++; }
+    if (p.backupPm && p.backupPm === (p.owners || [])[0]) delete p.backupPm;
     if (p.handover && p.handover.assignedPmId === from && p.handover.status !== 'accepted') { p.handover.assignedPmId = to.projects; c.projects++; }
     (p.packages || []).forEach((pk) => { if (pk.owner === from) { pk.owner = to.projects; c.projects++; } });
   }
