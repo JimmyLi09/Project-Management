@@ -17,6 +17,7 @@ import { Avatar, Ell, HM, Icon, Pill, TM } from '../ui';
 import type { Project } from '@/lib/types';
 import RevQuoteList from '../RevQuoteList';
 import { MatQuoteList, MatTodos, MeetingTodos, RoundTodos, TeamTrainTodos } from '../RiskBoard';
+import Kpi070Todos from './Kpi070Todos';
 import { blockReason, gateEnforced, missingMeetings } from '@/lib/meetings';
 
 const GRID = '24px 1fr 104px 92px 32px';
@@ -141,6 +142,8 @@ export default function MyTasksView() {
       <MatTodos />
       {/* REQ-069:团队培训规划的负责人 —— 待回复的要求、要交的每月反馈、每季度第一周向 WB 讲进展和计划 */}
       <TeamTrainTodos />
+      {/* REQ-070:项目结束评分卡、Sales 的季度反馈、晋级提示 */}
+      <Kpi070Todos />
 
       {/* REQ-063:修改轮标成应收费 → 这个项目的 Sales(没记 Sales 时所有 Sales)48 小时内出 revised quotation */}
       {me.role === 'sales' && <RevQuoteList mode="sales" />}

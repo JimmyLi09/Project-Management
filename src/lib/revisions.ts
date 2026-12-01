@@ -43,6 +43,7 @@ export interface Revision {
   outAt?: number; outBy?: string;
   errors?: number;              // 出图时内部查出几处错误
   late?: LateComment[];         // 发客户确认之后又来的意见(记到下一轮)
+  e5?: { at: number; by: string };   // REQ-070:「E5 第 3 轮提醒 已发」的勾选
 }
 export type RevCause = 'client' | 'design' | 'pm' | 'prod';
 export type RoundStatus = 'collecting' | 'sent' | 'confirmed' | 'delivered';

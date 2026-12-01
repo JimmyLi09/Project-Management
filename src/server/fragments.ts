@@ -24,9 +24,13 @@ export type Fragment = ScheduleFragment | ChecklistFragment;
    两种情况下 id 都要换新的:同一个 id 出现在两个项目里,拖拽排序和
    React key 都会串。 */
 export function freshSchedule(rows: ScheduleRow[], withContent = false): ScheduleRow[] {
-  return (rows || []).map((r) => (withContent
-    ? { ...r, id: newId() }
-    : { ...r, id: newId(), status: 'todo' as const, s: '', e: '', note: '', delayNote: '', assignee: '' }));
+  /* REQ-070:阶段开始 / 做完的时间是原项目的事,不跟着复制 */
+  return (rows || []).map((r) => {
+    const { startAt: _s, doneAt: _d, ...rest } = r;
+    return withContent
+      ? { ...rest, id: newId() }
+      : { ...rest, id: newId(), status: 'todo' as const, s: '', e: '', note: '', delayNote: '', assignee: '' };
+  });
 }
 
 /* 同上。withContent = true 时保留状态 / 日期 / 备注 / 参考图 / 收料记录,
@@ -135,6 +139,8 @@ export function trimPackage(pkg: ServicePackage, mode: 'entire' | 'schedule' | '
   delete out.addedAt;
   /* REQ-066:原计划是原项目的事(日历也去掉了,重合不会带过来) */
   delete out.plan0;
+  /* REQ-070:「E4 已发」是原项目的事 */
+  delete out.e4;
   if (mode === 'checklist') out.schedule = [];
   /* Job Record never rides along: its fields (尺寸/链接/安装日期/保修) belong to
      one physical job and would show up as stale rows in Project Registers. */

@@ -3,6 +3,9 @@ import { currentUser } from '@/server/session';
 import { getDb, listProjects } from '@/server/db';
 import { TpError, actTp, bundleTp, type TrainBrief } from '@/server/teamTrain';
 import { trainUsers, viewOf } from '@/server/trainStore';
+import { teamMetrics070 } from '@/server/kpi070';
+import { isQuarter, quarterOfMonth } from '@/lib/teamTrain';
+import { localDay } from '@/lib/localDate';
 
 /* REQ-069 团队培训规划(深圳制作团队 / 新加坡 PM 团队)。
    GET ?quarter=YYYY-Qn:两块的要求、计划、进展、反馈、顶部的数 —— 所有有账号的人都能看;
@@ -20,7 +23,9 @@ function data(user: { name: string; role: string }, quarter?: string) {
     const x = viewOf(d, name, now).exit;
     return x ? { status: x.status, week: x.week, weeks: x.weeks, aware: x.aware, pmLevel: u.pmLevel } : null;
   };
-  return bundleTp(d, user, { quarter, now, projects: listProjects(), train });
+  /* REQ-070:顶部的「制作一次通过率」「质量分平均」(070 上线前是 null,页面显示「—」) */
+  const q = isQuarter(quarter) ? quarter : quarterOfMonth(localDay(new Date(now)).slice(0, 7));
+  return bundleTp(d, user, { quarter, now, projects: listProjects(), train, extra: teamMetrics070(d, q, now) });
 }
 
 export async function GET(req: NextRequest) {

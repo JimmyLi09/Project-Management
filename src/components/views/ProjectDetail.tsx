@@ -25,6 +25,7 @@ import ChecklistTab from './ChecklistTab';
 import JobRecordTab from './JobRecordTab';
 import RevisionsTab, { ReasonMeeting } from './RevisionsTab';
 import { ProjectMatRisks, ProjectMeetingRisks, ProjectRoundRisks, useProjectMatRiskCount, useProjectMeetingRiskCount, useProjectRoundRiskCount } from '../RiskBoard';
+import ScoreCards070 from './ScoreCards070';
 import { clientRounds, needsReasonMeeting } from '@/lib/revisions';
 import ExportOverlay from './ExportOverlay';
 import TransferModal from '../TransferModal';
@@ -338,6 +339,8 @@ export default function ProjectDetail() {
           给被指派的 PM 一条独立的接单横幅 —— 他要的只是这一个动作,
           不需要为此把整套售后流程重新摆到他面前。 */}
       {!isApproach(p) && <HandoverInbox p={p} />}
+      {/* REQ-070:项目进了「开票 / 收尾」→ 结束评分卡(PM 自评 / JM 评分 / 深圳组长评分) */}
+      {!isApproach(p) && <ScoreCards070 p={p} />}
 
       {!ed && !pmLocked(me, p) && (
         <div className="panel" style={{ padding: '11px 18px', marginBottom: 20, fontSize: 12.5, color: 'var(--text2)', display: 'flex', gap: 8, alignItems: 'center' }}>

@@ -250,6 +250,7 @@ export interface Meeting {
     agenda: MeetingAgendaItem[];
     editedAt?: number; editedBy?: string;
   };
+  e1?: { at: number; by: string };   // REQ-070:M1 开完后「E1 启动邮件 已发」的勾选
 }
 export interface GateOverride { gate: GateKey; reason: string; by: string; at: number }
 

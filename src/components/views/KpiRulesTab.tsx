@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
+import { Q_KEYS, qName, qWeightSum, type QKey, type QualityRules } from '@/lib/qualityRules';
+import { kqPost } from './Kpi070';
 import { useStore } from '../store';
 import { useLang } from '@/lib/i18n';
 import { ROLE_LABEL } from '@/lib/permissions';
@@ -232,6 +234,7 @@ export default function KpiRulesTab() {
       })}
 
       <Rev063 key={`r063-${seed}`} draft={draft} setDraft={setDraft} isAdmin={isAdmin} since={since063} onSince={refreshKpiRules} />
+      <Quality070 key={`q070-${seed}`} draft={draft} setDraft={setDraft} isAdmin={isAdmin} />
 
       {isAdmin && <AddSet existing={draft.sets} onAdd={(role, svc) => {
         setDraft((x) => ({ ...x, sets: [...x.sets, { role, svc, dims: clone(x.sets.find((s) => !s.role && !s.svc)!.dims) }] }));
@@ -250,7 +253,8 @@ export default function KpiRulesTab() {
             ↺ {t('恢复出厂值', 'Reset')}
           </button>
           <button className="btn-line sm" disabled={busy || !dirty} onClick={() => { setDraft(clone(kpiRules)); setSeed((s) => s + 1); }}>{t('放弃修改', 'Discard')}</button>
-          <button className="btn-navy sm" data-testid="kpi-rules-save" disabled={busy || !dirty} onClick={save}>{busy ? t('保存中…', 'Saving…') : t('存为新版本', 'Save as new version')}</button>
+          {qWeightSum(draft.quality.weights) !== 100 && <span data-testid="kq-weight-error" style={{ fontSize: 12, color: 'var(--danger)' }}>{t(`质量分的 5 个权重加起来必须是 100%（现在 ${Math.round(qWeightSum(draft.quality.weights) * 10) / 10}%）`, `The five quality weights must add up to 100% (now ${Math.round(qWeightSum(draft.quality.weights) * 10) / 10}%)`)}</span>}
+          <button className="btn-navy sm" data-testid="kpi-rules-save" disabled={busy || !dirty || qWeightSum(draft.quality.weights) !== 100} onClick={save}>{busy ? t('保存中…', 'Saving…') : t('存为新版本', 'Save as new version')}</button>
         </div>
       )}
     </div>
@@ -338,6 +342,70 @@ function Rev063({ draft, setDraft, isAdmin, since, onSince }: {
             {t('上线时自动记一次。平均修改轮数:这天(含)之后交接的项目 0 轮也算;之前交接的老项目要记过至少一轮才算。周期结束日在这天之后的,按周期结束那天生效的规则版本算。改这里立即生效,不是规则版本。',
                'Recorded automatically at go-live. Avg revision rounds: projects handed over on or after this date count even with 0 rounds; older projects count only once they have a round. Periods ending after this date use the rule version effective on their end date. Takes effect immediately; not versioned.')}
           </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ===== REQ-070:质量分的规则(跟着这一版 KPI 规则一起存)+ 谁能看 KPI 看板(两个开关,马上生效,不跟版本) ===== */
+function Quality070({ draft, setDraft, isAdmin }: { draft: KpiRules; setDraft: React.Dispatch<React.SetStateAction<KpiRules>>; isAdmin: boolean }) {
+  const { lang, t } = useLang();
+  const { kpi070, refreshKpiRules, setToast } = useStore();
+  const q = draft.quality;
+  const set = (up: Partial<QualityRules>) => setDraft((x) => ({ ...x, quality: { ...x.quality, ...up } }));
+  const num = (v: string) => (Number.isFinite(Number(v)) ? Math.round(Number(v) * 10) / 10 : 0);
+  const sum = Math.round(qWeightSum(q.weights) * 10) / 10;
+  const field = (label: string, key: keyof Omit<QualityRules, 'weights'>, step = 1) => (
+    <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
+      <span style={{ color: 'var(--text2)' }}>{label}</span>
+      <input className="in sm" type="number" step={step} min={0} style={{ width: 96 }} disabled={!isAdmin} data-testid={`kq-rule-${key}`} value={q[key]} onChange={(e) => set({ [key]: num(e.target.value) } as Partial<QualityRules>)} />
+    </label>
+  );
+  async function flip(up: Partial<typeof kpi070>) {
+    const r = await kqPost({ op: 'switches', switches: { ...kpi070, ...up } });
+    if (!r.ok) { setToast(`⚠ ${r.error}`); return; }
+    await refreshKpiRules();
+    setToast(t('已保存，马上生效', 'Saved — effective immediately'));
+  }
+  return (
+    <div className="panel clip" data-testid="rules-070">
+      <div className="panel-head" style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+        <span className="panel-title">{t('质量分（5 个指标）', 'Quality score (5 indicators)')}</span>
+        <span style={{ fontSize: 11.5, color: 'var(--text2)' }}>{t('原来的加权总分改名为质量分。权重跟着这一版规则一起存，已经结束的周期不会被改写。', 'The former weighted total is now the quality score. Weights are saved with this rule version; periods that have ended are not rewritten.')}</span>
+      </div>
+      <div style={{ padding: '12px 18px', display: 'flex', flexDirection: 'column', gap: 14 }}>
+        <div>
+          <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text2)', marginBottom: 8 }}>{t('权重（加起来必须是 100%）', 'Weights (must add up to 100%)')}</div>
+          <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+            {Q_KEYS.map((k: QKey) => (
+              <label key={k} style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
+                <span style={{ color: 'var(--text2)' }}>{qName(k, lang)}</span>
+                <span><input className="in sm" type="number" min={0} max={100} style={{ width: 80 }} disabled={!isAdmin} data-testid={`kq-w-${k}`} value={q.weights[k]}
+                  onChange={(e) => set({ weights: { ...q.weights, [k]: num(e.target.value) } })} /> %</span>
+              </label>
+            ))}
+            <b className="tnum" data-testid="kq-w-sum" style={{ fontSize: 14, color: sum === 100 ? 'var(--success)' : 'var(--danger)', paddingBottom: 6 }}>{t('合计', 'Total')} {sum}%</b>
+          </div>
+        </div>
+        <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap' }}>
+          {field(t('修改轮数（PM 原因）：平均每个项目 ≤ 几轮 = 100 分', 'Rounds (PM cause): ≤ this per project = 100'), 'pmFull', 0.1)}
+          {field(t('≥ 几轮 = 0 分', '≥ this = 0'), 'pmZero', 0.1)}
+          {field(t('晋级线（质量分 ≥）', 'Promotion line (quality ≥)'), 'line')}
+          {field(t('关注线（低于它连续 2 季 = 需改进）', 'Watch line (below it for 2 quarters = needs improvement)'), 'watch')}
+          {field(t('积分连续几个季度达到上一级', 'Quarters in a row at the next level'), 'quarters')}
+          {field(t('M1 开完后几个工作日内发 E1', 'Working days after M1 to send E1'), 'e1Days')}
+          {field(t('第 3 轮开始后几个工作日内发 E5', 'Working days after round 3 starts to send E5'), 'e5Days')}
+        </div>
+        <div style={{ borderTop: '1px solid var(--row-line)', paddingTop: 12 }}>
+          <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text2)', marginBottom: 6 }}>{t('谁能看 KPI 看板（马上生效）', 'Who can open the KPI board (takes effect immediately)')}</div>
+          <div style={{ fontSize: 11.5, color: 'var(--text2)', marginBottom: 8 }}>{t('PD / BD（含 FW）一直能看全部。下面两个默认是关的，打开以后对应角色的侧栏才出现「KPI 看板」。JM 评分、Sales 的反馈、季度评估结果任何时候都只有 PD / BD 看得到。', 'PD / BD (incl. FW) always see everything. The two below are off by default; once on, “KPI Board” appears in that role’s sidebar. JM reviews, Sales feedback and quarterly results are always PD / BD only.')}</div>
+          <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 12.5, marginBottom: 6, cursor: isAdmin ? 'pointer' : 'default' }}>
+            <input type="checkbox" data-testid="kq-sw-pm" checked={kpi070.pmOwn} disabled={!isAdmin} onChange={(e) => flip({ pmOwn: e.target.checked })} />{t('PM 可以看 KPI 看板 —— 只看到自己这一行', 'PMs can open the KPI board — their own row only')}
+          </label>
+          <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 12.5, cursor: isAdmin ? 'pointer' : 'default' }}>
+            <input type="checkbox" data-testid="kq-sw-sales" checked={kpi070.salesAll} disabled={!isAdmin} onChange={(e) => flip({ salesAll: e.target.checked })} />{t('Sales 可以看 KPI 看板 —— 看全部 PM 的质量分', 'Sales can open the KPI board — every PM’s quality score')}
+          </label>
         </div>
       </div>
     </div>

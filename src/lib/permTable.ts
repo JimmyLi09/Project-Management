@@ -144,6 +144,8 @@ export const ACTION_MODULE: Record<string, PermModule> = {
   // REQ-064 交接会议(谁能记见 lib/meetings.ts canRecordMeeting 等)
   meetTick: 'projects', meetAddAgenda: 'projects', meetRemoveAgenda: 'projects', meetRecord: 'projects', meetEdit: 'projects',
   meetAdd: 'projects', meetRemove: 'projects', meetSetPkgs: 'projects',
+  /* REQ-070:E1 / E4 / E5「已发」的勾选 */
+  mailTick: 'projects',
   /* 没列的(指派 PM / 工程师、转交、归档、难度积分、决策、审批完成包)本来就只有 PD / BD 能做,
      PD / BD 两列锁定可编辑,不用过表 */
 };

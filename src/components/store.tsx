@@ -155,6 +155,10 @@ interface Store {
   refreshKpiRules: () => Promise<void>;
   /* REQ-063:修改记录的上线日(YYYY-MM-DD,空 = 还没取到) */
   since063: string;
+  /* REQ-070:质量分的上线日(YYYY-MM-DD)、两个开关(PM 看自己一行 / Sales 看全部)、这个人能不能进 KPI 看板(all = 全部,own = 只有自己一行,null = 不能) */
+  since070: string;
+  kpi070: { pmOwn: boolean; salesAll: boolean };
+  kpiScope: 'all' | 'own' | null;
   /* REQ-064:交接会议的规则(模板、卡哪个阶段、一起开会的业务)和上线时间(毫秒;0 = 还没取到,不卡) */
   meetingRules: MeetingRules;
   since064: number;
@@ -198,6 +202,7 @@ export function StoreProvider({ user, permTable: initialPerm, children }: { user
   const [pointRuleVersions, setPointRuleVersions] = useState<PointRuleVersion[]>([]);
   const [kpiRuleVersions, setKpiRuleVersions] = useState<KpiRuleVersion[]>([]);
   const [since063, setSince063] = useState('');
+  const [k070, setK070] = useState<{ since070: string; kpi070: { pmOwn: boolean; salesAll: boolean }; kpiScope: 'all' | 'own' | null }>({ since070: '', kpi070: { pmOwn: false, salesAll: false }, kpiScope: null });
   const [meetingRules, setMeetingRules] = useState<MeetingRules>(DEFAULT_MEETING_RULES);
   const [since064, setSince064] = useState(0);
   const [roundRules, setRoundRules] = useState<RoundRules>(DEFAULT_ROUND_RULES);
@@ -315,6 +320,7 @@ export function StoreProvider({ user, permTable: initialPerm, children }: { user
     const j = await res.json();
     setKpiRuleVersions((j.versions || []) as KpiRuleVersion[]);
     setSince063(typeof j.since063 === 'string' ? j.since063 : '');
+    setK070({ since070: typeof j.since070 === 'string' ? j.since070 : '', kpi070: { pmOwn: !!j.kpi070?.pmOwn, salesAll: !!j.kpi070?.salesAll }, kpiScope: j.kpiScope === 'all' || j.kpiScope === 'own' ? j.kpiScope : null });
   }, []);
 
   const refreshMeetingRules = useCallback(async () => {
@@ -473,9 +479,9 @@ export function StoreProvider({ user, permTable: initialPerm, children }: { user
     kpiRuleVersions,
     kpiRules: kpiRuleVersions.length ? kpiRulesAt(kpiRuleVersions, Date.now()) : DEFAULT_KPI_RULES,
     refreshKpiRules,
-    since063,
+    since063, ...k070,
     meetingRules, since064, refreshMeetingRules, roundRules, refreshRoundRules,
-  }), [user, projects, formal, avProjects, approachOp, users, allUsers, permTable, setPermTable, view, histIdx, setView, setLedProjectId, toast, dispatch, createProject, removeProject, refresh, refreshUsers, recordFields, refreshRecordFields, jobFormats, refreshJobFormats, avDerived, refreshAvDerived, pointRuleVersions, refreshPointRules, kpiRuleVersions, refreshKpiRules, since063, meetingRules, since064, refreshMeetingRules, roundRules, refreshRoundRules, ledProjectId, ledIngest, ledHandoff]);
+  }), [user, projects, formal, avProjects, approachOp, users, allUsers, permTable, setPermTable, view, histIdx, setView, setLedProjectId, toast, dispatch, createProject, removeProject, refresh, refreshUsers, recordFields, refreshRecordFields, jobFormats, refreshJobFormats, avDerived, refreshAvDerived, pointRuleVersions, refreshPointRules, kpiRuleVersions, refreshKpiRules, since063, k070, meetingRules, since064, refreshMeetingRules, roundRules, refreshRoundRules, ledProjectId, ledIngest, ledHandoff]);
 
   return <Ctx.Provider value={store}>{children}</Ctx.Provider>;
 }

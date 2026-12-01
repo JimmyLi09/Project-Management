@@ -1,0 +1,326 @@
+/* ===== REQ-070 · KPI 看板:质量分、项目结束评分卡、季度评估(服务器这一边)=====
+   只加表、加设置:
+     kq_cards      项目结束评分卡。kind = pm(PM 自评,grp = 这个 PM 的名字)/ jm(JM 评分,grp = '')/ sz(深圳组长评分,grp = 组的 id)
+     kq_sales_fb   Sales 每季度对每个 PM 的反馈(评估会的材料,不计入质量分)
+     kq_reviews    季度评估的结果(PD / BD 手动选;suggested = 当时系统给的建议)
+     kq_monthly    每月一对一定的 1 个改进项
+     app_settings  req070Since(上线时间,毫秒)、kpi070(两个开关:PM 看自己一行、Sales 看全部;默认都关)
+   谁能看质量分:PD / BD(含 FW)看全部;Sales 看全部、PM 只看自己一行 —— 这两条各有一个开关,默认关
+   (JM 1130:REQ-063 时定过 KPI 看板只给 PD / BD,这次做成开关,PD / BD 自己决定什么时候开)。
+   JM 评分、Sales 的反馈、季度评估结果只有 PD / BD 看得到。
+   另:上线时一次性把「新人培训 → 晋级条件」里能力矩阵那几条换成 REQ-070 的数字(JM 1130 定),改之前整库备份,
+   原来的存在 meta 里,报告写到 data/migrations。 */
+import type Database from 'better-sqlite3';
+import { inInvoiceStage, workflowStage } from '@/lib/closeout';
+import { bandOf, kpiRulesForPeriod, quarterOf, recentQuarterPoints, pointsIn, type BandState, type Period } from '@/lib/kpi';
+import { localDay } from '@/lib/localDate';
+import { isFull, type Identity } from '@/lib/permissions';
+import {
+  CARD_DEFS, SINCE_KEY_070, computeQuality, firstPassMonths, isReviewResult, isScore, promoCheck, suggestReview,
+  type CardKind, type PromoCheck, type QRow, type ReviewResult, type SzCard,
+} from '@/lib/quality';
+import type { QualityRules } from '@/lib/qualityRules';
+import { promoChecklist, promoFor } from '@/lib/train';
+import type { Project } from '@/lib/types';
+import { getDb, listProjects } from './db';
+import { kpiRuleVersions, pointRulesFor, since063 } from './kpiRules';
+import { getMeetingRules, since064 } from './meetingRules';
+import { getTpRules } from './teamTrain';
+import { getSwitches, saveSwitches, since070, since070Day, type Switches } from './kpi070store';
+import { getConfig, getProbation, levelsOf, trainUsers } from './trainStore';
+
+type Db = Database.Database;
+export class KqError extends Error { constructor(msg: string, public status = 400) { super(msg); } }
+const deny = (zh: string, en: string) => new KqError(`${zh} / ${en}`, 403);
+const bad = (zh: string, en: string) => new KqError(`${zh} / ${en}`, 400);
+const s = (x: unknown, n = 200) => String(x ?? '').trim().slice(0, n);
+
+/* ---------- 读 ---------- */
+export interface Card { id: number; project: string; kind: CardKind; grp: string; s: number[]; text: string; by: string; at: number; updatedAt: number | null }
+const rowCard = (r: Record<string, unknown>): Card => ({
+  id: r.id as number, project: r.project_id as string, kind: r.kind as CardKind, grp: (r.grp as string) || '', s: [r.s1, r.s2, r.s3].filter((x): x is number => typeof x === 'number'),
+  text: (r.text as string) || '', by: r.by as string, at: r.at as number, updatedAt: (r.updated_at as number | null) ?? null,
+});
+export const listCards = (d: Db, project?: string): Card[] =>
+  (project ? d.prepare('SELECT * FROM kq_cards WHERE project_id = ? ORDER BY id').all(project) : d.prepare('SELECT * FROM kq_cards ORDER BY id').all()).map((r) => rowCard(r as Record<string, unknown>));
+export interface SalesFb { quarter: string; pm: string; by: string; t: string[]; score: number; at: number }
+export const listSalesFb = (d: Db, quarter?: string): SalesFb[] =>
+  ((quarter ? d.prepare('SELECT * FROM kq_sales_fb WHERE quarter = ? ORDER BY at').all(quarter) : d.prepare('SELECT * FROM kq_sales_fb ORDER BY at').all()) as Record<string, unknown>[])
+    .map((r) => ({ quarter: r.quarter as string, pm: r.pm as string, by: r.by as string, t: [r.t1, r.t2, r.t3].map((x) => (x as string) || ''), score: r.score as number, at: r.at as number }));
+export interface Review { quarter: string; pm: string; result: ReviewResult; note: string; suggested: string; by: string; at: number }
+export const listReviews = (d: Db, quarter?: string): Review[] =>
+  ((quarter ? d.prepare('SELECT * FROM kq_reviews WHERE quarter = ?').all(quarter) : d.prepare('SELECT * FROM kq_reviews').all()) as Review[]);
+export interface Monthly { month: string; pm: string; item: string; by: string; at: number }
+export const listMonthly = (d: Db, pm?: string): Monthly[] =>
+  ((pm ? d.prepare('SELECT * FROM kq_monthly WHERE pm = ? ORDER BY month DESC').all(pm) : d.prepare('SELECT * FROM kq_monthly ORDER BY month DESC').all()) as Monthly[]);
+
+/* 谁在新人期(REQ-068:开始了新人期、还没转正也没结束试用) */
+export function noviceSet(d: Db): Set<string> {
+  return new Set(trainUsers(d).filter((u) => u.noviceStart != null && !u.deleted).filter((u) => { const p = getProbation(d, u.name); return p?.status !== 'confirmed' && p?.status !== 'ended'; }).map((u) => u.name));
+}
+
+/* 看得到什么:all = 全部;own = 只有自己一行;null = 进不了 */
+export type Scope = 'all' | 'own' | null;
+export function scopeOf(me: Identity, sw: Switches): Scope {
+  if (isFull(me)) return 'all';
+  if (me.role === 'sales') return sw.salesAll ? 'all' : null;
+  if (me.role === 'pm') return sw.pmOwn ? 'own' : null;
+  return null;
+}
+const qKey = (day: string) => `${day.slice(0, 4)}-Q${Math.floor((Number(day.slice(5, 7)) - 1) / 3) + 1}`;
+export const isQuarterKey = (x: unknown): x is string => typeof x === 'string' && /^\d{4}-Q[1-4]$/.test(x);
+export const quarterPeriod = (q: string): Period => quarterOf(`${q.slice(0, 4)}-${String((Number(q.slice(6)) - 1) * 3 + 1).padStart(2, '0')}-01`);
+const isDay = (x: unknown): x is string => typeof x === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(x);
+
+/* 项目进了「开票 / 收尾」(或者完工已经提交)= 可以填评分卡 */
+export const cardOpen = (p: Project) => inInvoiceStage(p) || workflowStage(p) === 'complete';
+/* 这个项目是哪天走到收尾的(完工提交 / Sales 核对里最早的一个);没有记录 = 0(没走过完工流程的老项目,不催评分卡) */
+export function closingAt(p: Project): number {
+  const ts = [p.completionReview?.submittedAt, p.salesVerification?.at].filter((x): x is number => typeof x === 'number' && x > 0);
+  return ts.length ? Math.min(...ts) : 0;
+}
+
+export interface RowOut extends QRow {
+  level: string;
+  quarter: { label: string; points: number; band: BandState; lo: number | null; hi: number | null };
+  promo: PromoCheck;
+  suggest: ReviewResult | null;
+  review?: Review | null;
+}
+/* 一个周期的质量分(每个负责过项目的人一行)。prev = 上一个季度的质量分(「连续 2 个季度」用,只在看一个季度时算) */
+function rowsFor(d: Db, period: Period, now: number, names?: string[]): { rows: RowOut[]; q: QualityRules; rules: ReturnType<typeof kpiRulesForPeriod>; projects: Project[] } {
+  const today = localDay(new Date(now));
+  const projects = listProjects();
+  const rules = kpiRulesForPeriod(kpiRuleVersions(), period, since063(), today);
+  const q = rules.quality;
+  const all = trainUsers(d).filter((u) => !u.deleted && u.role !== 'viewer');
+  const users = all.filter((u) => !names || names.includes(u.name));
+  const cards: SzCard[] = listCards(d).filter((c) => c.kind === 'sz').map((c) => ({ project: c.project, grp: c.grp, s: c.s, at: c.at }));
+  const base = { projects, cards, novice: noviceSet(d), meetingRules: getMeetingRules(), since064: since064(), since070: since070Day(d), rev: rules.rev, today };
+  const qrows = computeQuality({ ...base, users, period, q });
+  const quarter = quarterOf(period.to < today ? period.to : today);
+  /* 上一个季度的质量分(用那个季度自己的规则版本) */
+  const prevEnd = new Date(`${quarter.from}T00:00:00Z`); prevEnd.setUTCDate(0);
+  const prevQ = quarterOf(prevEnd.toISOString().slice(0, 10));
+  const prevRules = kpiRulesForPeriod(kpiRuleVersions(), prevQ, since063(), today);
+  const prevRows = computeQuality({ ...base, users, period: prevQ, q: prevRules.quality, rev: prevRules.rev });
+  const cfg = getConfig(d);
+  const prf = pointRulesFor();
+  const rows: RowOut[] = qrows.map((r, i) => {
+    const u = users[i];
+    const pts = u.role === 'pm' ? pointsIn(projects, u.name, quarter, prf) : 0;
+    const band = bandOf(rules.bands, u.pmLevel, pts);
+    const promoDef = u.role === 'pm' && u.pmLevel ? promoFor(cfg, u.pmLevel) : null;
+    const matrixItems = promoDef ? promoChecklist(promoDef, { levels: levelsOf(d, u.name), menteesDone: 0, manual: {} }).filter((x) => /^m\d+$/.test(x.id)) : [];
+    const promo = promoCheck({
+      level: u.role === 'pm' ? u.pmLevel : '', bands: rules.bands, q, quality: r.total,
+      quarterPts: u.role === 'pm' ? recentQuarterPoints(projects, u.name, q.quarters, today, prf) : [],
+      matrix: promoDef ? (matrixItems.length ? matrixItems.every((x) => x.met) : null) : null,
+    });
+    return {
+      ...r, level: u.pmLevel,
+      quarter: { label: quarter.label, points: pts, band: band.state, lo: band.lo, hi: band.hi },
+      promo,
+      suggest: u.role === 'pm' ? suggestReview({ quality: r.total, prevQuality: prevRows[i].total, band: band.state, promoAll: promo.all, q }) : null,
+    };
+  });
+  return { rows, q, rules, projects };
+}
+
+/* 看板要的全部数据(按这个人能看的范围给) */
+export function bundle070(d: Db, me: Identity, o: { from?: string; to?: string; now: number }) {
+  const sw = getSwitches(d);
+  const scope = scopeOf(me, sw);
+  if (!scope) throw deny(me.role === 'pm' || me.role === 'sales' ? 'KPI 看板还没有对你的角色开放（PD / BD 可以在规则设置里打开）' : '只有 PD / BD 能看 KPI 看板', me.role === 'pm' || me.role === 'sales' ? 'The KPI board is not open to your role yet (PD / BD can switch it on in Rules)' : 'Only PD / BD can open the KPI board');
+  const today = localDay(new Date(o.now));
+  const cur = quarterOf(today);
+  const period: Period = isDay(o.from) && isDay(o.to) && o.from <= o.to ? { from: o.from, to: o.to } : { from: cur.from, to: cur.to };
+  const { rows, q, rules, projects } = rowsFor(d, period, o.now, scope === 'own' ? [me.name] : undefined);
+  const admin = isFull(me);
+  const quarter = qKey(period.to < today ? period.to : today);
+  const shown = rows.filter((r) => scope === 'own' || r.has || (r.role === 'pm' && r.quarter.points > 0));
+  const reviews = admin ? listReviews(d, quarter) : [];
+  const out = shown.map((r) => (admin ? { ...r, review: reviews.find((x) => x.pm === r.name) || null } : r));
+  const names = new Set(out.map((r) => r.name));
+  const pid = new Map(projects.map((p) => [p.id, p.name]));
+  const cards = listCards(d).filter((c) => pid.has(c.project));
+  return {
+    me: { name: me.name, role: me.role, admin, scope },
+    since070: since070Day(d), today, period, quarter, switches: sw,
+    q, bands: rules.bands,
+    rows: out,
+    /* 制作一次通过率:PD / BD(含 FW)看 */
+    firstPass: admin ? firstPassMonths(projects, today, 6) : [],
+    /* 评分卡:PD / BD 看全部(JM 评分只有他们看);PM 只看自己的自评 */
+    cards: admin ? cards.map((c) => ({ ...c, projectName: pid.get(c.project) || '' })) : cards.filter((c) => c.kind === 'pm' && c.grp === me.name).map((c) => ({ ...c, projectName: pid.get(c.project) || '' })),
+    salesFb: admin ? listSalesFb(d, quarter) : me.role === 'sales' ? listSalesFb(d, quarter).filter((x) => x.by === me.name) : [],
+    monthly: admin ? listMonthly(d).filter((m) => names.has(m.pm)).slice(0, 200) : scope === 'own' ? listMonthly(d, me.name).slice(0, 12) : [],
+    /* 深圳的组(评分卡上显示组名;REQ-069 的分组) */
+    groups: admin ? getTpRules(d).groups.map((g) => ({ id: g.id, zh: g.zh, en: g.en })) : [],
+    /* 在用的 PM 名单:PD / BD(定季度评估、记改进项)和 Sales(填反馈)要用;PM 自己不给(只看自己一行) */
+    pms: admin || me.role === 'sales' ? trainUsers(d).filter((u) => u.role === 'pm' && !u.deleted && !u.disabled).map((u) => u.name) : [],
+  };
+}
+
+/* ---------- 写 ---------- */
+type Body = Record<string, unknown>;
+function scores(raw: unknown, n: number): number[] {
+  const a = Array.isArray(raw) ? raw.map(Number) : [];
+  if (a.length !== n || !a.every(isScore)) throw bad(`每题打 1 – 5 分，共 ${n} 题`, `Score each of the ${n} questions from 1 to 5`);
+  return a;
+}
+export function act070(d: Db, me: Identity, b: Body, now: number): unknown {
+  const op = s(b.op, 30);
+  const admin = isFull(me);
+  switch (op) {
+    /* 项目结束评分卡 */
+    case 'card': {
+      const kind = s(b.kind, 4) as CardKind;
+      if (!CARD_DEFS[kind]) throw bad('不认识的评分卡', 'Unknown scorecard');
+      const p = listProjects().find((x) => x.id === s(b.project, 80));
+      if (!p) throw bad('找不到这个项目', 'Project not found');
+      if (kind === 'pm') { if (!(p.owners || []).includes(me.name)) throw deny('自评只有这个项目的负责 PM 自己填', 'Only the project’s lead PM fills in the self-review'); }
+      else if (!admin) throw deny(kind === 'jm' ? 'JM 评分只有 PD / BD 能填' : '深圳组长评分由 PD / BD（FW）代填', kind === 'jm' ? 'Only PD / BD can fill in the JM review' : 'Shenzhen team-lead scores are entered by PD / BD (FW)');
+      if (!cardOpen(p)) throw bad('项目进入「开票 / 收尾」后才填评分卡', 'Scorecards open once the project reaches invoicing / close-out');
+      const def = CARD_DEFS[kind];
+      const sc = scores(b.s, def.q.length);
+      const text = s(b.text, 2000);
+      if (def.text && !text) throw bad(`请写「${def.text.zh}」`, `Please answer “${def.text.en}”`);
+      let grp = '';
+      if (kind === 'pm') grp = me.name;
+      if (kind === 'sz') {
+        grp = s(b.grp, 40);
+        if (!getTpRules(d).groups.some((g) => g.id === grp)) throw bad('请选是哪个组的组长打的分', 'Choose which team lead gave these scores');
+      }
+      d.prepare(`INSERT INTO kq_cards (project_id, kind, grp, s1, s2, s3, text, by, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(project_id, kind, grp) DO UPDATE SET s1 = excluded.s1, s2 = excluded.s2, s3 = excluded.s3, text = excluded.text, by = excluded.by, updated_at = excluded.at`)
+        .run(p.id, kind, grp, sc[0], sc[1], sc[2] ?? null, text, me.name, now);
+      return null;
+    }
+    case 'cardRemove': {
+      if (!admin) throw deny('只有 PD / BD 能删评分卡', 'Only PD / BD can remove a scorecard');
+      const r = d.prepare("SELECT id FROM kq_cards WHERE id = ? AND kind = 'sz'").get(Number(b.id));
+      if (!r) throw bad('只能去掉填错组的深圳组长评分', 'Only a Shenzhen team-lead entry made for the wrong group can be removed');
+      d.prepare('DELETE FROM kq_cards WHERE id = ?').run(Number(b.id));
+      return null;
+    }
+    /* Sales 每季度对每个 PM 的反馈 */
+    case 'salesFb': {
+      if (me.role !== 'sales') throw deny('这张反馈由 Sales 填', 'This feedback is filled in by Sales');
+      const quarter = s(b.quarter, 7), pm = s(b.pm, 60);
+      const cur = qKey(localDay(new Date(now)));
+      if (!isQuarterKey(quarter) || quarter > cur) throw bad('季度不对', 'Invalid quarter');
+      if (!trainUsers(d).some((u) => u.name === pm && u.role === 'pm' && !u.deleted)) throw bad('请选一位 PM', 'Choose a PM');
+      const t = [s(b.t1, 1000), s(b.t2, 1000), s(b.t3, 1000)];
+      if (t.some((x) => !x)) throw bad('3 个问题都要写', 'Answer all three questions');
+      const score = Number(b.score);
+      if (!isScore(score)) throw bad('总体打 1 – 5 分', 'Give an overall score from 1 to 5');
+      d.prepare(`INSERT INTO kq_sales_fb (quarter, pm, by, t1, t2, t3, score, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(quarter, pm, by) DO UPDATE SET t1 = excluded.t1, t2 = excluded.t2, t3 = excluded.t3, score = excluded.score, at = excluded.at`).run(quarter, pm, me.name, t[0], t[1], t[2], score, now);
+      return null;
+    }
+    /* 季度评估的结果(PD / BD 手动选) */
+    case 'review': {
+      if (!admin) throw deny('季度评估的结果只有 PD / BD 能定', 'Only PD / BD can set the quarterly review result');
+      const quarter = s(b.quarter, 7), pm = s(b.pm, 60);
+      if (!isQuarterKey(quarter) || quarter > qKey(localDay(new Date(now)))) throw bad('季度不对', 'Invalid quarter');
+      if (!trainUsers(d).some((u) => u.name === pm && u.role === 'pm' && !u.deleted)) throw bad('请选一位 PM', 'Choose a PM');
+      if (b.result === '' || b.result === null) { d.prepare('DELETE FROM kq_reviews WHERE quarter = ? AND pm = ?').run(quarter, pm); return null; }
+      if (!isReviewResult(b.result)) throw bad('结果选 正常 / 关注 / 需改进 / 提名晋级', 'Choose On track / Watch / Needs improvement / Nominate for promotion');
+      const sug = rowsFor(d, quarterPeriod(quarter), now, [pm]).rows[0]?.suggest || '';
+      d.prepare(`INSERT INTO kq_reviews (quarter, pm, result, note, suggested, by, at) VALUES (?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(quarter, pm) DO UPDATE SET result = excluded.result, note = excluded.note, suggested = excluded.suggested, by = excluded.by, at = excluded.at`).run(quarter, pm, b.result, s(b.note, 2000), sug, me.name, now);
+      return null;
+    }
+    /* 每月一对一:下个月的 1 个改进项 */
+    case 'monthly': {
+      if (!admin) throw deny('每月的改进项由 PD / BD 记', 'The monthly improvement item is recorded by PD / BD');
+      const month = s(b.month, 7), pm = s(b.pm, 60), item = s(b.item, 1000);
+      if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw bad('月份不对', 'Invalid month');
+      if (!trainUsers(d).some((u) => u.name === pm && u.role === 'pm' && !u.deleted)) throw bad('请选一位 PM', 'Choose a PM');
+      if (!item) { d.prepare('DELETE FROM kq_monthly WHERE month = ? AND pm = ?').run(month, pm); return null; }
+      d.prepare(`INSERT INTO kq_monthly (month, pm, item, by, at) VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT(month, pm) DO UPDATE SET item = excluded.item, by = excluded.by, at = excluded.at`).run(month, pm, item, me.name, now);
+      return null;
+    }
+    /* 两个开关:PM 看自己一行、Sales 看全部 */
+    case 'switches': {
+      if (!admin) throw deny('只有 PD / BD 能改谁能看 KPI 看板', 'Only PD / BD can change who can open the KPI board');
+      const v = (b.switches || {}) as Partial<Switches>;
+      if (typeof v.pmOwn !== 'boolean' || typeof v.salesAll !== 'boolean') throw bad('开关的值不对', 'Invalid switch values');
+      saveSwitches(d, { pmOwn: v.pmOwn, salesAll: v.salesAll });
+      return null;
+    }
+    default:
+      throw bad('不认识的操作', 'Unknown action');
+  }
+}
+
+/* ---------- 一个项目的评分卡(项目概览里那一块) ---------- */
+export function projectCards(d: Db, me: Identity, projectId: string) {
+  const p = listProjects().find((x) => x.id === projectId);
+  if (!p) throw bad('找不到这个项目', 'Project not found');
+  const admin = isFull(me), owner = (p.owners || []).includes(me.name);
+  if (!admin && !owner) throw deny('只有 PD / BD 和这个项目的负责 PM 能看评分卡', 'Only PD / BD and the project’s lead PM can see its scorecards');
+  const all = listCards(d, p.id);
+  return {
+    open: cardOpen(p), admin, owner,
+    groups: getTpRules(d).groups.map((g) => ({ id: g.id, zh: g.zh, en: g.en })),
+    /* PM 只拿到自己的自评;JM 评分、深圳组长评分是给 PD / BD 的 */
+    cards: admin ? all : all.filter((c) => c.kind === 'pm' && c.grp === me.name),
+    owners: p.owners || [],
+  };
+}
+
+/* ---------- 我的待办 ---------- */
+export interface Todo070 { type: 'card.pm' | 'card.jm' | 'card.sz' | 'salesFb' | 'promo'; pid?: string; project?: string; pm?: string; quarter?: string; n?: number; names?: string[] }
+export function todos070(d: Db, me: Identity, now: number): Todo070[] {
+  const out: Todo070[] = [];
+  const since = since070(d);
+  if (!since) return out;
+  const admin = isFull(me);
+  const today = localDay(new Date(now));
+  if (admin || me.role === 'pm') {
+    const cards = listCards(d);
+    const has = (pid: string, kind: CardKind, grp?: string) => cards.some((c) => c.project === pid && c.kind === kind && (grp === undefined || c.grp === grp));
+    /* 上线之后才走到收尾的项目;手动归档的不催 */
+    for (const p of listProjects()) {
+      if (!cardOpen(p) || closingAt(p) < since || (p.archived && p.archiveReason !== 'invoiced')) continue;
+      if (me.role === 'pm' && (p.owners || []).includes(me.name) && !has(p.id, 'pm', me.name)) out.push({ type: 'card.pm', pid: p.id, project: p.name });
+      if (admin && !has(p.id, 'jm')) out.push({ type: 'card.jm', pid: p.id, project: p.name });
+      if (admin && !has(p.id, 'sz')) out.push({ type: 'card.sz', pid: p.id, project: p.name });
+    }
+  }
+  if (me.role === 'sales') {
+    /* 上一个季度(已经结束、而且是上线之后结束的):还没填反馈的 PM */
+    const cur = quarterOf(today);
+    const prevEnd = new Date(`${cur.from}T00:00:00Z`); prevEnd.setUTCDate(0);
+    const prev = prevEnd.toISOString().slice(0, 10);
+    if (prev >= localDay(new Date(since))) {
+      const quarter = qKey(prev);
+      const done = new Set(listSalesFb(d, quarter).filter((x) => x.by === me.name).map((x) => x.pm));
+      const left = trainUsers(d).filter((u) => u.role === 'pm' && !u.deleted && !u.disabled && !done.has(u.name)).map((u) => u.name);
+      if (left.length) out.push({ type: 'salesFb', quarter, n: left.length, names: left });
+    }
+  }
+  if (admin) {
+    const cur = quarterOf(today);
+    const ready = rowsFor(d, { from: cur.from, to: cur.to }, now).rows.filter((r) => r.promo.all).map((r) => r.name);
+    if (ready.length) out.push({ type: 'promo', n: ready.length, names: ready });
+  }
+  return out;
+}
+
+/* ---------- 给 REQ-069 团队培训规划顶部的两个数 ---------- */
+/* 一个季度的:制作一次通过率(%)、质量分平均(所有算得出质量分的 PM 的平均) */
+export function teamMetrics070(d: Db, quarter: string, now: number): { firstPass: number | null; quality: number | null } {
+  if (!since070(d) || !isQuarterKey(quarter)) return { firstPass: null, quality: null };
+  const period = quarterPeriod(quarter);
+  const { rows, projects } = rowsFor(d, period, now);
+  const totals = rows.filter((r) => r.role === 'pm' && r.total !== null).map((r) => r.total as number);
+  const fp = firstPassMonths(projects, period.to, 3).reduce((a, m) => ({ outs: a.outs + m.outs, clean: a.clean + m.clean }), { outs: 0, clean: 0 });
+  return { firstPass: fp.outs ? Math.round((fp.clean / fp.outs) * 100) : null, quality: totals.length ? Math.round(totals.reduce((a, b) => a + b, 0) / totals.length) : null };
+}
+
+export { getDb };
+export * from './kpi070store';

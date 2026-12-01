@@ -10,7 +10,9 @@
 import React, { useState } from 'react';
 import { useStore, useWho } from '../store';
 import { useLang } from '@/lib/i18n';
-import { isFull } from '@/lib/permissions';
+import { canRecordRev, isFull, pmLocked } from '@/lib/permissions';
+import { gateRowIdx } from '@/lib/meetings';
+import MailTick from './MailTick070';
 import { DELAY_REASONS, basisItems, basisVars, howText, mailText, pendingChanges, pkgDelays, reasonName, shortDay, sumDelays } from '@/lib/delays';
 import { mailBody, renderMail } from '@/lib/mailTpl';
 import { useMailStates } from '../useMailTpls';
@@ -25,10 +27,12 @@ const th: React.CSSProperties = { textAlign: 'left', padding: '7px 12px', fontSi
 const td: React.CSSProperties = { padding: '8px 12px', fontSize: 12.5, borderTop: '1px solid var(--row-line)', verticalAlign: 'top' };
 
 export default function DelayPanel({ p, pkgIdx }: { p: Project; pkgIdx: number }) {
-  const { me, dispatch, setToast, setView } = useStore();
+  const { me, dispatch, setToast, setView, meetingRules } = useStore();
   const { lang, t } = useLang();
   const who = useWho();
   const pk = p.packages[pkgIdx];
+  const e4Idx = pk ? gateRowIdx(pk, 'm3', meetingRules) : -1;
+  const e4Row = pk && e4Idx >= 0 ? pk.schedule[e4Idx] : null;
   const [voiding, setVoiding] = useState('');
   const [why, setWhy] = useState('');
   const [busy, setBusy] = useState(false);
@@ -134,6 +138,14 @@ export default function DelayPanel({ p, pkgIdx }: { p: Project; pkgIdx: number }
           <span style={{ flex: 1 }} />
           <button className="btn-line sm" data-testid="basis-toggle" disabled={!basis.length} onClick={() => setMailOpen(!mailOpen)}>{mailOpen ? t('收起', 'Hide') : t('带出这一段', 'Show the paragraph')}</button>
         </div>
+        {/* REQ-070:E4 大图前提醒 —— 渲染 / 正式生产那个阶段开始前发,发完勾「已发」(这个业务没有那个阶段就不用发) */}
+        {e4Row && (
+          <div style={{ marginTop: 8, paddingTop: 8, borderTop: '1px dashed var(--row-line)' }}>
+            <MailTick mail="E4" tick={pk.e4} can={!pmLocked(me, p) && canRecordRev(me, p)} busy={busy}
+              hint={t(`「${e4Row.task || e4Row.phase}」开始之前发，发完在这里勾一下`, `Send before “${e4Row.taskEn || e4Row.task || e4Row.phase}” starts, then tick here`)}
+              onChange={async (on) => { setBusy(true); const ok = await dispatch(p.id, { type: 'mailTick', mail: 'E4', pkg: pkgIdx, on }, { onError: (m) => setToast(`⚠ ${m}`) }); setBusy(false); if (ok) setToast(on ? t('已记下 E4 已发', 'E4 marked as sent') : t('已取消', 'Unticked')); }} />
+          </div>
+        )}
         {mailOpen && basis.length > 0 && (
           <div style={{ marginTop: 8 }}>
             <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 4 }}>
