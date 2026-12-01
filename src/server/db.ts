@@ -133,6 +133,7 @@ function setupDb(db: Database.Database): Database.Database {
   setup062(db);
   setup063(db);
   setup064(db);
+  setup065(db);
   scheduleBackups(db);
   scheduleUsagePrune(db);
   return db;
@@ -289,6 +290,28 @@ function setup063(d: Database.Database) {
 /* ===== REQ-064 交接会议:记下上线时间 =====
    这之后建的项目 / 加的业务,会议没记录对应的阶段不能开始;之前的老项目只显示卡片和提醒,不拦。
    只写一次(已有就不动);只加一行设置,不碰任何旧数据。 */
+/* ===== REQ-065 修改记录的附件表 =====
+   各方意见的原件 / 标注图:一行一个文件(base64,和知识库附件一样的存法),挂在 项目 / 服务包 / 哪一轮 / 哪个来源 上。
+   只加一张表,不动任何旧表、旧数据。读写在 server/revFiles.ts。 */
+function setup065(d: Database.Database) {
+  try {
+    d.exec(`CREATE TABLE IF NOT EXISTS rev_files (
+      id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL,
+      pkg_id TEXT NOT NULL DEFAULT '',
+      rev_id TEXT NOT NULL,
+      src TEXT NOT NULL DEFAULT '',
+      name TEXT NOT NULL,
+      mime TEXT NOT NULL DEFAULT '',
+      size INTEGER NOT NULL DEFAULT 0,
+      data TEXT NOT NULL,
+      by TEXT NOT NULL DEFAULT '',
+      at INTEGER NOT NULL
+    )`);
+    d.exec('CREATE INDEX IF NOT EXISTS rev_files_project ON rev_files (project_id)');
+  } catch (e) { console.warn('[REQ-065] 建附件表失败(修改记录暂时不能传附件):', e); }
+}
+
 function setup064(d: Database.Database) {
   try {
     const row = d.prepare('SELECT value FROM app_settings WHERE key = ?').get('req064Since') as { value: string } | undefined;

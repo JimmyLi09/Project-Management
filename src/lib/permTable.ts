@@ -136,6 +136,9 @@ export const ACTION_MODULE: Record<string, PermModule> = {
   submitHandover: 'projects', editHandover: 'projects', acceptHandover: 'projects', salesVerify: 'projects', raiseVariation: 'projects',
   // REQ-063 修改记录(项目本身的记录;谁能做什么另有规则,见 permissions.ts canRecordRev 等)
   addRevision: 'projects', editRevision: 'projects', deleteRevision: 'projects', setRevFee: 'projects', reasonMeeting: 'projects',
+  /* REQ-065:一轮一条 */
+  roundStart: 'projects', roundEdit: 'projects', roundComment: 'projects', roundPartEdit: 'projects', roundNoComment: 'projects', roundAddSource: 'projects',
+  roundLate: 'projects', roundSend: 'projects', roundClientOk: 'projects', roundDeliver: 'projects', roundBack: 'projects', roundAttach: 'projects', roundDetach: 'projects',
   // REQ-064 交接会议(谁能记见 lib/meetings.ts canRecordMeeting 等)
   meetTick: 'projects', meetAddAgenda: 'projects', meetRemoveAgenda: 'projects', meetRecord: 'projects', meetEdit: 'projects',
   meetAdd: 'projects', meetRemove: 'projects', meetSetPkgs: 'projects',

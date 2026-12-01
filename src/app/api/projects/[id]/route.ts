@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { deleteProjectDrawings } from '@/server/avdb';
 import { deleteProjectJudges } from '@/server/avjudge';
 import { deleteProjectUploads } from '@/server/avupload';
-import { appendAudit, commitWorkflowAction, deleteProject, getEffectiveTemplate, getProject, saveProject, saveProjectCAS } from '@/server/db';
+import { appendAudit, commitWorkflowAction, deleteProject, getDb, getEffectiveTemplate, getProject, saveProject, saveProjectCAS } from '@/server/db';
 import { currentUser } from '@/server/session';
 import { canDelete, canSeeProject, identityOf, isFull } from '@/lib/permissions';
 import { applyAction, PermissionError, ValidationError, type ProjectAction } from '@/server/actions';
@@ -10,6 +10,7 @@ import { redactProject } from '@/lib/permRedact';
 import { gateCtx, withCapGaps } from '@/server/assignGate';
 import { currentKpiRules } from '@/server/kpiRules';
 import { meetCtx } from '@/server/meetingRules';
+import { getRoundRules } from '@/server/roundRules';
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -70,7 +71,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
   const ctx = {
     tplForSvc: getEffectiveTemplate, gate: gateCtx, warns: [] as string[],
     meet: meetCtx(),   // REQ-064:交接会议的模板和上线时间(阶段要开始时查会议)
-    ...(/Revision$|^setRevFee$|^reasonMeeting$/.test(String(body.type)) ? { rev: currentKpiRules().rev } : {}),
+    ...(/Revision$|^setRevFee$|^reasonMeeting$|^round/.test(String(body.type)) ? { rev: currentKpiRules().rev, round: getRoundRules() } : {}),
   };
   try {
     applyAction(identityOf(user), p, body, ctx);
@@ -113,6 +114,7 @@ export async function DELETE(_req: NextRequest, { params }: Params) {
   const p = getProject(id);
   if (p && !canSeeProject(identityOf(user), p)) return NextResponse.json({ error: DENY.error }, { status: DENY.status });
   deleteProject(id);
+  try { getDb().prepare('DELETE FROM rev_files WHERE project_id = ?').run(id); } catch { /* REQ-065:项目删了,它的修改记录附件一起删;表还没建也不要紧 */ }
   deleteProjectDrawings(id);
   await deleteProjectJudges(id);
   await deleteProjectUploads(id);

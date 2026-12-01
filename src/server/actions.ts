@@ -8,7 +8,11 @@ import { canRemovePkg, PKG_LAST_MSG, PKG_STARTED_MSG } from '@/lib/pkgRemove';
 import {
   canAssign, canCommercial, canDecide, canEdit, canEditFinance, canEditModule, canRowEdit, isFull, canMeta, canMarkInvoice, pmLocked,
   canEditRev, canQuoteRev, canRecordRev, canWaiveRev } from '@/lib/permissions';
-import { DEFAULT_REV_RULES, SETTLED, clientRounds, recompute, revsOf, roundMap, type RevRules, type RevSrc } from '@/lib/revisions';
+import { DEFAULT_REV_RULES, SETTLED, clientRounds, recompute, revsOf, roundMap, type RevFile, type RevRules, type RevSrc, type Revision } from '@/lib/revisions';
+import {
+  DEFAULT_ROUND_RULES, canStartRound, cleanCauses, commentParts, isRound, lateOpen, partsOf, sourcesForNew, sourcesOf, srcOfCauses, statusIdx,
+  type RoundRules,
+} from '@/lib/revRounds';
 import {
   BLOCK_MSG, DEFAULT_MEETING_RULES, GATE_KEYS, canAddMeeting, canEditMeeting, canRecordMeeting, coversOf, findSession, gateEnforced, gateRowIdx,
   isStarting, meetingHeld, missingMeetings, stampGateRows, tplsOf, type GateKey, type Meeting, type MeetingRules,
@@ -47,6 +51,10 @@ export interface ActionCtx {
   warns?: string[];
   /* REQ-063:修改记录的轮次规则(今天生效的 KPI 规则里那份)。不传用出厂值 */
   rev?: RevRules;
+  /* REQ-065:修改记录的规则(截止时间、意见来源、重点标注)。不传用出厂值 */
+  round?: RoundRules;
+  /* REQ-065:附件。只有上传 / 删除附件的接口会给(文件已经存进 rev_files 之后);浏览器直接发来的动作没有这一项 */
+  file?: RevFile;
   /* REQ-064:交接会议的模板和上线时间。路由里传;不传(单元测试)= 不卡阶段、用出厂模板 */
   meet?: { rules: MeetingRules; since: number };
 }
@@ -131,6 +139,20 @@ export type ProjectAction =
   | { type: 'dismissRisk'; key: string }
   /* REQ-063 修改记录 */
   | { type: 'addRevision'; pkg: number; src: RevSrc; date: string; note: string }
+  /* REQ-065:一轮一条 */
+  | { type: 'roundStart'; pkg: number; sample: string; date: string; dueDate: string; dueTime: string }
+  | { type: 'roundEdit'; pkg: number; id: string; sample?: string; date?: string; dueDate?: string; dueTime?: string; causes?: string[]; key?: string; count?: number | null }
+  | { type: 'roundComment'; pkg: number; id: string; src: string; text: string; date: string }
+  | { type: 'roundPartEdit'; pkg: number; id: string; src: string; text: string }
+  | { type: 'roundNoComment'; pkg: number; id: string; src: string; on: boolean }
+  | { type: 'roundAddSource'; pkg: number; id: string; name: string }
+  | { type: 'roundLate'; pkg: number; id: string; src: string; text: string; date: string }
+  | { type: 'roundSend'; pkg: number; id: string }
+  | { type: 'roundClientOk'; pkg: number; id: string }
+  | { type: 'roundDeliver'; pkg: number; id: string; errors: number }
+  | { type: 'roundBack'; pkg: number; id: string }
+  | { type: 'roundAttach'; pkg: number; id: string; src: string }
+  | { type: 'roundDetach'; pkg: number; id: string; src: string; fileId: string }
   | { type: 'editRevision'; pkg: number; id: string; src?: RevSrc; date?: string; note?: string }
   | { type: 'deleteRevision'; pkg: number; id: string }
   | { type: 'setRevFee'; pkg: number; id: string; fee: 'quoted' | 'confirmed' | 'waived'; reason?: string }
@@ -337,6 +359,33 @@ const revTextOf = (v: unknown, what: [string, string], max: number): string => {
   return s.slice(0, max);
 };
 const REV_DENY = '只有 PD / BD 和项目负责 PM 能记修改 / Only PD / BD and the project PM can record revisions';
+
+/* ---- REQ-065 一轮一条 ---- */
+const roundRules = (ctx: ActionCtx) => ctx.round || DEFAULT_ROUND_RULES;
+const LATE_MSG = '这一轮已发客户确认,不能再加意见;再来的意见请记到下一轮 / This round has been sent for confirmation — record further comments in the next round';
+function getRound(u: Identity, p: Project, pkg: unknown, id: unknown) {
+  const { pk, r } = getRev(p, pkg, id);
+  if (!isRound(r)) throw new ValidationError('这是一条旧记录,不是按轮记的 / This is an earlier record, not a round');
+  if (!canRecordRev(u, p)) throw new PermissionError(REV_DENY);
+  return { pk, r };
+}
+const roundSrc = (r: Revision, src: unknown) => {
+  const s = sourcesOf(r).find((x) => x.id === src);
+  if (!s) throw new ValidationError('这一轮没有这个来源,请刷新 / This round has no such source — refresh');
+  return s;
+};
+const roundTime = (v: unknown, rules: RoundRules): string => {
+  const s = String(v ?? '').trim() || rules.dueTime;
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(s)) throw new ValidationError('截止时间格式不对(如 15:00) / Cut-off time must look like 15:00');
+  return s;
+};
+/* 这个来源的那一段;没有就建一段空的 */
+function partOf(r: Revision, src: string) {
+  r.parts = partsOf(r);
+  let part = r.parts.find((x) => x.src === src);
+  if (!part) { part = { src, text: '', date: '' }; r.parts.push(part); }
+  return part;
+}
 
 /* ---- REQ-064 交接会议 ---- */
 const meetRules = (ctx: ActionCtx) => ctx.meet?.rules || DEFAULT_MEETING_RULES;
@@ -1639,6 +1688,7 @@ export function applyAction(u: Identity, p: Project, a: ProjectAction, ctx: Acti
     }
     case 'editRevision': {
       const { pk, r } = getRev(p, a.pkg, a.id);
+      if (isRound(r)) throw new ValidationError('按轮记的记录在卡片上直接改 / Edit a round on its own card');
       if (!canEditRev(u, p, r)) throw new PermissionError(canRecordRev(u, p)
         ? '只能改自己记的、还没出报价的那一轮 / You can only edit your own entries that are not yet quoted'
         : REV_DENY);
@@ -1660,6 +1710,12 @@ export function applyAction(u: Identity, p: Project, a: ProjectAction, ctx: Acti
         ? '只能删自己记的、还没出报价的那一轮 / You can only delete your own entries that are not yet quoted'
         : REV_DENY);
       const n = roundMap(pk).get(r.id);
+      /* REQ-065:有附件的一轮先把附件删掉;后面已经有新一轮的不能删(上一轮记到下一轮的意见已经带过去了) */
+      if (isRound(r)) {
+        if (partsOf(r).some((x) => (x.files || []).length)) throw new ValidationError('这一轮有附件,先把附件删掉再删这一轮 / Remove the attachments before deleting this round');
+        const all = revsOf(pk).filter(isRound);
+        if (all[all.length - 1] !== r) throw new ValidationError('后面已经有新的一轮,不能删中间的 / A later round exists — only the latest round can be deleted');
+      }
       pk.revisions = revsOf(pk).filter((x) => x.id !== r.id);
       recompute(pk, ctx.rev || DEFAULT_REV_RULES, Date.now());   // 后面的轮次自动前移,收费状态按新轮次重算
       logIt(p, u.name, n ? 'rev.remove' : 'rev.removeInternal', { svc: pk.svc, n: n ?? '', note: r.note.slice(0, 60) });
@@ -1686,6 +1742,178 @@ export function applyAction(u: Identity, p: Project, a: ProjectAction, ctx: Acti
       } else throw new ValidationError('无效的收费状态 / Invalid status');
       delete r.dueAt;
       logIt(p, u.name, 'rev.fee', { svc: pk.svc, n: roundMap(pk).get(r.id) ?? '', revFee: r.fee });
+      break;
+    }
+    /* ===== REQ-065 修改记录:一轮一条(含各方意见)=====
+       新记录和 REQ-063 的老记录放在同一个数组里(带 v = 2);src 由原因推出来,所以轮次 / 收费 / Sales 待办 / KPI 沿用 REQ-063。
+       谁能记:PD / BD、项目负责 PM(canRecordRev);撤回一步只有 PD / BD。 */
+    case 'roundStart': {
+      const pk = revPkg(p, a.pkg);
+      if (!canRecordRev(u, p)) throw new PermissionError(REV_DENY);
+      if (revsOf(pk).length >= MAX_REVS) throw new ValidationError(`一个服务包最多记 ${MAX_REVS} 条 / At most ${MAX_REVS} entries per service`);
+      if (!canStartRound(pk)) throw new ValidationError('上一轮还没出图,出图后才能开始下一轮 / The previous round is not delivered yet — deliver it before starting the next');
+      const rules = roundRules(ctx);
+      const now = Date.now();
+      const date = revDateOf(a.date);
+      const dueDate = revDateOf(a.dueDate);
+      if (dueDate < date) throw new ValidationError('意见截止日期不能早于小样发出日期 / The cut-off cannot be before the sample was sent');
+      const r: Revision = {
+        id: newId(), v: 2, src: 'client', date, note: '', by: u.name, at: now,
+        sample: revTextOf(a.sample, ['小样版本', 'Sample version'], 80), sources: sourcesForNew(pk, rules), parts: [],
+        dueDate, dueTime: roundTime(a.dueTime, rules), causes: ['client'], status: 'collecting',
+      };
+      /* 上一轮发客户确认之后又来的意见:带进这一轮 */
+      for (const prev of revsOf(pk).filter(isRound)) for (const l of lateOpen(prev)) {
+        if (!sourcesOf(r).some((x) => x.id === l.src)) { const s = sourcesOf(prev).find((x) => x.id === l.src); r.sources!.push(s ? { ...s } : { id: l.src, zh: l.src, en: l.src }); }
+        const part = partOf(r, l.src);
+        part.text = part.text ? `${part.text}\n${l.text}` : l.text;
+        part.date = part.date || l.date; part.none = false; part.by = l.by; part.at = l.at;
+        l.movedTo = r.id;
+      }
+      pk.revisions = [...revsOf(pk), r];
+      recompute(pk, ctx.rev || DEFAULT_REV_RULES, now);
+      logIt(p, u.name, 'round.start', { svc: pk.svc, n: roundMap(pk).get(r.id) ?? '', revFee: r.fee || '', sample: r.sample || '' });
+      break;
+    }
+    case 'roundEdit': {
+      const { pk, r } = getRound(u, p, a.pkg, a.id);
+      if (r.status === 'delivered' && !isFull(u)) throw new PermissionError('已出图的一轮只有 PD / BD 能改 / Only PD / BD can change a delivered round');
+      const rules = roundRules(ctx);
+      /* 先全部校验,再一起改 */
+      const sample = a.sample !== undefined ? revTextOf(a.sample, ['小样版本', 'Sample version'], 80) : r.sample;
+      const date = a.date !== undefined ? revDateOf(a.date) : r.date;
+      const dueDate = a.dueDate !== undefined ? revDateOf(a.dueDate) : r.dueDate;
+      const dueTime = a.dueTime !== undefined ? roundTime(a.dueTime, rules) : r.dueTime;
+      if (dueDate && dueDate < date) throw new ValidationError('意见截止日期不能早于小样发出日期 / The cut-off cannot be before the sample was sent');
+      const causes = a.causes !== undefined ? cleanCauses(a.causes) : r.causes || [];
+      if (!causes.length) throw new ValidationError('原因至少选一个 / Pick at least one cause');
+      const src = srcOfCauses(causes);
+      if (src !== r.src && r.fee && SETTLED.includes(r.fee)) throw new ValidationError('已出报价 / 已确认 / 免收的轮不能改成内部原因 / A quoted, confirmed or waived round cannot become internal-only');
+      const key = a.key !== undefined ? String(a.key ?? '').trim().slice(0, 80) : r.key || '';
+      let count = r.count;
+      if (a.count !== undefined) {
+        if (a.count === null || (a.count as unknown) === '') count = undefined;
+        else { const n = Math.round(Number(a.count)); if (!Number.isFinite(n) || n < 0 || n > 9999) throw new ValidationError('「共约几条」要是 0 – 9999 的整数 / “About how many items” must be 0 – 9999'); count = n; }
+      }
+      const keyChanged = key !== (r.key || '');
+      r.sample = sample; r.date = date; r.dueDate = dueDate; r.dueTime = dueTime; r.causes = causes; r.src = src;
+      if (key) r.key = key; else delete r.key;
+      if (count === undefined) delete r.count; else r.count = count;
+      r.editedBy = u.name; r.editedAt = Date.now();
+      recompute(pk, ctx.rev || DEFAULT_REV_RULES, r.editedAt);
+      if (keyChanged) logIt(p, u.name, key ? 'round.key' : 'round.keyOff', { svc: pk.svc, n: roundMap(pk).get(r.id) ?? '', key });
+      else logIt(p, u.name, 'round.edit', { svc: pk.svc, n: roundMap(pk).get(r.id) ?? '' });
+      break;
+    }
+    case 'roundComment': {
+      const { pk, r } = getRound(u, p, a.pkg, a.id);
+      if (r.status !== 'collecting') throw new ValidationError(LATE_MSG);
+      const s = roundSrc(r, a.src);
+      const text = revTextOf(a.text, ['意见内容', 'Comment'], 4000);
+      const date = revDateOf(a.date);
+      const part = partOf(r, s.id);
+      /* 同一来源多次给意见:接在同一段后面 */
+      part.text = part.text.trim() ? `${part.text}\n${text}`.slice(0, 12000) : text;
+      part.date = date; part.none = false; part.by = u.name; part.at = Date.now();
+      logIt(p, u.name, 'round.comment', { svc: pk.svc, n: roundMap(pk).get(r.id) ?? '', src: s.zh });
+      break;
+    }
+    case 'roundPartEdit': {
+      const { r } = getRound(u, p, a.pkg, a.id);
+      if (r.status !== 'collecting') throw new ValidationError(LATE_MSG);
+      const s = roundSrc(r, a.src);
+      const part = partOf(r, s.id);
+      part.text = String(a.text ?? '').trim().slice(0, 12000);
+      part.by = u.name; part.at = Date.now();
+      break;
+    }
+    case 'roundNoComment': {
+      const { r } = getRound(u, p, a.pkg, a.id);
+      if (r.status !== 'collecting') throw new ValidationError(LATE_MSG);
+      const s = roundSrc(r, a.src);
+      const part = partOf(r, s.id);
+      if (a.on && part.text.trim()) throw new ValidationError('这个来源已经写了意见,不能标「本轮无意见」 / This source already has comments');
+      part.none = !!a.on; part.by = u.name; part.at = Date.now();
+      break;
+    }
+    case 'roundAddSource': {
+      const { pk, r } = getRound(u, p, a.pkg, a.id);
+      if (r.status !== 'collecting') throw new ValidationError(LATE_MSG);
+      const name = revTextOf(a.name, ['来源名称', 'Source name'], 40);
+      if (sourcesOf(r).some((x) => x.zh === name || x.en === name)) throw new ValidationError('已经有这个来源了 / This source is already listed');
+      if (sourcesOf(r).length >= 20) throw new ValidationError('来源最多 20 个 / At most 20 sources');
+      r.sources = [...sourcesOf(r), { id: `s${newId()}`, zh: name, en: name }];
+      logIt(p, u.name, 'round.source', { svc: pk.svc, src: name });
+      break;
+    }
+    case 'roundLate': {
+      const { pk, r } = getRound(u, p, a.pkg, a.id);
+      if (r.status === 'collecting') throw new ValidationError('这一轮还在收集意见,直接记进本轮 / This round is still collecting — add the comment to it');
+      const s = roundSrc(r, a.src);
+      const text = revTextOf(a.text, ['意见内容', 'Comment'], 4000);
+      const date = revDateOf(a.date);
+      if ((r.late || []).length >= 100) throw new ValidationError('记到下一轮的意见太多了 / Too many deferred comments');
+      r.late = [...(r.late || []), { id: newId(), src: s.id, text, date, by: u.name, at: Date.now() }];
+      logIt(p, u.name, 'round.late', { svc: pk.svc, n: roundMap(pk).get(r.id) ?? '', src: s.zh });
+      break;
+    }
+    case 'roundSend': {
+      const { pk, r } = getRound(u, p, a.pkg, a.id);
+      if (r.status !== 'collecting') throw new ValidationError('这一轮已经发过客户确认了 / This round was already sent for confirmation');
+      if (!commentParts(r).length) throw new ValidationError('这一轮还没有记任何意见 / No comments recorded for this round yet');
+      if (!(r.causes || []).length) throw new ValidationError('原因至少选一个 / Pick at least one cause');
+      r.status = 'sent'; r.sentAt = Date.now(); r.sentBy = u.name;
+      logIt(p, u.name, 'round.sent', { svc: pk.svc, n: roundMap(pk).get(r.id) ?? '' });
+      break;
+    }
+    case 'roundClientOk': {
+      const { pk, r } = getRound(u, p, a.pkg, a.id);
+      if (r.status !== 'sent') throw new ValidationError('先「发客户确认」,客户回复后再点这里 / Send it for confirmation first');
+      r.status = 'confirmed'; r.okAt = Date.now(); r.okBy = u.name;
+      logIt(p, u.name, 'round.ok', { svc: pk.svc, n: roundMap(pk).get(r.id) ?? '' });
+      break;
+    }
+    case 'roundDeliver': {
+      const { pk, r } = getRound(u, p, a.pkg, a.id);
+      if (r.status !== 'confirmed') throw new ValidationError('客户确认之后才能记「已出图」 / Only a round the client has confirmed can be marked delivered');
+      const raw = a.errors as unknown;
+      const n = raw === '' || raw === null || raw === undefined ? NaN : Number(raw);
+      if (!Number.isInteger(n) || n < 0 || n > 999) throw new ValidationError('出图要填「内部查出几处错误」(整数,可以是 0) / Enter how many errors the internal check found (a whole number; 0 is fine)');
+      r.status = 'delivered'; r.outAt = Date.now(); r.outBy = u.name; r.errors = n;
+      logIt(p, u.name, 'round.out', { svc: pk.svc, n: roundMap(pk).get(r.id) ?? '', errors: n });
+      break;
+    }
+    case 'roundBack': {
+      const { pk, r } = getRound(u, p, a.pkg, a.id);
+      if (!isFull(u)) throw new PermissionError('只有 PD / BD 能撤回一步 / Only PD / BD can step a round back');
+      const i = statusIdx(r.status);
+      if (i === 0) throw new ValidationError('已经是第一步了 / Already at the first step');
+      const all = revsOf(pk).filter(isRound);
+      if (all[all.length - 1] !== r) throw new ValidationError('后面已经有新的一轮,不能撤回 / A later round exists — this one cannot be stepped back');
+      if (r.status === 'delivered') { r.status = 'confirmed'; delete r.outAt; delete r.outBy; delete r.errors; }
+      else if (r.status === 'confirmed') { r.status = 'sent'; delete r.okAt; delete r.okBy; }
+      else { r.status = 'collecting'; delete r.sentAt; delete r.sentBy; }
+      logIt(p, u.name, 'round.back', { svc: pk.svc, n: roundMap(pk).get(r.id) ?? '' });
+      break;
+    }
+    case 'roundAttach': {
+      const { r } = getRound(u, p, a.pkg, a.id);
+      if (!ctx.file) throw new ValidationError('附件要从上传接口加 / Attachments are added through the upload endpoint');
+      if (r.status === 'delivered') throw new ValidationError('已出图的一轮不能再加附件 / A delivered round takes no more attachments');
+      const s = roundSrc(r, a.src);
+      const part = partOf(r, s.id);
+      if ((part.files || []).length >= 20) throw new ValidationError('一个来源最多 20 个附件 / At most 20 attachments per source');
+      part.files = [...(part.files || []), ctx.file];
+      break;
+    }
+    case 'roundDetach': {
+      const { r } = getRound(u, p, a.pkg, a.id);
+      if (!ctx.file) throw new ValidationError('附件要从删除接口删 / Attachments are removed through the file endpoint');
+      const part = partsOf(r).find((x) => x.src === a.src);
+      const f = part?.files?.find((x) => x.id === a.fileId);
+      if (!part || !f) throw new ValidationError('找不到这个附件,请刷新 / Attachment not found — refresh');
+      if (!isFull(u) && f.by !== u.name) throw new PermissionError('只有 PD / BD 和上传这个附件的人可以删 / Only PD / BD and the uploader can remove this attachment');
+      part.files = part.files!.filter((x) => x.id !== a.fileId);
       break;
     }
     case 'reasonMeeting': {

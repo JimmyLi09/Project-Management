@@ -15,6 +15,7 @@ import { Avatar, Ell, healthColor, HM, Icon, Pill, ProgressBar } from '../ui';
 import type { Project } from '@/lib/types';
 import RevQuoteList from '../RevQuoteList';
 import { RiskBoard } from '../RiskBoard';
+import MonthNumbers from '../MonthNumbers';
 
 export default function OverviewView() {
   const { projects, users, me, setView, go, openProject, rulesFor } = useStore();
@@ -182,6 +183,9 @@ export default function OverviewView() {
           {workflowTodos.length > 8 && <div style={{ padding: '10px 22px', fontSize: 12, color: 'var(--text2)', borderTop: '1px solid var(--row-line)' }}>{t(`还有 ${workflowTodos.length - 8} 项…`, `+${workflowTodos.length - 8} more…`)}</div>}
         </div>
       )}
+
+      {/* REQ-071:每月看的数(只有 PD / BD)—— 063 的 3 个 + 065 的 内部查出错误数 / 截止后插进来的修改 */}
+      <MonthNumbers />
 
       {/* REQ-071:跨项目的「风险与受阻」—— 会议未开 / 破例开工(REQ-064);PM 只看到自己项目的 */}
       <RiskBoard />

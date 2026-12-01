@@ -15,7 +15,7 @@ import { useLang } from '@/lib/i18n';
 import { Avatar, Ell, HM, Icon, Pill, TM } from '../ui';
 import type { Project } from '@/lib/types';
 import RevQuoteList from '../RevQuoteList';
-import { MeetingTodos } from '../RiskBoard';
+import { MeetingTodos, RoundTodos } from '../RiskBoard';
 import { blockReason, gateEnforced, missingMeetings } from '@/lib/meetings';
 
 const GRID = '24px 1fr 104px 92px 32px';
@@ -134,6 +134,8 @@ export default function MyTasksView() {
 
       {/* REQ-071 / 064:我负责的项目里,阶段快开始了会议还没记录 → 约会议 */}
       <MeetingTodos />
+      {/* REQ-071 / 065:过了意见截止时间还没汇总发确认的轮 */}
+      <RoundTodos />
 
       {/* REQ-063:修改轮标成应收费 → 这个项目的 Sales(没记 Sales 时所有 Sales)48 小时内出 revised quotation */}
       {me.role === 'sales' && <RevQuoteList mode="sales" />}

@@ -1,7 +1,10 @@
 'use client';
 
-/* ===== REQ-063 · 项目详情 · 修改记录 =====
-   每个服务包一张:PM 每收到一轮客户修改记一条。轮次只数「客户」的;「内部」的只留记录。
+/* ===== REQ-063 / REQ-065 · 项目详情 · 修改记录 =====
+   REQ-065 改版:一条记录 = 一轮修改(一版小样收回来的所有意见),卡片在 RoundCards.tsx。
+   REQ-063 的老记录(按条记的、没有各方意见分段)原样列在下面的「旧记录」表里:照常显示、照常计轮次,还能改 / 删 / 改收费状态;
+   不能再按老办法新增。
+   每个服务包一张:轮次只数客户原因的;内部原因的只留记录。
    第 1、2 轮免费;第 3 轮提醒发 E5 邮件(带知识库模板链接);第 4 轮起应收费,给 Sales 一条
    「48 小时内出 revised quotation」的待办。数字都在「规则设置 · KPI 规则」里,跟着规则版本走。
    不记金额(金额仍以报价 / Finance 为准);和 Variation、完工审批互不影响。
@@ -19,6 +22,8 @@ import { pkgSuffix } from '@/lib/project';
 import { localDay } from '@/lib/localDate';
 import type { Project, ServicePackage } from '@/lib/types';
 import type { KbDoc } from '@/lib/kb';
+import { isRound } from '@/lib/revRounds';
+import RoundsSection from './RoundCards';
 
 /* 知识库里的 E5 邮件模板:标题里带「E5」的那篇。找不到就不给链接,提示一句 */
 let kbCache: Promise<KbDoc[]> | null = null;
@@ -53,11 +58,11 @@ export default function RevisionsTab({ p }: { p: Project }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }} data-testid="rev-tab">
       <div className="panel" style={{ padding: '12px 18px', fontSize: 12, color: 'var(--text2)', lineHeight: 1.75 }}>
-        {t(`每收到一轮客户修改记一条。第 1 – ${rules.chargeFrom - 1} 轮免费;第 ${rules.e5Round} 轮提醒发 E5 邮件;第 ${rules.chargeFrom} 轮起应收费,自动给 Sales 一条「${rules.quoteHours} 小时内出 revised quotation」的待办。`,
-           `Record each round of client changes. Rounds 1 – ${rules.chargeFrom - 1} are free; round ${rules.e5Round} triggers the E5 email reminder; from round ${rules.chargeFrom} the round is chargeable and Sales gets a to-do to send a revised quotation within ${rules.quoteHours} hours.`)}
+        {t('一轮修改记一条：发出一版小样后开始一轮，把各方（开发商、建筑师、室内设计、景观、市场 / 广告……）的意见按来源记进去。每轮有一个意见截止时间：截止前的都收进这一轮，汇总后发客户确认，确认了才交制作；截止后才来的进下一轮。出图时记内部查出几处错误。',
+           'One record per round: start a round when a sample goes out and record each party’s comments (developer, architect, ID, landscape, marketing…) by source. Every round has a comment cut-off: everything before it goes into this round, is consolidated and confirmed by the client before production; later comments go into the next round. Record the internal error count on delivery.')}
         <br />
-        {t('来源选「内部」的(内审、自己发现的错)不算轮次,只留记录。这里不记金额 —— 金额以报价和 Finance 为准;记修改不会触发 Variation 或重新审批。',
-           'Internal entries (internal review, own mistakes) are not rounds — they are kept for the record only. No amounts here — the quotation and Finance remain the source; recording a revision does not trigger a Variation or re-approval.')}
+        {t(`收费规则不变：第 1 – ${rules.chargeFrom - 1} 轮免费；第 ${rules.e5Round} 轮发 E5；第 ${rules.chargeFrom} 轮起收费，自动给 Sales 一条「${rules.quoteHours} 小时内出 revised quotation」的待办。只有内部原因（PM 交代有误 / 制作失误）的一轮不计轮次、不收费。这里不记金额。`,
+           `Charging is unchanged: rounds 1 – ${rules.chargeFrom - 1} are free; round ${rules.e5Round} sends E5; from round ${rules.chargeFrom} the round is chargeable and Sales gets a to-do to send a revised quotation within ${rules.quoteHours} hours. A round with internal causes only (PM briefing error / production error) is not counted and not charged. No amounts here.`)}
         {locked && <><br /><b>{t('项目已进入开票 / 收尾,PM 端只读。', 'This project is in invoicing / close-out — read-only for PM.')}</b></>}
       </div>
       {p.packages.map((pk, pi) => <PkgRevisions key={pk.id || pi} p={p} pk={pk} pi={pi} rules={rules} e5={e5} />)}
@@ -69,14 +74,12 @@ function PkgRevisions({ p, pk, pi, rules, e5 }: { p: Project; pk: ServicePackage
   const { me, dispatch, setToast, setView } = useStore();
   const { lang, t } = useLang();
   const who = useWho();
-  const revs = revsOf(pk);
+  const all = revsOf(pk);
+  const revs = all.filter((r) => !isRound(r));   // 旧记录(REQ-063)
   const rm = roundMap(pk);
   const n = clientRounds(pk);
-  const charged = revs.filter((r) => r.fee && r.fee !== 'free');
+  const charged = all.filter((r) => r.fee && r.fee !== 'free');
   const confirmed = charged.filter((r) => r.fee === 'confirmed').length;
-  const canAdd = canRecordRev(me, p);
-  const [adding, setAdding] = useState(false);
-  const [form, setForm] = useState<{ date: string; src: RevSrc; note: string }>({ date: localDay(), src: 'client', note: '' });
   const [editId, setEditId] = useState<string | null>(null);
   const [edit, setEdit] = useState<{ date: string; src: RevSrc; note: string }>({ date: '', src: 'client', note: '' });
   const [waiveId, setWaiveId] = useState<string | null>(null);
@@ -93,20 +96,9 @@ function PkgRevisions({ p, pk, pi, rules, e5 }: { p: Project; pk: ServicePackage
     return done;
   };
 
-  async function add() {
-    const next = form.src === 'client' ? n + 1 : 0;
-    const ok = next >= rules.chargeFrom
-      ? t(`第 ${next} 轮:已标为应收费,并给 Sales 一条 ${rules.quoteHours} 小时内报价的待办`, `Round ${next}: marked chargeable; Sales has a to-do to quote within ${rules.quoteHours} h`)
-      : next === rules.e5Round ? t(`第 ${next} 轮:请发 E5 提醒邮件`, `Round ${next}: please send the E5 reminder email`)
-      : next ? t(`已记第 ${next} 轮(免费)`, `Round ${next} recorded (free)`) : t('已记一条内部修改', 'Internal entry recorded');
-    if (await act({ type: 'addRevision', pkg: pi, src: form.src, date: form.date, note: form.note }, ok)) {
-      setAdding(false); setForm({ date: localDay(), src: 'client', note: '' });
-    }
-  }
-
   return (
     <div className="panel clip" data-testid={`rev-pkg-${pi}`}>
-      <div className="panel-head" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+      <div className="panel-head" style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-start', gap: 10, flexWrap: 'wrap' }}>
         <span style={{ width: 9, height: 9, borderRadius: 3, background: svcColor(pk.svc) }} />
         <span className="panel-title">{name}</span>
         <span className="badge" data-testid="rev-count" style={{ background: 'var(--hover-bg)', color: 'var(--text2)' }}>{t(`客户修改 ${n} 轮`, `${n} client round(s)`)}</span>
@@ -121,10 +113,6 @@ function PkgRevisions({ p, pk, pi, rules, e5 }: { p: Project; pk: ServicePackage
             {t('已开原因会', 'Review meeting held')}
           </span>
         )}
-        <div style={{ flex: 1 }} />
-        {canAdd && !adding && (
-          <button className="btn-navy sm" data-testid={`rev-add-${pi}`} onClick={() => setAdding(true)}>＋ {t('记一轮修改', 'Record a revision')}</button>
-        )}
       </div>
 
       {needsReasonMeeting(pk, rules) && (
@@ -133,34 +121,24 @@ function PkgRevisions({ p, pk, pi, rules, e5 }: { p: Project; pk: ServicePackage
         </div>
       )}
 
-      {adding && (
-        <div style={{ padding: '12px 18px', borderBottom: '1px solid var(--row-line)', display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-start', background: 'var(--hover-bg)' }}>
-          <input className="in sm" type="date" style={{ width: 150 }} value={form.date} data-testid="rev-date" aria-label={t('日期', 'Date')}
-            onChange={(e) => setForm({ ...form, date: e.target.value })} />
-          <select className="in sm" style={{ width: 'auto' }} value={form.src} data-testid="rev-src" aria-label={t('来源', 'Source')}
-            onChange={(e) => setForm({ ...form, src: e.target.value as RevSrc })}>
-            <option value="client">{t('客户', 'Client')}</option>
-            <option value="internal">{t('内部(不算轮次)', 'Internal (not a round)')}</option>
-          </select>
-          <textarea className="in" style={{ flex: 1, minWidth: 260, minHeight: 56 }} value={form.note} data-testid="rev-note"
-            placeholder={t('这一轮改了什么(必填)', 'What changed in this round (required)')} onChange={(e) => setForm({ ...form, note: e.target.value })} />
-          <span style={{ display: 'flex', gap: 6 }}>
-            <button className="btn-navy sm" data-testid="rev-save" disabled={busy || !form.note.trim() || !form.date} onClick={add}>{t('保存', 'Save')}</button>
-            <button className="btn-line sm" onClick={() => setAdding(false)}>{t('取消', 'Cancel')}</button>
-          </span>
-        </div>
-      )}
+      {/* REQ-065:按轮记的卡片 */}
+      <RoundsSection p={p} pk={pk} pi={pi} rules={rules} e5={e5} />
 
-      {revs.length === 0 ? (
-        <div style={{ padding: 18, fontSize: 12.5, color: 'var(--text2)' }}>{t('还没有修改记录。', 'No revisions recorded yet.')}</div>
-      ) : (
-        <div style={{ overflowX: 'auto' }}>
+      {all.length === 0 && (
+        <div style={{ padding: 18, fontSize: 12.5, color: 'var(--text2)', borderTop: '1px solid var(--row-line)' }} data-testid="rev-empty">{t('还没有修改记录。发出第 1 版小样后，点上面的「开始第 1 轮」。', 'No revisions yet. When the first sample goes out, click “start round 1” above.')}</div>
+      )}
+      {revs.length > 0 && (
+        <div style={{ overflowX: 'auto', borderTop: '1px solid var(--row-line)' }} data-testid="rev-legacy">
+          <div style={{ padding: '9px 18px', fontSize: 12, color: 'var(--text2)', background: 'var(--hover-bg)' }}>
+            <b style={{ color: 'var(--text)' }}>{t(`旧记录（${revs.length} 条）`, `Earlier records (${revs.length})`)}</b>
+            {' · '}{t('改版前按条记的：照常显示、照常计轮次；原来的「来源：客户 / 内部」现在归在「原因」里（客户 = 客户意见 / 客户设计变更，内部 = PM 交代有误 / 制作失误）。', 'Recorded one line at a time before the redesign: still shown and still counted as rounds. The old “source: client / internal” now lives under “cause” (client = client comments / design change; internal = PM briefing error / production error).')}
+          </div>
           <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 860 }}>
             <thead>
               <tr>
                 <th style={{ ...th, width: 64 }}>{t('轮次', 'Round')}</th>
                 <th style={{ ...th, width: 110 }}>{t('日期', 'Date')}</th>
-                <th style={{ ...th, width: 70 }}>{t('来源', 'Source')}</th>
+                <th style={{ ...th, width: 70 }}>{t('原因', 'Cause')}</th>
                 <th style={th}>{t('修改内容', 'What changed')}</th>
                 <th style={{ ...th, width: 250 }}>{t('收费', 'Charge')}</th>
                 <th style={{ ...th, width: 210 }} />
