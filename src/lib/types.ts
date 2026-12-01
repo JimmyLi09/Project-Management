@@ -232,11 +232,74 @@ export interface CalendarSchedule {
   /* REQ-047:老 CGI 流程的排期,提示过一次「要换成新阶段吗」之后的选择;
      flowUndo = 换之前的阶段和日期(「撤销」用,撤销或再存一次后清掉) */
   flow047?: 'kept' | 'switched';
-  flowUndo?: { stages: CalendarStage[]; boundaries: string[]; rows?: ScheduleRow[] };
+  flowUndo?: { stages: CalendarStage[]; boundaries: string[]; rows?: ScheduleRow[]; starts?: Record<string, string> };
   /* REQ-048:效果图 / 动画新默认阶段,提示过一次「要换成新阶段吗」之后的选择(和 flow047 分开:换的是另一套新阶段) */
   flow048?: 'kept' | 'switched';
   /* 项目级命名存档(替掉浏览器 localStorage) */
-  archives?: { id: string; name: string; savedAt: string; stages: CalendarStage[]; boundaries: string[] }[];
+  archives?: { id: string; name: string; savedAt: string; stages: CalendarStage[]; boundaries: string[]; starts?: Record<string, string> }[];
+  /* REQ-066:阶段自己的开始日(阶段 id → ISO)。没有这一位 / 没有某个阶段 = 接着上一阶段结束的第二天(和原来一样)。
+     早于上一阶段的结束日 = 两个阶段重合。结束日还是 boundaries。见 schedule-planner/domain/overlap.ts */
+  starts?: Record<string, string>;
+}
+
+/* ===== REQ-066 · 原计划 / 延期记录 / 新版资料 =====
+   PlanBase:一份业务的「原计划」—— 第一个阶段标为开始的那一刻锁定(老项目 = 上线后第一次动它时的排期),之后不再变。
+   DelayRec:一条延期记录。days = 交付日期推后了几天(阶段之间重合不算);只有 internal 计入 PM 的闸门准时率。
+   MatChange:已确认的资料又收到新版本 —— 没有 done = 还没选处理方式。 */
+export interface PlanBase {
+  at: number;
+  by: string;
+  kind: 'start' | 'golive';
+  stages: { id: string; name: string; nameEn?: string; s: string; e: string }[];
+  delivery: string;
+}
+export type DelayReason = 'client' | 'material' | 'internal';
+export type DelayHow = 'adjust.cascade' | 'adjust.only' | 'keep' | 'charge' | 'manual' | 'late';
+export interface DelayRec {
+  id: string;
+  at: number;
+  by: string;
+  date: string;              // 记的那一天(本地日期)
+  reason: DelayReason;
+  days: number;              // 交付日期推后的天数,≥ 0
+  pkg?: string;              // 服务包 id;没有 = 整个项目(资料逾期)
+  svcs?: string[];           // 资料逾期:这项资料哪些业务要(排期页按它显示)
+  what: string;              // 「景观平面 v2」/ 资料名 / 手动改日期
+  whatEn?: string;
+  how: DelayHow;
+  stage?: string; stageEn?: string;   // 受影响的阶段(名字记下来,阶段后来改名也看得懂)
+  extend?: number;           // 这个阶段多做几天
+  lateDays?: number;         // 资料逾期:晚了几天
+  from?: string; to?: string;         // 交付日期 from → to
+  mail?: string;             // 带出的邮件(DC.date …);'' = 没有邮件
+  note?: string;             // 内部:原因(必填);其他:补充说明
+  change?: string;           // 对应哪一条新版资料(MatChange.id)
+  item?: string; cell?: string;       // 资料逾期:哪一项资料(同一项只自动记一次)
+  void?: { at: number; by: string; why: string };   // PD / BD 作废(不删,不再计数)
+}
+export type MatHow = 'adjust' | 'keep' | 'charge';
+export interface MatChange {
+  id: string;
+  item: string;              // 信息项 id
+  cell?: string;             // REQ-050 分格时是哪一格
+  rc: string;                // 新版本那条收料记录的 id
+  ver: number;               // 第几版
+  zh: string; en: string;    // 资料名(记下来,清单项后来改名 / 移除也看得懂)
+  date: string;              // 收到日期
+  at: number;
+  by: string;
+  done?: {
+    at: number; by: string; how: MatHow;
+    pkg: string;             // 服务包 id
+    stage: string; stageZh: string; stageEn: string;
+    days: number;            // 需要多做几天
+    cascade?: boolean;       // 调整日期:后面的阶段一起顺延
+    delta: number;           // 交付日期推后了几天
+    mail: string;
+    delay: string;           // 对应的延期记录 id
+  };
+  reply?: { at: number; by: string };   // 保持原日期:客户已回复优先做哪些
+  quote?: { at: number; by: string };   // 另开变更单收费:Sales 已出 revised quotation
 }
 
 export interface ChecklistGroup {
@@ -308,6 +371,8 @@ export interface ServicePackage {
   gateRows?: { m12?: string; m3?: string };
   gateOverrides?: GateOverride[];
   addedAt?: number;
+  /* REQ-066:原计划(第一个阶段开始时锁定)。没有 = 还没开始,排期怎么改都不算延期 */
+  plan0?: PlanBase;
 }
 
 /* business record attached to a service package (Job Record / Project Registers).
@@ -430,6 +495,9 @@ export interface Project {
   archivedBy?: string;
   archiveReason?: 'invoiced' | 'manual';
   dismissedRisks?: string[]; // risk keys the team has marked handled/ignored
+  /* REQ-066:延期记录(日期 / 原因 / 天数 / 处理 / 邮件)和「已确认的资料又来了新版本」。老项目没有 = 空 */
+  delays?: DelayRec[];
+  matChanges?: MatChange[];
   updatedAt?: number; // server-injected on read; used for conflict detection
   update: DirectorUpdate;
   parties: Parties;

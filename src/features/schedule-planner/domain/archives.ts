@@ -11,6 +11,8 @@ export interface ScheduleArchive {
   savedAt: string
   stages: StageDefinition[]
   boundaries: LocalDate[]
+  /* REQ-066:存档那一刻各阶段自己的开始日(重合)。老存档没有 = 首尾相接 */
+  starts?: Record<string, string>
 }
 
 export const ARCHIVE_STORAGE_KEY = 'stage-calendar-planner:archives:v1'
@@ -70,7 +72,10 @@ export function sanitizeArchive(value: unknown): ScheduleArchive | null {
   const savedAt = typeof entry.savedAt === 'string' && !Number.isNaN(Date.parse(entry.savedAt))
     ? entry.savedAt
     : new Date().toISOString()
-  return { id, name, savedAt, stages, boundaries }
+  const rawStarts = entry.starts && typeof entry.starts === 'object' ? entry.starts as Record<string, unknown> : null
+  const starts: Record<string, string> = {}
+  if (rawStarts) for (const st of stages) { const v = rawStarts[st.id]; if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v)) starts[st.id] = v }
+  return { id, name, savedAt, stages, boundaries, ...(Object.keys(starts).length ? { starts } : {}) }
 }
 
 export function loadArchives(): ScheduleArchive[] {
@@ -107,7 +112,8 @@ export function buildArchive(
   name: string,
   stages: readonly StageDefinition[],
   boundaries: readonly LocalDate[],
-  lang: 'zh' | 'en' = 'zh'
+  lang: 'zh' | 'en' = 'zh',
+  starts?: Readonly<Record<string, string>> | null
 ): ScheduleArchive {
   /* 没起名时的兜底名是**落库的值**,不是界面文案 —— 存下去之后就固定了,
      不会跟着以后切语言变。所以按存的那一刻的界面语言写一个,合情合理。 */
@@ -120,7 +126,8 @@ export function buildArchive(
     name: label,
     savedAt: new Date().toISOString(),
     stages: stages.map((stage) => ({ ...stage })),
-    boundaries: boundaries.slice()
+    boundaries: boundaries.slice(),
+    ...(starts && Object.keys(starts).length ? { starts: { ...starts } } : {})
   }
 }
 

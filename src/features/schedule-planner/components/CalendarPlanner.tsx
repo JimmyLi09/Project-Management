@@ -35,9 +35,6 @@ import {
   type LocalDate,
   MAX_STAGES,
   replaceBoundary,
-  setStageEnd,
-  setStageStart,
-  type EditError,
   type EditMode,
   type StageSchedule,
   type StageDefinition,
@@ -51,6 +48,9 @@ import {
   type ScheduleArchive
 } from '../domain/archives'
 import { getPublicHoliday } from '../domain/holidays'
+import {
+  effectiveSchedules, pruneStarts, setRangeEnd, setRangeStart, startsValid, type OverlapError, type Starts,
+} from '../domain/overlap'
 import { calculateDuration, distributeByWeights, endAfterUnits, formatDuration, layoutFromStart } from '../domain/duration'
 import { ArchivePanel } from './ArchivePanel'
 import { ExportPanel } from './ExportPanel'
@@ -113,8 +113,10 @@ function classNames(...names: Array<string | false | null | undefined>) {
   return names.filter(Boolean).join(' ')
 }
 
-function stageForDate(date: LocalDate, schedules: ReturnType<typeof deriveSchedules>) {
-  return schedules.find((stage) => isDateInRange(date, stage.start, stage.end)) ?? null
+/* REQ-066:阶段可以重合 —— 一天落在两个阶段里时,色带画后一个阶段的(它的起点标签才出得来),
+   并在格子上加斜纹表示这天还有前一个阶段 */
+function stagesForDate(date: LocalDate, schedules: ReturnType<typeof deriveSchedules>) {
+  return schedules.filter((stage) => isDateInRange(date, stage.start, stage.end))
 }
 
 function resolveDateFromPointer(event: PointerEvent): LocalDate | null {
@@ -150,6 +152,10 @@ export interface CalendarPlannerProps {
   defaultStages?: StageDefinition[]
   /* REQ-046:Exclude Holidays 开关随排期一起存;不传 = 勾选(原来的默认) */
   initialExcludeHolidays?: boolean
+  /* REQ-066:阶段自己的开始日(阶段 id → 日期;可以早于上一阶段的结束日 = 重合)。不传 = 首尾相接,和以前一样 */
+  initialStarts?: Record<string, string>
+  /* REQ-066:已完成的阶段(id)—— 改结束日让后面顺延时,它们不动 */
+  frozenStageIds?: string[]
   archives?: ScheduleArchive[]
   onArchivesChange?: (next: ScheduleArchive[]) => void
   onSave?: (payload: {
@@ -157,6 +163,7 @@ export interface CalendarPlannerProps {
     boundaries: LocalDate[]
     notes: Record<string, string>
     excludeHolidays: boolean
+    starts: Record<string, string>
   }) => void | Promise<void>
   saveLabel?: string
   busy?: boolean
@@ -173,6 +180,8 @@ export function CalendarPlanner({
   initialNotes,
   defaultStages,
   initialExcludeHolidays,
+  initialStarts,
+  frozenStageIds,
   archives: archivesProp,
   onArchivesChange,
   onSave,
@@ -188,6 +197,8 @@ export function CalendarPlanner({
     () => (initialStages && initialStages.length ? initialStages : defaultStages && defaultStages.length ? defaultStages : STAGES).map((stage) => ({ ...stage }))
   )
   const [boundaries, setBoundaries] = useState<LocalDate[]>(() => (initialBoundaries ? initialBoundaries.slice() : []))
+  /* REQ-066:阶段自己的开始日。结束日还是 boundaries;这里只记「不接着上一阶段」的那几个 */
+  const [starts, setStarts] = useState<Starts>(() => ({ ...(initialStarts || {}) } as Starts))
   /* REQ-040: 每阶段备注(stageId → 文字),跟排期一起存回项目 */
   const [notes, setNotes] = useState<Record<string, string>>(() => ({ ...(initialNotes || {}) }))
   const [saving, setSaving] = useState(false)
@@ -221,16 +232,17 @@ export function CalendarPlanner({
   })
   /* 外面换了项目(或别人改了排期后刷新),把带进来的数据同步到本地状态。
      只在「传进来的东西真的变了」时跑,免得把用户正在拖的边界打回去。 */
-  const syncKey = JSON.stringify([initialBoundaries, initialStages?.map((x) => x.id + x.name), initialNotes, initialExcludeHolidays])
+  const syncKey = JSON.stringify([initialBoundaries, initialStages?.map((x) => x.id + x.name), initialNotes, initialExcludeHolidays, initialStarts])
   const lastSync = useRef(syncKey)
   useEffect(() => {
     if (lastSync.current === syncKey) return
     lastSync.current = syncKey
     if (initialStages && initialStages.length) setStages(initialStages.map((x) => ({ ...x })))
     if (initialBoundaries) setBoundaries(initialBoundaries.slice())
+    setStarts({ ...(initialStarts || {}) } as Starts)
     setNotes({ ...(initialNotes || {}) })
     setExcludeHolidays(initialExcludeHolidays !== false)
-  }, [syncKey, initialStages, initialBoundaries, initialNotes, initialExcludeHolidays])
+  }, [syncKey, initialStages, initialBoundaries, initialNotes, initialExcludeHolidays, initialStarts])
 
   const calendarGridRef = useRef<HTMLDivElement>(null)
   const pendingBoundaryFocus = useRef<number | null>(null)
@@ -267,8 +279,13 @@ export function CalendarPlanner({
   const selectionPreviewBoundaries = !reverseOpen && activeBoundaryIndex !== null && !drag && hoverDate
     ? (boundaries.length === 0 ? layoutFrom(hoverDate) : replaceBoundary(boundaries, activeBoundaryIndex, hoverDate, stageCount))
     : null
+  /* REQ-066:拖 / 点分界点时,不能把哪个阶段的结束日拖到它自己的开始日之前 */
+  const moveBoundary = (index: number, date: LocalDate): LocalDate[] | null => {
+    const next = replaceBoundary(boundaries, index, date, stageCount)
+    return next && startsValid(next, stages, starts) ? next : null
+  }
   const dragPreviewBoundaries = drag?.draftDate
-    ? replaceBoundary(boundaries, drag.index, drag.draftDate, stageCount)
+    ? moveBoundary(drag.index, drag.draftDate)
     : null
   const isPreview = Boolean(selectionPreviewBoundaries || dragPreviewBoundaries)
   const displayBoundaries = dragPreviewBoundaries ?? selectionPreviewBoundaries ?? boundaries
@@ -278,12 +295,16 @@ export function CalendarPlanner({
     : selectionPreviewBoundaries && activeBoundaryIndex !== null
       ? Math.max(0, activeBoundaryIndex - 1)
       : null
-  const schedules = useMemo(() => deriveSchedules(displayBoundaries, stages).map((stage) => ({
+  const schedules = useMemo(() => effectiveSchedules(displayBoundaries, stages, starts).map((stage) => ({
     ...stage,
     duration: stage.start && stage.end
       ? calculateDuration(stage.start, stage.end, excludeHolidays)
       : null
-  })), [displayBoundaries, stages, excludeHolidays])
+  })), [displayBoundaries, stages, excludeHolidays, starts])
+  const frozen = useMemo(() => {
+    const ids = new Set(frozenStageIds || [])
+    return new Set(stages.map((stage, index) => (ids.has(stage.id) ? index : -1)).filter((index) => index >= 0))
+  }, [frozenStageIds, stages])
   const canComplete = boundaries.length === stageCount + 1
 
   useLayoutEffect(() => {
@@ -351,6 +372,7 @@ export function CalendarPlanner({
 
     if (boundaries.length === 0) {
       setBoundaries(layoutFrom(date))
+      setStarts({})
       setHoverDate(null)
       setIsDone(false)
       return
@@ -368,6 +390,7 @@ export function CalendarPlanner({
 
   function handleReset() {
     setBoundaries([])
+    setStarts({})
     setHoverDate(null)
     setDrag(null)
     setIsDone(false)
@@ -417,6 +440,7 @@ export function CalendarPlanner({
 
     const startCursor = monthFromDate(next[0])
     setBoundaries(next)
+    setStarts({})
     setCursor(startCursor)
     setCalendarDays(buildInitialCalendarDays(startCursor))
     setReverseOpen(false)
@@ -473,7 +497,10 @@ export function CalendarPlanner({
       }
       return current.filter((_, position) => position !== index)
     })
-    setBoundaries((current) => boundariesAfterStageRemoval(current, index))
+    const nextStages = stages.filter((_, position) => position !== index)
+    const nextBoundaries = boundariesAfterStageRemoval(boundaries, index)
+    setBoundaries(nextBoundaries)
+    setStarts(pruneStarts(nextBoundaries, nextStages, starts))
     setHoverDate(null)
     setDrag(null)
     setIsDone(false)
@@ -484,6 +511,7 @@ export function CalendarPlanner({
     const defaults = (defaultStages && defaultStages.length ? defaultStages : STAGES).map((stage) => ({ ...stage }))
     setStages(defaults)
     setBoundaries((current) => (current[0] ? layoutFromStart(current[0], defaults.map((stage) => stage.weeks), excludeHolidays) : []))
+    setStarts({})
     setHoverDate(null)
     setDrag(null)
     setIsDone(false)
@@ -491,9 +519,13 @@ export function CalendarPlanner({
   }
 
   /* REQ-046:右边日期框改开始 / 结束日。返回 null = 成功,否则是给人看的原因 */
-  const EDIT_ERR: Record<EditError, [string, string]> = {
+  const EDIT_ERR: Record<OverlapError, [string, string]> = {
     endBeforeStart: ['结束日不能早于开始日。', 'The end date cannot be before the start date.'],
     startAfterEnd: ['开始日不能晚于结束日。', 'The start date cannot be after the end date.'],
+    /* REQ-066:阶段可以重合,但结束日要按阶段顺序一个比一个晚 */
+    endOrder: ['结束日要按阶段顺序一个比一个晚（后一个阶段不能比前一个先结束）。', 'End dates must stay in stage order (a later stage cannot end before an earlier one).'],
+    beforeFirst: ['不能早于阶段 01 的开始日。', 'It cannot be earlier than the start of stage 01.'],
+    frozen: ['这个阶段已经完成，不会被顺延。', 'That stage is already done and will not be moved.'],
     squeezeNext: ['这样会把下一阶段压到 0 天，不允许。', 'That would squeeze the next stage to zero days.'],
     squeezePrev: ['这样会把上一阶段压到 0 天，不允许。', 'That would squeeze the previous stage to zero days.'],
     notReady: ['先选阶段 01 的开始日期。', 'Pick the stage 01 start date first.'],
@@ -505,6 +537,7 @@ export function CalendarPlanner({
       const next = layoutFrom(date)
       const startCursor = monthFromDate(date)
       setBoundaries(next)
+      setStarts({})
       setCursor(startCursor)
       setCalendarDays(buildInitialCalendarDays(startCursor))
       setHoverDate(null)
@@ -515,9 +548,14 @@ export function CalendarPlanner({
       })
       return null
     }
-    const r = which === 'start' ? setStageStart(boundaries, index, date, mode) : setStageEnd(boundaries, index, date, mode)
+    /* REQ-066:每个阶段有自己的开始和结束。改阶段 02 起的开始日只动它自己(可以早于上一阶段的结束日 = 重合);
+       改结束日:默认后面的阶段一起顺延(已完成的不动),勾「只改这一段」就只动这一个结束日 */
+    const r = which === 'start'
+      ? setRangeStart(boundaries, stages, starts, index, date, mode, frozen)
+      : setRangeEnd(boundaries, stages, starts, index, date, mode, frozen)
     if ('error' in r) return t(...EDIT_ERR[r.error])
     setBoundaries(r.boundaries)
+    setStarts(r.starts)
     setHoverDate(null)
     setIsDone(false)
     keepDateVisible(date)
@@ -532,9 +570,10 @@ export function CalendarPlanner({
     if (!start || boundaries.length === 0) return t(...EDIT_ERR.notReady)
     if (!Number.isFinite(units) || units < 1) return t('工期至少 1 天。', 'A stage needs at least one day.')
     const end = endAfterUnits(start, units, excludeHolidays)
-    const r = setStageEnd(boundaries, index, end, 'shift')
+    const r = setRangeEnd(boundaries, stages, starts, index, end, 'shift', frozen)
     if ('error' in r) return t(...EDIT_ERR[r.error])
     setBoundaries(r.boundaries)
+    setStarts(r.starts)
     setHoverDate(null)
     setIsDone(false)
     keepDateVisible(end)
@@ -554,6 +593,8 @@ export function CalendarPlanner({
       next.splice(toIndex, 0, moved)
       return next
     })
+    /* REQ-066:阶段换了顺序,各阶段自己的开始日对不上了 —— 回到首尾相接,要重合的再改 */
+    setStarts({})
     setHoverDate(null)
     setDrag(null)
     setIsDone(false)
@@ -561,7 +602,7 @@ export function CalendarPlanner({
   }
 
   function handleSaveArchive() {
-    const archive = buildArchive(archiveName, stages, boundaries, lang)
+    const archive = buildArchive(archiveName, stages, boundaries, lang, starts)
     setArchives((current) => [archive, ...current].slice(0, 30))
     setArchiveName('')
     setNotice(t(`已保存存档「${archive.name}」。`, `Saved version “${archive.name}”.`))
@@ -574,6 +615,7 @@ export function CalendarPlanner({
     }
     setStages(archive.stages.map((stage) => ({ ...stage })))
     setBoundaries(archive.boundaries.slice())
+    setStarts(pruneStarts(archive.boundaries, archive.stages, archive.starts))
     setHoverDate(null)
     setDrag(null)
     setIsDone(false)
@@ -738,13 +780,14 @@ export function CalendarPlanner({
     }
 
     const candidate = addDays(current, event.key === 'ArrowLeft' ? -1 : 1)
-    const next = replaceBoundary(boundaries, index, candidate, stageCount)
+    const next = moveBoundary(index, candidate)
     if (!next) {
       return
     }
 
     pendingBoundaryFocus.current = index
     setBoundaries(next)
+    setStarts(pruneStarts(next, stages, starts))
     setIsDone(false)
     keepDateVisible(candidate)
   }
@@ -777,7 +820,7 @@ export function CalendarPlanner({
       }
 
       const candidate = resolveDateFromPointer(event)
-      const valid = candidate ? replaceBoundary(boundaries, drag.index, candidate, stageCount) : null
+      const valid = candidate ? moveBoundary(drag.index, candidate) : null
       setDrag((current) => current && current.pointerId === event.pointerId
         ? { ...current, targetDate: candidate, draftDate: valid ? candidate : null }
         : current)
@@ -789,9 +832,10 @@ export function CalendarPlanner({
       }
 
       const candidate = resolveDateFromPointer(event)
-      const next = candidate ? replaceBoundary(boundaries, drag.index, candidate, stageCount) : null
+      const next = candidate ? moveBoundary(drag.index, candidate) : null
       if (next) {
         setBoundaries(next)
+        setStarts(pruneStarts(next, stages, starts))
         setIsDone(false)
         keepDateVisible(candidate!)
       }
@@ -814,7 +858,7 @@ export function CalendarPlanner({
       window.removeEventListener('pointerup', handlePointerUp)
       window.removeEventListener('pointercancel', handlePointerCancel)
     }
-  }, [boundaries, cursor, drag, stageCount])
+  }, [boundaries, cursor, drag, stageCount, starts, stages])
 
   return (
     <div className="planner-shell">
@@ -985,7 +1029,7 @@ export function CalendarPlanner({
             readOnly={readOnly}
             onSave={onSave && !readOnly ? async () => {
               setSaving(true)
-              try { await onSave({ stages, boundaries, notes, excludeHolidays }) } finally { setSaving(false) }
+              try { await onSave({ stages, boundaries, notes, excludeHolidays, starts: pruneStarts(boundaries, stages, starts) }) } finally { setSaving(false) }
             } : undefined}
             saveLabel={saveLabel}
             saving={saving || busy}
@@ -1054,7 +1098,10 @@ function renderCalendarDay({
   onBoundaryKeyDown,
   onBoundaryPointerDown
 }: CalendarDayProps) {
-  const stage = stageForDate(day.date, schedules)
+  const covering = stagesForDate(day.date, schedules)
+  const stage = covering.length ? covering[covering.length - 1] : null
+  /* REQ-066:这天还落在更前面的一个阶段里 = 两个阶段重合 */
+  const under = covering.length > 1 ? covering[covering.length - 2] : null
   const markers = schedules.flatMap((schedule) => {
     const stageMarkers: Array<{ date: LocalDate; boundaryIndex: number | null; label: string; type: 'start' | 'end' }> = []
     if (schedule.start) {
@@ -1098,15 +1145,19 @@ function renderCalendarDay({
         reverseStart === day.date && 'calendar-cell-reverse-start',
         reverseDeadline === day.date && 'calendar-cell-reverse-deadline',
         stage && `calendar-cell-stage-${stage.tone}`,
+        under && 'calendar-cell-overlap',
         markers.length > 0 && 'calendar-cell-boundary',
         isDragDate && 'calendar-cell-drag-preview',
         isInvalidDragTarget && 'calendar-cell-drag-invalid'
       )}
       data-date={day.date}
+      data-overlap={under ? `${under.index + 1}+${stage!.index + 1}` : undefined}
       key={day.date}
       style={{ gridRow }}
       role="gridcell"
+      title={under && stage ? `${String(under.index + 1).padStart(2, '0')} ${stageName(under, lang)} + ${String(stage.index + 1).padStart(2, '0')} ${stageName(stage, lang)}` : undefined}
     >
+      {under && <span aria-hidden="true" className={`stage-overlap-hatch stage-overlap-${under.tone}`} data-testid="overlap-hatch" />}
       {stage && (
         <span
           aria-hidden="true"

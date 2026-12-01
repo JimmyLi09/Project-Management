@@ -27,7 +27,7 @@ test('REQ-072 ·「重点注意」是一个新板块 W:每个业务都能选(含
 });
 
 test('REQ-072 · 邮件模板:E1 加的一段、B、DC 四种写法;中英都有;占位都有说明', () => {
-  assert.deepEqual(MAIL_KEYS, ['E1.round', 'B', 'DC.date', 'DC.absorb', 'DC.keep', 'DC.charge']);
+  assert.deepEqual(MAIL_KEYS, ['E1.round', 'B', 'DC.date', 'DC.absorb', 'DC.keep', 'DC.charge', 'CF.basis']);   // CF.basis 是 REQ-066 加的
   assert.ok(isMailKey('B') && !isMailKey('E5') && !isMailKey(null));
   for (const t of MAIL_TPLS) {
     assert.ok(t.zh && t.en && !CJK.test(t.en) && t.whenZh && t.whenEn && !CJK.test(t.whenEn) && t.usedZh && t.usedEn && !CJK.test(t.usedEn), t.key);

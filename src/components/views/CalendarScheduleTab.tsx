@@ -10,8 +10,11 @@ import { svcName } from '@/lib/templates';
 import { CalendarPlanner } from '@/features/schedule-planner/components/CalendarPlanner';
 import { isLegacyCgiStages, stageName, type LocalDate, type StageDefinition, type StageSchedule } from '@/features/schedule-planner/domain/schedule';
 import type { ScheduleArchive } from '@/features/schedule-planner/domain/archives';
-import type { CalendarStage, Project, ScheduleStatus } from '@/lib/types';
+import type { CalendarStage, DelayReason, Project, ScheduleStatus } from '@/lib/types';
 import { blockReason, gateEnforced, isStarting, missingMeetings } from '@/lib/meetings';
+import { effectiveSchedules } from '@/features/schedule-planner/domain/overlap';
+import { DELAY_REASONS, calDelivery, needsDelayReason, shortDay } from '@/lib/delays';
+import { isStageRow } from '@/lib/scheduleSync';
 import '@/features/schedule-planner/planner.css';
 
 /* ===== REQ-040: 日历式排期 =====
@@ -22,7 +25,8 @@ import '@/features/schedule-planner/planner.css';
    - 「保存到项目」写回 packages[i].calendar,存档也升级成项目级(不再进浏览器本地);
    - 排出来的交付日可选同步到项目交付日,并能导出 .ics 丢进个人日历。
    REQ-048 起这是唯一的排期视图(经典模式去掉了):保存时服务端把每个阶段写回成一行 pkg.schedule,
-   待办 / KPI / 负载 / 报表 / 导出照旧读行。负责人、状态挂在行上,在这里直接改(不用等「保存」)。 */
+   待办 / KPI / 负载 / 报表 / 导出照旧读行。负责人、状态挂在行上,在这里直接改(不用等「保存」)。
+   REQ-066:阶段可以重合(每个阶段自己的开始日随排期一起存);原计划锁定以后,保存让交付日期推后时先选延期原因。 */
 export default function CalendarScheduleTab({ p, pkgIdx }: { p: Project; pkgIdx: number }) {
   const { dispatch, me, setToast, users, meetingRules, since064 } = useStore();
   const { lang, t } = useLang();
@@ -67,11 +71,27 @@ export default function CalendarScheduleTab({ p, pkgIdx }: { p: Project; pkgIdx:
       id: a.id, name: a.name, savedAt: a.savedAt,
       stages: a.stages.map((s) => ({ id: s.id, name: s.name, nameEn: s.nameEn, tone: s.tone })),
       boundaries: a.boundaries as LocalDate[],
+      ...(a.starts ? { starts: a.starts } : {}),
     })),
     [cal],
   );
+  /* REQ-066:阶段自己的开始日(重合);已完成的阶段(顺延时不动) */
+  const initialStarts = useMemo<Record<string, string>>(() => ({ ...(cal?.starts || {}) }), [cal]);
+  const frozenIds = useMemo(() => (pkg?.schedule || []).filter((r) => r.id && isStageRow(r) && r.status === 'done').map((r) => r.id!), [pkg]);
 
-  async function save(payload: { stages: StageDefinition[]; boundaries: LocalDate[]; notes: Record<string, string>; excludeHolidays: boolean }) {
+  type SavePayload = { stages: StageDefinition[]; boundaries: LocalDate[]; notes: Record<string, string>; excludeHolidays: boolean; starts: Record<string, string> };
+  /* 交付日期推后了、要先选延期原因的那一次保存 */
+  const [ask, setAsk] = useState<{ payload: SavePayload; days: number; from: string; to: string } | null>(null);
+  const [reason, setReason] = useState<DelayReason | ''>('');
+  const [why, setWhy] = useState('');
+  async function save(payload: SavePayload, delay?: { reason: DelayReason; note: string }) {
+    const to = payload.boundaries.length === payload.stages.length + 1 ? payload.boundaries[payload.boundaries.length - 1] : '';
+    const pushed = pkg ? needsDelayReason(pkg, to) : 0;
+    if (pushed > 0 && !delay) {
+      setReason(''); setWhy('');
+      setAsk({ payload, days: pushed, from: calDelivery(cal), to });
+      return;
+    }
     setBusy(true);
     /* nameEn 只是出厂英文位,用户改过名的阶段 planner 已经把它丢掉了 ——
        这里原样带过去就行,不要自作主张补。 */
@@ -80,10 +100,14 @@ export default function CalendarScheduleTab({ p, pkgIdx }: { p: Project; pkgIdx:
       note: payload.notes[s.id] || '',
       ...(s.weeks !== undefined ? { weeks: s.weeks } : {}),
     }));
+    let msg = '';
     const ok = await dispatch(p.id, {
       type: 'saveCalendar', pkg: pkgIdx, stages, boundaries: payload.boundaries, syncDelivery, excludeHolidays: payload.excludeHolidays,
-    });
+      starts: payload.starts, ...(delay ? { delay } : {}),
+    }, { onError: (m) => { msg = m; } });
     setBusy(false);
+    if (ok) setAsk(null);
+    if (!ok && msg) { setToast(`⚠ ${msg}`); return; }
     setToast(ok
       ? (syncDelivery && payload.boundaries.length
           ? t('排期已存进项目,交付日同步为 ' + payload.boundaries[payload.boundaries.length - 1],
@@ -98,6 +122,8 @@ export default function CalendarScheduleTab({ p, pkgIdx }: { p: Project; pkgIdx:
     const stages = cal?.stages || [];
     const b = cal?.boundaries || [];
     if (b.length !== stages.length + 1) { setToast(t('还没有排完整的排期', 'No complete schedule yet')); return; }
+    /* REQ-066:每个阶段按它自己的起止导出(可以重合) */
+    const sched = effectiveSchedules(b as LocalDate[], stages, cal?.starts);
     const pad = (n: number) => String(n).padStart(2, '0');
     const stamp = (d: string) => d.replace(/-/g, '');
     const plusDay = (d: string) => {
@@ -117,8 +143,8 @@ export default function CalendarScheduleTab({ p, pkgIdx }: { p: Project; pkgIdx:
         'BEGIN:VEVENT',
         `UID:${p.id}-${pkgIdx}-${s.id}@audax`,
         `DTSTAMP:${now}`,
-        `DTSTART;VALUE=DATE:${stamp(b[i])}`,
-        `DTEND;VALUE=DATE:${plusDay(b[i + 1])}`,
+        `DTSTART;VALUE=DATE:${stamp(sched[i].start || b[i])}`,
+        `DTEND;VALUE=DATE:${plusDay(sched[i].end || b[i + 1])}`,
         `SUMMARY:${esc(`${title} — ${stageName(s, lang)}`)}`,
         ...(s.note ? [`DESCRIPTION:${esc(s.note)}`] : []),
         'END:VEVENT',
@@ -239,6 +265,36 @@ export default function CalendarScheduleTab({ p, pkgIdx }: { p: Project; pkgIdx:
         </div>
       )}
 
+      {/* REQ-066:交付日期推后 → 先选延期原因再保存 */}
+      {ask && (
+        <div className="panel" data-testid="delay-form" style={{ padding: '14px 18px', borderColor: '#e6b657', background: '#fffaf0' }}>
+          <div style={{ fontSize: 13.5, fontWeight: 700, color: '#8a5a0f' }}>
+            {t(`交付日期 ${shortDay(ask.from, 'zh')} → ${shortDay(ask.to, 'zh')}，推后 ${ask.days} 天。请选延期原因再保存`,
+              `Delivery ${shortDay(ask.from, 'en')} → ${shortDay(ask.to, 'en')}: ${ask.days} d later. Choose a delay reason to save`)}
+          </div>
+          <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap', margin: '10px 0 8px' }}>
+            {DELAY_REASONS.map((r) => (
+              <button key={r.key} className={`chip ${reason === r.key ? 'active' : ''}`} data-testid={`delay-reason-${r.key}`} onClick={() => setReason(r.key)}
+                style={reason === r.key ? { background: 'var(--navy900)', borderColor: 'var(--navy900)' } : undefined}>
+                {t(r.zh, r.en)}
+              </button>
+            ))}
+          </div>
+          <input className="in sm" style={{ width: '100%', maxWidth: 560 }} value={why} onChange={(e) => setWhy(e.target.value)} data-testid="delay-note" maxLength={300}
+            placeholder={reason === 'internal' ? t('内部原因（必填）：例如 渲染机故障停了两天', 'Internal reason (required), e.g. render farm down for two days')
+              : t('补充说明（选填）', 'Note (optional)')} />
+          <div style={{ fontSize: 11.5, color: 'var(--text2)', margin: '6px 0 10px' }}>
+            {t('延期天数按交付日期推后了几天算，阶段之间重合不算。只有「内部」计入 PM 的闸门准时率；因为客户改设计的，建议在信息清单里点「收到新版本」来处理（会带出 DC 邮件）。',
+              'Delay days = how much later the delivery date becomes; overlap between stages does not count. Only “Internal” counts towards the PM’s gate on-time rate. For a client design change, prefer “New revision received” on the checklist (it also generates the DC email).')}
+          </div>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button className="btn-navy sm" data-testid="delay-save" disabled={busy || !reason || (reason === 'internal' && !why.trim())}
+              onClick={() => reason && save(ask.payload, { reason, note: why.trim() })}>{t('保存排期并记一条延期', 'Save and record the delay')}</button>
+            <button className="btn-line sm" data-testid="delay-cancel" onClick={() => setAsk(null)}>{t('取消（排期先不保存）', 'Cancel (schedule not saved)')}</button>
+          </div>
+        </div>
+      )}
+
       {/* planner 本体 —— 交互沿用原实现 */}
       {defaults === undefined ? (
         <div className="panel" style={{ padding: 16, fontSize: 13, color: 'var(--text2)' }}>{t('读取中…', 'Loading…')}</div>
@@ -251,6 +307,8 @@ export default function CalendarScheduleTab({ p, pkgIdx }: { p: Project; pkgIdx:
           initialStages={initialStages}
           initialBoundaries={initialBoundaries}
           initialNotes={initialNotes}
+          initialStarts={initialStarts}
+          frozenStageIds={frozenIds}
           archives={archives}
           onArchivesChange={(next) => {
             dispatch(p.id, {
@@ -259,6 +317,7 @@ export default function CalendarScheduleTab({ p, pkgIdx }: { p: Project; pkgIdx:
                 id: a.id, name: a.name, savedAt: a.savedAt,
                 stages: a.stages.map((s) => ({ id: s.id, name: s.name, ...(s.nameEn ? { nameEn: s.nameEn } : {}), tone: s.tone })),
                 boundaries: a.boundaries as string[],
+                ...(a.starts ? { starts: a.starts } : {}),
               })),
             });
           }}

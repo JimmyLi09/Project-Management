@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { ItemReceipts, ReceivingLog } from './ReceiptLog';
+import { MatBar, MatForm } from './MatChange';
 import { useStore, useWho } from '../store';
 import { canEdit, canEditIn, isFull } from '@/lib/permissions';
 import { clGroupHidden, hasInteriorGroup, interiorAuto, isInteriorGroup } from '@/lib/interior';
@@ -54,6 +55,8 @@ export default function ChecklistTab({ p, scope, onScope, onExport }: {
      展开某一项看它的全部收料历史时记下它的 id。 */
   const [view, setView] = useState<'external' | 'log'>('external');
   const [openRec, setOpenRec] = useState<{ id: string; cell?: string } | null>(null);
+  /* REQ-066: 展开某一项(某一格)的「收到新版本」表单 */
+  const [openMat, setOpenMat] = useState<{ id: string; cell?: string } | null>(null);
   /* REQ-050: 展开某一项的修改记录;改回同步时选以哪一格为准 */
   const [openHist, setOpenHist] = useState<string | null>(null);
   const [syncPick, setSyncPick] = useState<string | null>(null);
@@ -255,6 +258,10 @@ export default function ChecklistTab({ p, scope, onScope, onExport }: {
               </span>
             )}
           </button>
+          {/* REQ-066: 版本(v1、v2 …)+「收到新版本」 */}
+          <MatBar p={p} it={it} c={c} cell={cell} canEd={ed}
+            open={!!openMat && openMat.id === it.id && openMat.cell === cell}
+            onToggle={() => setOpenMat(openMat && openMat.id === it.id && openMat.cell === cell ? null : { id: it.id!, cell })} />
         </div>
 
         {/* ── Date received ── */}
@@ -614,6 +621,11 @@ export default function ChecklistTab({ p, scope, onScope, onExport }: {
                     <ItemReceipts key={`${it.id}:${openRec.cell || ''}`} p={p} item={it.id!} cell={openRec.cell} cellName={openRec.cell ? cellLabel(p, openRec.cell, lang) : undefined}
                       receipts={(openRec.cell ? it.cells?.[openRec.cell]?.receipts : it.receipts) || []} canEd={ed}
                       onClose={() => setOpenRec(null)} />
+                  )}
+                  {/* REQ-066: 已确认的资料收到新版本 → 当场选处理方式 */}
+                  {openMat && openMat.id === it.id && (
+                    <MatForm key={`mat-${it.id}:${openMat.cell || ''}`} p={p} it={it} cell={openMat.cell}
+                      cellName={openMat.cell ? cellLabel(p, openMat.cell, lang) : undefined} onClose={() => setOpenMat(null)} />
                   )}
                   {openHist === it.id && <ItemHistory it={it} onClose={() => setOpenHist(null)} />}
                   </React.Fragment>

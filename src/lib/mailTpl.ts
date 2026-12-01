@@ -1,10 +1,10 @@
-/* ===== REQ-072 · 邮件模板(E1 加的一段、B 本轮修改确认、DC 设计变更 4 种写法)=====
+/* ===== REQ-072 · 邮件模板(E1 加的一段、B 本轮修改确认、DC 设计变更 4 种写法;REQ-066 加:确认节点邮件的一段)=====
    平台带出邮件时用这里的文字:知识库里有对应的那一篇(PD / BD 点「放进知识库去改」生成,文档上带 anchors.tpl)
    就用那一篇的正文,没有就用下面的出厂文字。**改了知识库,平台带出的内容跟着变。**
    正文里的占位:{{名字}} 换成平台给的值;{{#名字}}…{{/名字}} 这一段只在这个值不为空时出现。
    认不出的占位原样留着(PD / BD 写错了一眼能看到)。纯函数,前后端、单元测试都用。 */
 
-export type MailKey = 'E1.round' | 'B' | 'DC.date' | 'DC.absorb' | 'DC.keep' | 'DC.charge';
+export type MailKey = 'E1.round' | 'B' | 'DC.date' | 'DC.absorb' | 'DC.keep' | 'DC.charge' | 'CF.basis';
 
 export interface MailVar { name: string; zh: string; en: string; sample: string }
 export interface MailTpl {
@@ -71,6 +71,17 @@ export const MAIL_TPLS: MailTpl[] = [
     usedZh: '平台在「信息清单 / 排期」里按处理方式带出', usedEn: 'Generated from the checklist / schedule by the handling chosen',
     body: 'Thank you for the updated {{item}} received (rev. {{rev}}). As the confirmed model needs to be reworked, a revised quotation will follow within 48 hours.\n\n感谢发来更新的资料（第 {{rev}} 版）。由于已确认的模型需要重做，我们会在 48 小时内发出调整后的报价。',
     vars: DC_VARS.slice(0, 2),
+  },
+  /* REQ-066:确认节点的邮件里带出「以 X 月 X 日版为准」—— 平台按信息清单列出已确认资料各自最新一版的日期,PM 复制进确认邮件 */
+  {
+    key: 'CF.basis', code: 'CF', zh: '确认节点邮件 · 加一段「以 X 月 X 日版为准」', en: 'Confirmation email · added paragraph “based on the revision dated …”',
+    whenZh: '每个确认节点发确认邮件时，把这一段加进去', whenEn: 'Add this paragraph when sending the confirmation email at each confirmation point',
+    usedZh: '平台在项目「排期」页按信息清单带出，PM 复制', usedEn: 'Generated on the project’s Schedule tab from the checklist; copied by the PM',
+    body: 'This confirmation is based on the following material revisions. Any later revision will be handled as a design change.\n{{materials}}\n\n本次确认以下列资料版本为准；之后再更新的资料按设计变更处理。\n{{materialsZh}}',
+    vars: [
+      V('materials', '已确认的资料（英文），一项一行：资料名 — rev. 第几版（日期）', 'Confirmed materials in English, one per line: name — rev. N (date)', '· Architectural CAD + 3D model — rev. 2 (17-Nov)\n· Landscape plan — rev. 1 (06-Nov)'),
+      V('materialsZh', '已确认的资料（中文），一项一行：资料名 —— 以 X 月 X 日版为准', 'Confirmed materials in Chinese, one per line', '· 建筑 CAD + 3D 模型 —— 以 11 月 17 日版为准（第 2 版）\n· 景观平面 —— 以 11 月 6 日版为准（第 1 版）'),
+    ],
   },
 ];
 export const MAIL_KEYS = MAIL_TPLS.map((t) => t.key);

@@ -24,7 +24,7 @@ import ScheduleTab from './ScheduleTab';
 import ChecklistTab from './ChecklistTab';
 import JobRecordTab from './JobRecordTab';
 import RevisionsTab, { ReasonMeeting } from './RevisionsTab';
-import { ProjectMeetingRisks, ProjectRoundRisks, useProjectMeetingRiskCount, useProjectRoundRiskCount } from '../RiskBoard';
+import { ProjectMatRisks, ProjectMeetingRisks, ProjectRoundRisks, useProjectMatRiskCount, useProjectMeetingRiskCount, useProjectRoundRiskCount } from '../RiskBoard';
 import { clientRounds, needsReasonMeeting } from '@/lib/revisions';
 import ExportOverlay from './ExportOverlay';
 import TransferModal from '../TransferModal';
@@ -758,7 +758,8 @@ function OverviewTab({ p, onSchedule }: { p: Project; onSchedule: (pkg: number) 
   const team = [...new Set(p.packages.flatMap((pk) => pk.schedule.map((r) => r.assignee)).filter(Boolean))];
   const meetRiskN = useProjectMeetingRiskCount(p.id);
   const roundRiskN = useProjectRoundRiskCount(p.id);
-  const openRiskCount = risks.filter((r) => r.key).length + meetPks.length + meetRiskN + roundRiskN;
+  const matRiskN = useProjectMatRiskCount(p.id);   // REQ-066
+  const openRiskCount = risks.filter((r) => r.key).length + meetPks.length + meetRiskN + roundRiskN + matRiskN;
   const dismissedKeys = p.dismissedRisks || [];
 
   return (
@@ -817,6 +818,7 @@ function OverviewTab({ p, onSchedule }: { p: Project; onSchedule: (pkg: number) 
           <ProjectMeetingRisks pid={p.id} />
           {/* REQ-065:本轮意见未发确认 / 重点修改 */}
           <ProjectRoundRisks pid={p.id} />
+          <ProjectMatRisks pid={p.id} />
           {meetPks.map(({ pk, pi }) => (
             <div key={`meet-${pi}`} data-testid="risk-reason-meeting" style={{ display: 'flex', gap: 12, padding: '15px 22px', borderBottom: '1px solid var(--row-line)', alignItems: 'flex-start' }}>
               <span style={{ color: 'var(--warning)', flexShrink: 0, marginTop: 1, display: 'flex' }}><Icon name="alert" size={16} /></span>
@@ -831,7 +833,7 @@ function OverviewTab({ p, onSchedule }: { p: Project; onSchedule: (pkg: number) 
               </div>
             </div>
           ))}
-          {risks.length === 0 && meetPks.length === 0 && meetRiskN === 0 && roundRiskN === 0 && <div style={{ padding: 22, textAlign: 'center', fontSize: 13, color: 'var(--text2)' }}>{t('无逾期与受阻 — 按计划进行。', 'No open risks — on track.')}</div>}
+          {risks.length === 0 && meetPks.length === 0 && meetRiskN === 0 && roundRiskN === 0 && matRiskN === 0 && <div style={{ padding: 22, textAlign: 'center', fontSize: 13, color: 'var(--text2)' }}>{t('无逾期与受阻 — 按计划进行。', 'No open risks — on track.')}</div>}
           {risks.slice(0, 8).map((r, i) => (
             <div key={i} style={{ display: 'flex', gap: 12, padding: '15px 22px', borderBottom: '1px solid var(--row-line)', alignItems: 'flex-start' }}>
               <span style={{ color: r.color, flexShrink: 0, marginTop: 1, display: 'flex' }}><Icon name={r.icon} size={16} /></span>

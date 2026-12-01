@@ -15,7 +15,7 @@ import { useLang } from '@/lib/i18n';
 import { Avatar, Ell, HM, Icon, Pill, TM } from '../ui';
 import type { Project } from '@/lib/types';
 import RevQuoteList from '../RevQuoteList';
-import { MeetingTodos, RoundTodos } from '../RiskBoard';
+import { MatQuoteList, MatTodos, MeetingTodos, RoundTodos } from '../RiskBoard';
 import { blockReason, gateEnforced, missingMeetings } from '@/lib/meetings';
 
 const GRID = '24px 1fr 104px 92px 32px';
@@ -136,9 +136,13 @@ export default function MyTasksView() {
       <MeetingTodos />
       {/* REQ-071 / 065:过了意见截止时间还没汇总发确认的轮 */}
       <RoundTodos />
+      {/* REQ-071 / 066:已确认的资料又来了新版本,还没选处理方式;「保持原日期」第二天客户还没回复 */}
+      <MatTodos />
 
       {/* REQ-063:修改轮标成应收费 → 这个项目的 Sales(没记 Sales 时所有 Sales)48 小时内出 revised quotation */}
       {me.role === 'sales' && <RevQuoteList mode="sales" />}
+      {/* REQ-066:设计变更「另开变更单收费」→ Sales 48 小时内出 revised quotation */}
+      {me.role === 'sales' && <MatQuoteList mode="sales" />}
 
       {(expiring.length > 0 || contacted.length > 0) && (
         <div className="panel clip" style={{ marginBottom: 18, borderColor: 'var(--warning)' }} data-testid="warranty-remind">

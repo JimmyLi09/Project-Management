@@ -14,6 +14,7 @@ import {
   addDays, compareDates, deriveSchedules, STAGE_TONES, type LocalDate,
 } from '@/features/schedule-planner/domain/schedule';
 import { calculateDuration } from '@/features/schedule-planner/domain/duration';
+import { effectiveSchedules } from '@/features/schedule-planner/domain/overlap';
 import type { CalendarSchedule, CalendarStage, ScheduleRow, ServicePackage } from './types';
 
 /* 阶段行 = 日历上的一个阶段。特殊行(里程碑 / 假日横幅)和临时插入的节点(custom,一天的样片 / 加单)不算阶段,
@@ -97,11 +98,12 @@ const keepFull = (full: string | undefined, cut: string, lim: number) =>
   full && cut.length >= lim && full.trim().length > cut.length && full.trim().startsWith(cut) ? full : cut;
 
 /* 周数(行上的 weeks:导出的「周」列、合计用)按日历的单位折:勾了 Exclude Holidays 是 5 个工作日一周,否则 7 天 */
-export function rowsFromCalendar(rows: ScheduleRow[], cal: Pick<CalendarSchedule, 'stages' | 'boundaries' | 'excludeHolidays'>): ToRowsResult {
+export function rowsFromCalendar(rows: ScheduleRow[], cal: Pick<CalendarSchedule, 'stages' | 'boundaries' | 'excludeHolidays' | 'starts'>): ToRowsResult {
   const ex = cal.excludeHolidays !== false;
   const byId = new Map(rows.filter((r) => r.id && isStageRow(r)).map((r) => [r.id!, r] as const));
   const used = new Set<string>();
-  const sched = deriveSchedules(cal.boundaries as LocalDate[], cal.stages.map((s) => ({ ...s })));
+  /* REQ-066:阶段有自己的开始日(cal.starts)时按它写回 —— 待办、KPI、甘特、导出读的都是行上的起止,跟着就认得重合了 */
+  const sched = effectiveSchedules(cal.boundaries as LocalDate[], cal.stages.map((s) => ({ ...s })), cal.starts);
   const out: ScheduleRow[] = cal.stages.map((st, i) => {
     const old = byId.get(st.id);
     if (old) used.add(st.id);

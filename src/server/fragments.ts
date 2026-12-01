@@ -133,6 +133,8 @@ export function trimPackage(pkg: ServicePackage, mode: 'entire' | 'schedule' | '
   delete out.gateRows;
   delete out.gateOverrides;
   delete out.addedAt;
+  /* REQ-066:原计划是原项目的事(日历也去掉了,重合不会带过来) */
+  delete out.plan0;
   if (mode === 'checklist') out.schedule = [];
   /* Job Record never rides along: its fields (尺寸/链接/安装日期/保修) belong to
      one physical job and would show up as stale rows in Project Registers. */
