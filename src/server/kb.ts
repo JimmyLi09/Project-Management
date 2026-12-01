@@ -4,7 +4,7 @@ import {
   deleteKbFile, getDb, getKbDoc, insertKbDoc, insertKbFile, insertKbVersion,
   listKbDocs, listKbVersions, updateKbDoc, type KbRow,
 } from './db';
-import { KB_CATEGORIES, type KbAttachment, type KbCategory, type KbDoc, type KbVersion } from '@/lib/kb';
+import { KB_CATEGORIES, type KbAttachment, type KbCategory, type KbDoc, type KbExample, type KbVersion } from '@/lib/kb';
 import { SVC } from '@/lib/templates';
 import { STAGES } from '@/lib/templates';
 import { bizSecError } from '@/lib/bizMap';
@@ -19,7 +19,7 @@ const CATS = new Set(KB_CATEGORIES.map((c) => c[0]));
 const jparse = <T,>(s: string, d: T): T => { try { return JSON.parse(s) as T; } catch { return d; } };
 
 export function rowToDoc(r: KbRow, mapId: string | null = mapDocId(getDb())): KbDoc {
-  const a = jparse<{ svc?: string[]; stage?: string[] }>(r.anchors, {});
+  const a = jparse<{ svc?: string[]; stage?: string[]; tpl?: string; example?: KbExample }>(r.anchors, {});
   return {
     biz: r.biz || null, sec: r.sec || null,
     ...(mapId && r.id === mapId ? { isMap: true } : {}),
@@ -27,7 +27,7 @@ export function rowToDoc(r: KbRow, mapId: string | null = mapDocId(getDb())): Kb
     category: (CATS.has(r.category as KbCategory) ? r.category : 'other') as KbCategory,
     tags: jparse<string[]>(r.tags, []),
     body: r.body,
-    anchors: { svc: a.svc || [], stage: a.stage || [] },
+    anchors: { svc: a.svc || [], stage: a.stage || [], ...(a.tpl ? { tpl: a.tpl } : {}), ...(a.example ? { example: a.example } : {}) },
     attachments: jparse<KbAttachment[]>(r.attachments, []),
     version: r.version,
     updatedAt: r.updated_at, updatedBy: r.updated_by,
@@ -45,6 +45,18 @@ export const oneDocWithPreviews = (id: string): KbDoc | undefined => {
 export const versionsOf = (id: string): KbVersion[] =>
   listKbVersions(id).map((v) => ({ version: v.version, title: v.title, body: v.body, summary: v.summary, at: v.at, by: v.by }));
 
+const cleanExample = (x: unknown): KbExample | null => {
+  const e = (x || {}) as { project?: unknown; note?: unknown };
+  const project = String(e.project ?? '').trim().slice(0, 120), note = String(e.note ?? '').trim().slice(0, 500);
+  return project || note ? { project, note } : null;
+};
+/* 保存时:邮件模板的标记(tpl)一直留着;项目例子没带就留原来的 */
+export function keepAnchors(curJson: string, c: { anchors: { svc: string[]; stage: string[] }; hasExample: boolean; example: KbExample | null }) {
+  const old = jparse<{ tpl?: string; example?: KbExample }>(curJson, {});
+  const example = c.hasExample ? c.example : old.example || null;
+  return { ...c.anchors, ...(old.tpl ? { tpl: old.tpl } : {}), ...(example ? { example } : {}) };
+}
+
 export interface DocInput {
   title?: unknown; titleEn?: unknown; category?: unknown; tags?: unknown;
   body?: unknown; anchors?: unknown; summary?: unknown;
@@ -57,7 +69,7 @@ export function clean(inp: DocInput) {
   const title = String(inp.title ?? '').trim().slice(0, 200);
   const body = String(inp.body ?? '');
   if (body.length > MAX_BODY) throw new Error('正文过长(上限 40 万字符)');
-  const a = (inp.anchors || {}) as { svc?: unknown; stage?: unknown };
+  const a = (inp.anchors || {}) as { svc?: unknown; stage?: unknown; example?: unknown };
   const stageKeys = new Set<string>(STAGES.map((s) => s[0] as string));
   /* REQ-061:业务 × 板块。非「总览」只能 B / C / D,不合法就拒(前端也选不到) */
   const hasBiz = 'biz' in inp || 'sec' in inp;
@@ -76,19 +88,23 @@ export function clean(inp: DocInput) {
       svc: (Array.isArray(a.svc) ? a.svc : []).map(String).filter((s) => !!SVC[s]).slice(0, 20),
       stage: (Array.isArray(a.stage) ? a.stage : []).map(String).filter((s) => stageKeys.has(s)).slice(0, 20),
     },
+    /* REQ-072:「重点注意」的项目例子。没带 example 这个键 = 不改;带了空的 = 去掉 */
+    hasExample: 'example' in a,
+    example: cleanExample(a.example),
     summary: String(inp.summary ?? '').trim().slice(0, 200),
   };
 }
 
-export function createDoc(inp: DocInput, by: string): KbDoc {
+/* tpl 只由服务端给(邮件模板「放进知识库」时),浏览器传来的不认 */
+export function createDoc(inp: DocInput, by: string, tpl?: string, at?: number): KbDoc {
   const c = clean(inp);
   if (!c.title) throw new Error('文档标题不能为空');
-  const now = Date.now();
+  const now = at ?? Date.now();
   const row: KbRow = {
     id: 'kb' + now.toString(36) + Math.random().toString(36).slice(2, 7),
     title: c.title, title_en: c.titleEn, category: c.category,
     tags: JSON.stringify(c.tags), body: c.body,
-    anchors: JSON.stringify(c.anchors), attachments: '[]',
+    anchors: JSON.stringify({ ...c.anchors, ...(c.example ? { example: c.example } : {}), ...(tpl ? { tpl } : {}) }), attachments: '[]',
     version: 1, updated_at: now, updated_by: by, created_at: now, created_by: by,
     biz: c.biz, sec: c.sec,
   };
@@ -111,7 +127,7 @@ export function saveDoc(id: string, inp: DocInput, by: string): KbDoc {
   const row: KbRow = {
     ...cur,
     title: c.title, title_en: c.titleEn, category: c.category,
-    tags: JSON.stringify(c.tags), body: c.body, anchors: JSON.stringify(c.anchors),
+    tags: JSON.stringify(c.tags), body: c.body, anchors: JSON.stringify(keepAnchors(cur.anchors, c)),
     version, updated_at: now, updated_by: by,
     ...(c.hasBiz ? { biz: c.biz, sec: c.sec } : {}),
   };

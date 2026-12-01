@@ -21,7 +21,9 @@ import { localDay } from '@/lib/localDate';
    REQ-037 的 KPI 规则是本页第二个标签页。 */
 export default function RulesView() {
   const { t } = useLang();
-  const [tab, setTab] = useState<'points' | 'kpi' | 'meet' | 'vision'>('points');
+  const { view } = useStore();
+  /* REQ-072:知识库「会议议程」的「去改模板」带 sub = 'meet' 进来,直接到交接会议页签 */
+  const [tab, setTab] = useState<'points' | 'kpi' | 'meet' | 'vision'>(view.sub === 'meet' ? 'meet' : 'points');
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       <div className="detail-tabs" style={{ borderTop: 'none' }}>

@@ -69,10 +69,10 @@ test('业务:9 个,前 8 个是地图上的标签;平台里每个业务都归到
   for (const b of KB_BIZ) { assert.ok(b.zh && b.en, '业务名中英都有'); assert.match(b.color, /^#[0-9A-F]{6}$/i); }
 });
 
-test('板块:A – I;非「总览」只有 B / C / D;中英文案齐', () => {
-  assert.deepEqual(KB_SECS.map((s) => s.key), ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I']);
-  assert.deepEqual(secsFor('overview'), ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I']);
-  for (const b of KB_BIZ.filter((x) => x.key !== 'overview')) assert.deepEqual(secsFor(b.key), ['B', 'C', 'D']);
+test('板块:A – I(REQ-072 起多一个 W 重点注意);非「总览」只有 B / C / D + W;中英文案齐', () => {
+  assert.deepEqual(KB_SECS.map((s) => s.key), ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'W']);
+  assert.deepEqual(secsFor('overview'), ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'W']);
+  for (const b of KB_BIZ.filter((x) => x.key !== 'overview')) assert.deepEqual(secsFor(b.key), ['B', 'C', 'D', 'W']);
   for (const s of KB_SECS) assert.ok(s.zh && s.en && s.what && s.whatEn);
   assert.ok(isBiz('led') && !isBiz('LED') && !isBiz('') && !isBiz(null));
   assert.ok(isSec('A') && !isSec('a') && !isSec('J'));

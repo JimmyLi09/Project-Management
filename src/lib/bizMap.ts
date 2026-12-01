@@ -4,7 +4,8 @@
    key 和地图里的标签 id(#persp、#anim …)一样,首页切换地图就靠它。 */
 
 export type KbBiz = 'overview' | 'persp' | 'anim' | 'model' | 'digital' | 'saleskit' | 'led' | 'control' | 'other';
-export type KbSec = 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G' | 'H' | 'I';
+/* REQ-072:W =「重点注意」—— 容易出错的地方,和流程分开放;每个业务一页,另有一页「所有业务通用」(总览 / 通用 × W) */
+export type KbSec = 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G' | 'H' | 'I' | 'W';
 
 export interface BizDef {
   key: KbBiz;
@@ -28,7 +29,7 @@ export const KB_BIZ: BizDef[] = [
     svcs: ['website', 'drone', 'brochure', 'video', 'interior', 'renovation', 'lightbox', 'pv', 'others'], onMap: false },
 ];
 
-export interface SecDef { key: KbSec; zh: string; en: string; overviewOnly: boolean; what: string; whatEn: string }
+export interface SecDef { key: KbSec; zh: string; en: string; overviewOnly: boolean; what: string; whatEn: string; watch?: boolean }
 
 export const KB_SECS: SecDef[] = [
   { key: 'A', zh: '成员架构', en: 'Team structure', overviewOnly: true, what: '公司架构、深圳制作团队名单、团队 × 业务对照', whatEn: 'Company structure, Shenzhen production team, team × service map' },
@@ -40,7 +41,10 @@ export const KB_SECS: SecDef[] = [
   { key: 'G', zh: '员工培训', en: 'Staff training', overviewOnly: true, what: 'PM 分级、6 个月课程、新人第一个月', whatEn: 'PM levels, 6-month curriculum, a new joiner\'s first month' },
   { key: 'H', zh: '新技术 / 信息收集', en: 'New tech + info scouting', overviewOnly: true, what: '技术雷达、素材库收集', whatEn: 'Tech radar, asset library scouting' },
   { key: 'I', zh: '改进方案', en: 'Improvement plan', overviewOnly: true, what: '30 / 60 / 90 天改进项和负责人', whatEn: '30 / 60 / 90-day improvements and owners' },
+  { key: 'W', zh: '重点注意', en: 'Watch-outs', overviewOnly: false, watch: true, what: '出过问题、最容易错的地方;一条一条写,可以挂一个项目例子。流程里不写注意事项,都放这里', whatEn: 'Where things have gone wrong and are easiest to get wrong; one item each, optionally with a project example. Kept apart from the flow' },
 ];
+export const WATCH_SEC: KbSec = 'W';
+export const isWatchSec = (k: string | null | undefined) => k === WATCH_SEC;
 
 export const BIZ_KEYS = KB_BIZ.map((b) => b.key);
 export const SEC_KEYS = KB_SECS.map((s) => s.key);
@@ -56,12 +60,12 @@ export function bizOfSvc(svc: string): KbBiz {
   return (KB_BIZ.find((b) => b.svcs.includes(svc))?.key) || 'other';
 }
 
-/* 这个业务能选的板块:总览 A – I;其余业务只有 B / C / D */
+/* 这个业务能选的板块:总览 A – I + W;其余业务只有 B / C / D + W(重点注意) */
 export const secsFor = (biz: string | null | undefined): KbSec[] =>
   biz === 'overview' ? [...SEC_KEYS] : KB_SECS.filter((s) => !s.overviewOnly).map((s) => s.key);
 
 /* 业务 / 板块组合是否合法;合法返回 null,不合法返回中英两句的原因。
-   都空 = 未归类(老文档);只有板块没有业务不行;非「总览」只能 B / C / D。 */
+   都空 = 未归类(老文档);只有板块没有业务不行;非「总览」只能 B / C / D / W。 */
 export function bizSecError(biz: unknown, sec: unknown): string | null {
   const b = biz == null || biz === '' ? null : biz;
   const s = sec == null || sec === '' ? null : sec;
@@ -69,7 +73,7 @@ export function bizSecError(biz: unknown, sec: unknown): string | null {
   if (s !== null && !isSec(s)) return '板块不对 / Unknown section';
   if (b === null && s !== null) return '先选业务,再选板块 / Pick a service before a section';
   if (b !== null && s !== null && !secsFor(b).includes(s as KbSec)) {
-    return `「${bizName(b, 'zh')}」只能选板块 B / C / D;A、E – I 只放在「总览 / 通用」 / “${bizName(b, 'en')}” only takes sections B / C / D — A and E – I live under Overview`;
+    return `「${bizName(b, 'zh')}」只能选板块 B / C / D / W(重点注意);A、E – I 只放在「总览 / 通用」 / “${bizName(b, 'en')}” only takes sections B / C / D / W (watch-outs) — A and E – I live under Overview`;
   }
   return null;
 }
