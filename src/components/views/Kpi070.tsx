@@ -288,6 +288,7 @@ export function QualityBoard({ period, standalone }: { period?: { from: string; 
   if (err) return <div className="panel" style={{ padding: 28, color: 'var(--danger)' }} data-testid="kq-error">{err}</div>;
   if (!b) return <div className="panel" style={{ padding: 30, textAlign: 'center', color: 'var(--text2)', fontSize: 13 }}>{t('加载中…', 'Loading…')}</div>;
   const open = rows.find((r) => r.name === openName) || null;
+  const ex = rows.find((r) => r.total !== null) || null;
   const ownOnly = b.me.scope === 'own';
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }} data-testid="kq-board" data-scope={b.me.scope}>
@@ -318,6 +319,16 @@ export function QualityBoard({ period, standalone }: { period?: { from: string; 
                 <div key={i} style={{ border: '1px solid var(--border)', borderRadius: 10, padding: '10px 12px' }}><div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--navy900)' }}>{i + 1}. {a}</div><div style={{ ...sub, marginTop: 4, lineHeight: 1.6 }}>{c}</div></div>
               ))}
             </div>
+            {/* 算一遍:拿这个周期里质量分最高的那个人(PM 自己看 = 他自己)当例子 */}
+            {ex && (
+              <div data-testid="kq-example" style={{ marginTop: 10, border: '1px dashed var(--border)', borderRadius: 10, padding: '10px 12px', fontSize: 12.5, lineHeight: 1.9 }}>
+                <b style={{ color: 'var(--navy900)' }}>{t(`算一遍 · 以 ${ex.name} 为例`, `Worked example · ${ex.name}`)}</b>
+                <div>{ex.parts.filter((x) => x.score !== null).map((x, i) => (
+                  <span key={x.key}>{i ? ' ＋ ' : ''}{qName(x.key, lang)} <b className="tnum">{x.score}</b> × {x.used}% = <b className="tnum">{x.pts}</b></span>
+                ))} ＝ <b className="tnum" style={{ color: qColor(ex.total, b.q) }}>{t(`质量分 ${ex.total}`, `quality score ${ex.total}`)}</b></div>
+                {ex.parts.some((x) => x.score === null) && <div style={sub}>{t(`${ex.parts.filter((x) => x.score === null).map((x) => qName(x.key, 'zh')).join('、')}这期没有数据，不计，权重按比例分给其余几项。`, `${ex.parts.filter((x) => x.score === null).map((x) => qName(x.key, 'en')).join(', ')}: no data in this period, left out; the weight is shared among the rest.`)}</div>}
+              </div>
+            )}
             <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 10, fontSize: 12 }}>
               {REVIEW_RESULTS.map((x) => <span key={x.key}><span className="badge" style={{ background: x.bg, color: x.fg, fontWeight: 700 }}>{lang === 'zh' ? x.zh : x.en}</span> <span style={sub}>{lang === 'zh' ? x.ruleZh : x.ruleEn}</span></span>)}
             </div>
