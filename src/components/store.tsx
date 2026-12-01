@@ -19,7 +19,7 @@ import { formalProjects, isClosedApproach } from '@/lib/approach';
 import { useLang } from '@/lib/i18n';
 
 export interface View {
-  name: 'overview' | 'projects' | 'team' | 'mytasks' | 'dupdate' | 'stats' | 'contacts' | 'finance' | 'registers' | 'avhome' | 'avconfig' | 'avcostquote' | 'avlibrary' | 'avinquiry' | 'ledingest' | 'ledstudio' | 'prjstudio' | 'elvstudio' | 'pvstudio' | 'avcost' | 'avquote' | 'avcases' | 'avprices' | 'users' | 'templates' | 'rules' | 'knowledge' | 'training' | 'kpi' | 'project';
+  name: 'overview' | 'projects' | 'team' | 'mytasks' | 'dupdate' | 'stats' | 'contacts' | 'finance' | 'registers' | 'avhome' | 'avconfig' | 'avcostquote' | 'avlibrary' | 'avinquiry' | 'ledingest' | 'ledstudio' | 'prjstudio' | 'elvstudio' | 'pvstudio' | 'avcost' | 'avquote' | 'avcases' | 'avprices' | 'users' | 'templates' | 'rules' | 'knowledge' | 'training' | 'teamtrain' | 'kpi' | 'project';
   pid?: string;
   tab?: 'overview' | 'schedule' | 'checklist' | 'jobrecord' | 'revisions';   // REQ-063:修改记录
   pkg?: number;
@@ -58,7 +58,7 @@ export const normalizeView = (v: View): View => {
 
 /* 进入这些页面时网址带上当前 AV 项目 */
 export const AV_FLOW_VIEWS: View['name'][] = ['avinquiry', 'ledingest', 'avconfig', 'avcostquote'];
-const VIEW_NAMES = new Set<string>(['overview', 'projects', 'team', 'mytasks', 'dupdate', 'stats', 'contacts', 'finance', 'registers', 'avhome', 'avconfig', 'avcostquote', 'avlibrary', 'avinquiry', 'ledingest', 'ledstudio', 'prjstudio', 'elvstudio', 'pvstudio', 'avcost', 'avquote', 'avcases', 'avprices', 'users', 'templates', 'rules', 'knowledge', 'training', 'kpi', 'project']);
+const VIEW_NAMES = new Set<string>(['overview', 'projects', 'team', 'mytasks', 'dupdate', 'stats', 'contacts', 'finance', 'registers', 'avhome', 'avconfig', 'avcostquote', 'avlibrary', 'avinquiry', 'ledingest', 'ledstudio', 'prjstudio', 'elvstudio', 'pvstudio', 'avcost', 'avquote', 'avcases', 'avprices', 'users', 'templates', 'rules', 'knowledge', 'training', 'teamtrain', 'kpi', 'project']);
 
 export function viewToQuery(v: View, avProject: string): string {
   const q = new URLSearchParams();

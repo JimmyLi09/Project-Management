@@ -16,7 +16,7 @@ import { useLang } from '@/lib/i18n';
 import { Avatar, Ell, HM, Icon, Pill, TM } from '../ui';
 import type { Project } from '@/lib/types';
 import RevQuoteList from '../RevQuoteList';
-import { MatQuoteList, MatTodos, MeetingTodos, RoundTodos } from '../RiskBoard';
+import { MatQuoteList, MatTodos, MeetingTodos, RoundTodos, TeamTrainTodos } from '../RiskBoard';
 import { blockReason, gateEnforced, missingMeetings } from '@/lib/meetings';
 
 const GRID = '24px 1fr 104px 92px 32px';
@@ -139,6 +139,8 @@ export default function MyTasksView() {
       <RoundTodos />
       {/* REQ-071 / 066:已确认的资料又来了新版本,还没选处理方式;「保持原日期」第二天客户还没回复 */}
       <MatTodos />
+      {/* REQ-069:团队培训规划的负责人 —— 待回复的要求、要交的每月反馈、每季度第一周向 WB 讲进展和计划 */}
+      <TeamTrainTodos />
 
       {/* REQ-063:修改轮标成应收费 → 这个项目的 Sales(没记 Sales 时所有 Sales)48 小时内出 revised quotation */}
       {me.role === 'sales' && <RevQuoteList mode="sales" />}

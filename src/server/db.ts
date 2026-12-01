@@ -19,6 +19,7 @@ import { hw053, migrateProject053, report053, type Mig053Entry } from '@/lib/mig
 import { closeUserSessions, ensureUsageTables, pruneUsage } from './usageStore';
 import { ensureKb061, importMapIfMissing } from './kbStore';
 import { ensure062, ensure068, prefillPmLevels, rename068, seed062 } from './trainStore';
+import { ensure069, markSince069, rename069 } from './teamTrain';
 import { APPROVE_058, apply058, LEGACY_058, MIG_058, plan058, report058, SYN_KEY as SYN_KEY_058 } from '@/lib/mig058';
 import { isApproach } from '@/lib/approach';
 import { applyMig054, approachFails, MIG054_DEFAULT_IDS, planMig054, report054 } from '@/lib/mig054';
@@ -1055,6 +1056,9 @@ function migrateSchema(d: Database.Database) {
   ensure062(d);
   /* REQ-068: 出关考核 —— 只加 4 张表(综合笔试、评审打分、试用期状态和记录),见 trainStore.ts */
   ensure068(d);
+  /* REQ-069: 团队培训规划 —— 只加 4 张表(要求、计划、每月反馈、季度汇报),并记下上线时间(从这个月起才要交反馈) */
+  ensure069(d);
+  try { markSince069(d, Date.now()); } catch (e) { console.warn('[REQ-069] 记上线时间失败:', e); }
   /* REQ-037: KPI 规则。和积分规则同一套做法 —— 只增不改,带生效日。 */
   d.exec(`CREATE TABLE IF NOT EXISTS kpi_rules (
     version INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1723,6 +1727,7 @@ function propagateRename(oldName: string, newName: string) {
     d.prepare('UPDATE skill_log SET user = ? WHERE user = ?').run(newName, oldName);
     d.prepare('UPDATE users SET mentor = ? WHERE mentor = ?').run(newName, oldName);
     rename068(d, oldName, newName);   // REQ-068:综合笔试、试用期状态、评审打分、带教人 / 评审人名单
+    rename069(d, oldName, newName);   // REQ-069:团队培训的负责人、谁提的要求、新加坡计划里的人
     const cr = d.prepare("SELECT value FROM tr_config WHERE key = 'courses'").get() as { value: string } | undefined;
     if (cr && cr.value.includes(JSON.stringify(oldName))) {
       try {

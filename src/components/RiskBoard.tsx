@@ -13,9 +13,12 @@
    · 待办里还有:选了「保持原日期」第二天客户还没回复;选了「另开变更单收费」Sales 48 小时内出 revised quotation。
    REQ-067 加的:
    · 没有后备 PM —— 标准 / 复杂项目没有指定后备 PM,合成一条显示个数;上线前的老项目还没定复杂度的一并列出(只有 PD / BD 看到)。
+   REQ-069 加的(最后一种):
+   · 培训要求未回复 / 培训反馈未交 —— 团队培训规划里,负责人超过 N 个工作日(默认 5)没回复要求,或过了每月 N 号(默认 5)没交上个月的反馈;
+     回复 / 交了以后消失。PD / BD 看两块的,负责人看自己那一块的;负责人的「我的待办」里同时有对应的待办。点一下跳到团队培训规划那一块。
    一个项目一行(同一个项目缺几次会议合在一起写)。
    看得到哪些项目跟着项目列表走:PM 只有自己的项目,PD / BD(含 FW)、Sales 全部。点一下跳到项目的排期页。 */
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useStore } from './store';
 import { useLang } from '@/lib/i18n';
 import { meetingAlerts, meetingTodos, type MeetingAlert } from '@/lib/meetings';
@@ -23,6 +26,7 @@ import { dueText, roundAlerts, roundTodos, statusIdx, STATUS, type RoundAlert } 
 import { matAlerts, matQuoteTodos, matTodos, shortDay, type MatAlert } from '@/lib/delays';
 import { canQuoteRev, isFull } from '@/lib/permissions';
 import { teamAlerts } from '@/lib/team067';
+import { blockName, monthLabel, quarterLabel, type TpAlert, type TpTodo } from '@/lib/teamTrain';
 import { projectSales } from '@/lib/revisions';
 import { svcName } from '@/lib/templates';
 import { fmtDate, parseISO } from '@/lib/project';
@@ -102,6 +106,45 @@ function groupAlerts(alerts: MeetingAlert[]): Group[] {
   return out.sort((a, b) => rank[a.type] - rank[b.type]);
 }
 
+/* REQ-069:团队培训规划的提醒和待办(服务器按人给:PD / BD 两块都有,负责人只有自己那一块,其他人是空的) */
+interface TpAlertData { risks: TpAlert[]; todos: TpTodo[]; replyDays: number; feedbackDay: number }
+function useTpAlerts(): TpAlertData | null {
+  const [d, setD] = useState<TpAlertData | null>(null);
+  useEffect(() => {
+    let alive = true;
+    fetch('/api/team-training/alerts').then((r) => (r.ok ? r.json() : null)).then((j) => { if (alive && j?.risks) setD(j as TpAlertData); }).catch(() => {});
+    return () => { alive = false; };
+  }, []);
+  return d;
+}
+const months = (ms: string[] | undefined, lang: 'zh' | 'en') => (ms || []).map((m) => monthLabel(m, lang)).join(lang === 'zh' ? '、' : ', ');
+function tpLine(a: TpAlert, d: TpAlertData, lang: 'zh' | 'en', t: T) {
+  if (a.type === 'feedback') return t(`${months(a.months, 'zh')}的反馈过了 ${d.feedbackDay} 号还没交`, `Feedback for ${months(a.months, 'en')} was due by the ${d.feedbackDay}th and is not in`);
+  const day = a.at ? fmtDate(new Date(a.at)) : '';
+  return t(`${a.n} 条要求超过 ${d.replyDays} 个工作日没回复；最久的一条是 ${a.by} ${day} 提的，已超 ${a.over} 个工作日`,
+    `${a.n} request(s) unanswered for more than ${d.replyDays} working days; the oldest is from ${a.by} (${day}), ${a.over} working day(s) overdue`);
+}
+function TpRows({ d }: { d: TpAlertData }) {
+  const { setView } = useStore();
+  const { lang, t } = useLang();
+  return (
+    <>
+      {d.risks.map((a) => (
+        <div key={`tp-${a.block}-${a.type}`} className="row-hover" data-testid="risk-item" data-type={`tp-${a.type}`} data-block={a.block}
+          style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 22px', borderTop: '1px solid var(--row-line)', cursor: 'pointer' }}
+          onClick={() => setView({ name: 'teamtrain', sub: a.block })}>
+          <span className="badge" style={{ flexShrink: 0, background: '#fde4e4', color: '#b91c1c' }}>{a.type === 'reply' ? t('培训要求未回复', 'Training request not answered') : t('培训反馈未交', 'Training feedback not submitted')}</span>
+          <div style={{ minWidth: 0, flex: 1 }}>
+            <Ell style={{ fontSize: 13, fontWeight: 600, color: 'var(--navy900)' }}>{t('团队培训规划', 'Team training plan')} · {blockName(a.block, lang)} · {t('负责人', 'Owner')} {a.owner || t('还没指定', 'not set')}</Ell>
+            <div style={{ fontSize: 11.5, color: 'var(--text2)' }} data-testid="tp-alert-text">{tpLine(a, d, lang, t)}</div>
+          </div>
+          <span style={{ fontSize: 12, color: 'var(--info)', flexShrink: 0 }}>{a.type === 'reply' ? t('去回复 →', 'Reply →') : t('去看 →', 'Open →')}</span>
+        </div>
+      ))}
+    </>
+  );
+}
+
 /* REQ-067:没有后备 PM / 还没定复杂度(只有 PD / BD) */
 function TeamRow() {
   const { projects, me, setView } = useStore();
@@ -144,10 +187,12 @@ export function RiskBoard() {
   const rounds = useRoundAlerts();
   const matAll = useMatAlerts();
   const mats = useMemo(() => matAll.filter((a) => a.type === 'new'), [matAll]);
+  const tp = useTpAlerts();
+  const tpN = tp ? tp.risks.length : 0;
   const [all, setAll] = useState(false);
-  if (!groups.length && !rounds.length && !mats.length && !teamN) return null;
-  const hard = groups.filter((g) => g.type !== 'soft').length + rounds.length + mats.length;
-  const total = groups.length + rounds.length + mats.length + teamN;
+  if (!groups.length && !rounds.length && !mats.length && !teamN && !tpN) return null;
+  const hard = groups.filter((g) => g.type !== 'soft').length + rounds.length + mats.length + tpN;
+  const total = groups.length + rounds.length + mats.length + teamN + tpN;
   const matsShown = all ? mats : mats.slice(0, 8);
   const roundsShown = all ? rounds : rounds.slice(0, Math.max(0, 8 - matsShown.length));
   const shown = all ? groups : groups.slice(0, Math.max(0, 8 - matsShown.length - roundsShown.length));
@@ -159,6 +204,7 @@ export function RiskBoard() {
         </span>
       </div>
       <TeamRow />
+      {tp && tpN > 0 && <TpRows d={tp} />}
       {matsShown.map((a) => (
         <div key={`m-${a.c.id}`} className="row-hover" data-testid="risk-item" data-type="mat-new" data-pid={a.p.id}
           style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 22px', borderTop: '1px solid var(--row-line)', cursor: 'pointer' }}
@@ -209,7 +255,7 @@ export function RiskBoard() {
           </div>
         );
       })}
-      {total > 8 && (
+      {total - teamN - tpN > 8 && (
         <div style={{ padding: '9px 22px', borderTop: '1px solid var(--row-line)' }}>
           <button style={{ fontSize: 12, color: 'var(--info)' }} data-testid="risk-more" onClick={() => setAll(!all)}>
             {all ? t('收起', 'Show fewer') : t(`展开全部 ${total} 条`, `Show all ${total}`)}
@@ -439,3 +485,43 @@ export function ProjectMatRisks({ pid }: { pid: string }) {
   );
 }
 export const useProjectMatRiskCount = (pid: string) => useMatAlerts().filter((a) => a.p.id === pid && a.type !== 'quote').length;
+
+/* REQ-069 · 我的待办(只有负责人有):待回复的要求、要交的每月反馈、每季度第一周向 WB 讲上季度进展和本季度计划 */
+export function TeamTrainTodos() {
+  const { setView } = useStore();
+  const { lang, t } = useLang();
+  const d = useTpAlerts();
+  if (!d || !d.todos.length) return null;
+  const text = (x: TpTodo): [string, string] => {
+    if (x.type === 'reply') return [t(`回复培训要求 · ${blockName(x.block, 'zh')}`, `Reply to training requests · ${blockName(x.block, 'en')}`),
+      t(`${x.n} 条要求待回复（${d.replyDays} 个工作日内）${x.late ? ' · 已有超期的' : ''}`, `${x.n} request(s) waiting for a reply (within ${d.replyDays} working days)${x.late ? ' · some are overdue' : ''}`)];
+    if (x.type === 'feedback') return [t(`交每月反馈 · ${blockName(x.block, 'zh')}`, `Submit monthly feedback · ${blockName(x.block, 'en')}`),
+      t(`${months(x.months, 'zh')}的反馈${x.late ? `已过 ${d.feedbackDay} 号还没交` : `请在 ${x.due ? `${Number(x.due.slice(5, 7))}/${Number(x.due.slice(8, 10))}` : `${d.feedbackDay} 号`} 前交`}：做了什么 · 效果 · 问题 · 下月计划`,
+        `Feedback for ${months(x.months, 'en')} ${x.late ? `was due by the ${d.feedbackDay}th` : `is due by ${x.due ? `${Number(x.due.slice(5, 7))}/${Number(x.due.slice(8, 10))}` : `the ${d.feedbackDay}th`}`}: what was done · effect · issues · next month`)];
+    return [t(`向 WB 讲上季度进展和本季度计划 · ${blockName(x.block, 'zh')}`, `Present last quarter's progress and this quarter's plan to WB · ${blockName(x.block, 'en')}`),
+      t(`${x.quarter ? quarterLabel(x.quarter, 'zh') : ''}第一周，15 分钟；讲完在团队培训规划里点「已讲」${x.late ? ' · 第一周已过' : ''}`, `First week of ${x.quarter ? quarterLabel(x.quarter, 'en') : 'the quarter'}, 15 minutes; then mark it done on the team training page${x.late ? ' · the first week has passed' : ''}`)];
+  };
+  return (
+    <div className="panel clip" style={{ marginBottom: 18, borderColor: '#f0d9a8' }} data-testid="tp-todos">
+      <div className="panel-head" style={{ background: '#fbf3e6' }}>
+        <span className="panel-title"><Icon name="flag" style={{ color: 'var(--bronze)' }} />{t('团队培训规划', 'Team training plan')}
+          <span className="badge" style={{ background: 'var(--bronze)', color: '#fff', marginLeft: 6 }}>{d.todos.length}</span>
+        </span>
+      </div>
+      {d.todos.map((x) => {
+        const [title, sub] = text(x);
+        return (
+          <div key={`${x.block}-${x.type}`} className="row-hover" data-testid="tp-todo" data-type={x.type} data-block={x.block} data-late={x.late ? '1' : '0'}
+            style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 20px', borderTop: '1px solid var(--row-line)', cursor: 'pointer' }}
+            onClick={() => setView({ name: 'teamtrain', sub: x.block })}>
+            <div style={{ minWidth: 0, flex: 1 }}>
+              <Ell style={{ fontSize: 13, fontWeight: 600, color: 'var(--navy900)' }}>{title}</Ell>
+              <div style={{ fontSize: 11.5, color: x.late ? 'var(--danger)' : 'var(--text2)' }}>{sub}</div>
+            </div>
+            <Icon name="back" size={15} style={{ transform: 'rotate(180deg)', color: 'var(--text2)' }} />
+          </div>
+        );
+      })}
+    </div>
+  );
+}
