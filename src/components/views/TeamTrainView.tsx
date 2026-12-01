@@ -148,7 +148,7 @@ function BlockPanel({ b, block, run }: { b: TpBundle; block: Block; run: (body: 
               </div>
               <div style={{ fontSize: 11.5, color: 'var(--text2)' }} data-testid="tp-tile-target">
                 {m.target === null ? t('目标:PD / BD 还没填', 'Target: not set by PD / BD yet') : `${t('目标', 'Target')} ${def.op === '<=' ? '≤' : '≥'} ${m.target}${unit === '%' ? '%' : ''}`}
-                {m.value === null && (def.dep === '070' ? t(' · KPI 质量分按原因计算上线后显示', ' · shown once the cause-based quality KPI is live') : t(' · 这个季度还没有出图记录', ' · no outputs recorded this quarter'))}
+                {m.value === null && (m.key === 'quality' ? t(' · 这个季度还没有算得出质量分的 PM', ' · no PM has a quality score this quarter yet') : t(' · 这个季度还没有出图记录', ' · no outputs recorded this quarter'))}
               </div>
             </div>
           );

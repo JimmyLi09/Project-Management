@@ -20,6 +20,7 @@ import { localDay } from '@/lib/localDate';
 import type { Project, ServicePackage } from '@/lib/types';
 import type { KbDoc } from '@/lib/kb';
 import { FEE_STYLE } from './RevisionsTab';
+import MailTick from './MailTick070';
 
 const RED = '#b91c1c';
 const addDays = (day: string, n: number) => { const d = new Date(`${day}T12:00:00`); d.setDate(d.getDate() + n); return localDay(d); };
@@ -243,6 +244,10 @@ function RoundCard({ p, pk, pi, r, round, rules, e5, last, open, onToggle }: {
               {e5
                 ? <button data-testid="round-e5-link" style={{ color: 'var(--info)', textDecoration: 'underline' }} onClick={() => setView({ name: 'knowledge', sub: `doc:${e5.id}` })}>{t('看模板', 'Open template')}</button>
                 : <span style={{ color: 'var(--text2)' }}>{t('（知识库里还没有标题含「E5」的邮件模板）', '(no knowledge-base doc with “E5” in its title yet)')}</span>}
+              {/* REQ-070:发完勾「已发」 */}
+              <div style={{ marginTop: 6 }}>
+                <MailTick mail="E5" tick={r.e5} can={can} onChange={(on) => act({ type: 'mailTick', mail: 'E5', pkg: pi, id: r.id, on }, on ? t('已记下 E5 已发', 'E5 marked as sent') : t('已取消', 'Unticked'))} />
+              </div>
             </div>
           )}
           {/* 收费轮:报价状态(Sales、PD / BD) */}

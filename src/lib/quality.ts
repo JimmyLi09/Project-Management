@@ -4,6 +4,7 @@
      闸门准时率   确认节点按时完成的比例。确认节点 = 这份业务排期里标了冻结点的阶段;一个都没标的业务(效果图、动画这类
                   按日期排的模板)每个阶段都算。应完成日 = 原计划里这个阶段的结束日
                   + 这份业务记过的「客户设计变更 / 资料逾期」延期天数(内部原因的延期不加)。
+                  上线日之前就该完成的节点不算。
      修改轮数     平均每个项目有几轮修改标了「PM 交代有误」(只看新格式的修改记录;没有原因的老记录不算)。
      修改费回收率 应收费的轮里客户已确认收费的比例(REQ-063 的算法,没动)。
      流程执行     交接会议按时开 + E1 / B / DC / E4 / E5 按时发出的比例(每一项见 processItems)。
@@ -163,6 +164,7 @@ export function projectSz(cards: SzCard[]): number | null {
 export interface QPart { key: QKey; score: number | null; weight: number; used: number; pts: number | null }
 export interface QRow {
   name: string; role: string; novice: boolean; has: boolean;
+  projects: { id: string; name: string }[];   // 这个人负责的(算进来的)项目
   gate: { hit: number; all: number; pct: number | null; items: GateItem[] };
   rounds: CauseCount & { avg: number | null };
   recover: { fee: FeeCount; pct: number | null };
@@ -197,7 +199,8 @@ export function computeQuality(inp: QInput): QRow[] {
   const ctx: ProcCtx = { meetingRules: inp.meetingRules, since064: inp.since064, since070: inp.since070, rev: inp.rev, q, today: inp.today };
   /* 每个项目只算一遍 */
   const perProject = new Map<string, { gates: GateItem[]; procs: ProcItem[] }>();
-  for (const p of pool) perProject.set(p.id, { gates: gateItems(p, inp.today).filter((g) => inP(g.day, period)), procs: processItems(p, ctx).filter((x) => inP(x.day, period)) });
+  /* 上线日之前就该完成的确认节点不算(那时候还没有延期记录,分不出是不是客户 / 资料的原因) */
+  for (const p of pool) perProject.set(p.id, { gates: gateItems(p, inp.today).filter((g) => inP(g.day, period) && (!inp.since070 || g.due >= inp.since070)), procs: processItems(p, ctx).filter((x) => inP(x.day, period)) });
   const cardsBy = new Map<string, SzCard[]>();
   for (const c of inp.cards) if (inP(dayOf(c.at), period)) cardsBy.set(c.project, [...(cardsBy.get(c.project) || []), c]);
 
@@ -225,6 +228,7 @@ export function computeQuality(inp: QInput): QRow[] {
     const w = weigh(scores, q.weights);
     return {
       name: u.name, role: u.role, novice,
+      projects: mine.map((p) => ({ id: p.id, name: p.name })),
       has: gates.length + procs.length + cc.client + cc.pm + cc.prod + fee.total + szList.length > 0,
       gate: { hit: gHit, all: gates.length, pct: scores.gate, items: gates },
       rounds: { ...cc, avg },

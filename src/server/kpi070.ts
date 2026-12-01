@@ -155,6 +155,8 @@ export function bundle070(d: Db, me: Identity, o: { from?: string; to?: string; 
     cards: admin ? cards.map((c) => ({ ...c, projectName: pid.get(c.project) || '' })) : cards.filter((c) => c.kind === 'pm' && c.grp === me.name).map((c) => ({ ...c, projectName: pid.get(c.project) || '' })),
     salesFb: admin ? listSalesFb(d, quarter) : me.role === 'sales' ? listSalesFb(d, quarter).filter((x) => x.by === me.name) : [],
     monthly: admin ? listMonthly(d).filter((m) => names.has(m.pm)).slice(0, 200) : scope === 'own' ? listMonthly(d, me.name).slice(0, 12) : [],
+    /* 深圳的组(评分卡上显示组名;REQ-069 的分组) */
+    groups: admin ? getTpRules(d).groups.map((g) => ({ id: g.id, zh: g.zh, en: g.en })) : [],
     /* 在用的 PM 名单:PD / BD(定季度评估、记改进项)和 Sales(填反馈)要用;PM 自己不给(只看自己一行) */
     pms: admin || me.role === 'sales' ? trainUsers(d).filter((u) => u.role === 'pm' && !u.deleted && !u.disabled).map((u) => u.name) : [],
   };

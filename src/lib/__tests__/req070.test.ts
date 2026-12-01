@@ -164,6 +164,20 @@ test('闸门准时率:客户设计变更、资料逾期造成的延期不算;只
   assert.equal(gateItems(p, '2026-12-31')[1].hit, false);
 });
 
+test('闸门准时率:上线日之前就该完成的确认节点不算(那时候没有延期记录,分不出原因);上线日当天及之后到期的照算', () => {
+  /* 10-19 开工:阶段 1 应完成 11-01(上线日 11-15 之前)、阶段 2 应完成 11-15(上线日当天)、阶段 3 应完成 11-29 */
+  const p = proj({ start: '2026-10-19' }); lock(p);
+  done(p, 0, '2026-11-20');          // 上线后才做完,晚了 —— 但它上线前就到期了,不算
+  done(p, 1, '2026-11-20');          // 上线日当天到期,晚 5 天 —— 算
+  const due = gateItems(p, '2026-11-25').map((g) => g.due);
+  assert.deepEqual(due, ['2026-11-01', '2026-11-15']);
+  const r = quality([p], { today: '2026-11-25' })[0];
+  assert.deepEqual([r.gate.all, r.gate.hit, r.gate.items.map((g) => g.due)], [1, 0, ['2026-11-15']]);
+  /* 还没上线(没有上线日)时不筛 */
+  const r0 = computeQuality({ projects: [p], users: [KEN], period: QTR, cards: [], novice: new Set(), ...ctx('2026-11-25'), since070: '' })[0];
+  assert.equal(r0.gate.all, 2);
+});
+
 /* ---------- 流程执行 ---------- */
 
 test('流程执行 · 交接会议:卡的阶段开始前记录了 = 按时;破例开工 = 没按时(补记也不算);M1 要在交接后 2 个工作日内', () => {

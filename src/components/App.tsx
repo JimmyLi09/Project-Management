@@ -42,6 +42,7 @@ import KnowledgeView from './views/KnowledgeView';
 import TrainingView from './views/TrainingView';
 import TeamTrainView from './views/TeamTrainView';
 import KpiView from './views/KpiView';
+import KpiLimited from './views/Kpi070';
 import ProjectDetail from './views/ProjectDetail';
 import AvFlow, { stepOf } from './views/AvFlow';
 
@@ -85,13 +86,13 @@ const PAGE_META: Record<string, { title: [string, string]; sub: [string, string]
   knowledge: { title: ['运营中心 · 知识库', 'Knowledge Base'], sub: ['公司制度 / SOP / 培训资料 —— 可编辑、留版本、可导入导出', 'Company policies, SOPs and training material — versioned, importable and exportable'] },
   training: { title: ['新人培训', 'Training'], sub: ['分阶段过关 · 带教人评估 · 能力矩阵(教材来自知识库)', 'Staged induction · mentor assessments · competency matrix — material lives in the knowledge base'] },
   teamtrain: { title: ['团队培训规划', 'Team training plan'], sub: ['深圳制作团队 · 新加坡 PM 团队:要求 → 计划 → 进展 → 每月反馈', 'Shenzhen production · Singapore PMs: requests → plan → progress → monthly feedback'] },
-  kpi: { title: ['KPI 看板', 'KPI Board'], sub: ['每月看 3 个数 · PM 级别与季度项目分值 · 多维加权,可点开看每一分怎么来的', 'Three monthly numbers · PM levels and quarterly project scores · weighted dimensions — click through to see how each score is derived'] },
+  kpi: { title: ['KPI 看板', 'KPI Board'], sub: ['每月看 3 个数 · 项目分值(量)和质量分(质,5 个指标按原因算)· 可点开看每一分怎么来的', 'Three monthly numbers · project score (volume) and quality score (5 cause-based indicators) — click through to see how each score is derived'] },
   rules: { title: ['规则设置', 'Rules'], sub: ['积分规则:按业务分档、可改、留版本(来源《项目积分算法》)', 'Points rules: tiers per service, editable, versioned'] },
   templates: { title: ['模板管理', 'Templates'], sub: ['编辑生产排期与信息清单模板(仅影响之后新建的项目)', 'Edit schedule & checklist templates (affects new projects only)'] },
 };
 
 function Shell() {
-  const { user, me, view, go, projects, allProjects, allUsers, setView } = useStore();
+  const { user, me, view, go, projects, allProjects, allUsers, setView, kpiScope } = useStore();
   /* C6: name→photo map so every <Avatar> shows real uploaded photos
      (REQ-051: 用全部账号 —— 停用的人在历史记录里也还是他的头像) */
   const avatarMap = useMemo(() => {
@@ -141,7 +142,8 @@ function Shell() {
     team: 'stats', stats: 'stats', kpi: 'stats', contacts: 'contacts', registers: 'record', finance: 'finance', users: 'users',
   };
   const moduleOf = (n: View['name']): PermModule | undefined => (AV_VIEWS.includes(n) ? 'avcost' : VIEW_MODULE[n]);
-  const allowed = (n: View['name']) => { const m = moduleOf(n); return !m || canSeeModule(me, m); };
+  /* REQ-070:KPI 看板对 PM / Sales 不走权限表的「统计」模块,走它自己的开关(kpiScope) */
+  const allowed = (n: View['name']) => { if (n === 'kpi' && !isFull(me)) return !!kpiScope; const m = moduleOf(n); return !m || canSeeModule(me, m); };
   const navItem = (name: typeof view.name, icon: string, label: string, badge?: number) => (allowed(name) ? (
     <button className={`side-item ${view.name === name ? 'active' : ''}`} onClick={() => go(name)} data-testid={`nav-${name}`}>
       <Icon name={icon} size={17} />
@@ -241,7 +243,8 @@ function Shell() {
           {navItem('knowledge', 'book', t('知识库', 'Knowledge'))}
           {navItem('training', 'check', t('新人培训', 'Training'))}
           {navItem('teamtrain', 'layers', t('团队培训规划', 'Team training'))}
-          {isFull(me) && navItem('kpi', 'target', t('KPI 看板', 'KPI Board'))}
+          {/* REQ-070:PD / BD 一直有;PM(看自己一行)、Sales(看全部)要 PD / BD 在规则设置里把开关打开才有 */}
+          {(isFull(me) || !!kpiScope) && navItem('kpi', 'target', t('KPI 看板', 'KPI Board'))}
           {isFull(me) && navItem('rules', 'settings', t('规则设置', 'Rules'))}
           {isFull(me) && navItem('templates', 'layers', t('模板管理', 'Templates'))}
         </nav>
@@ -396,7 +399,7 @@ function Shell() {
             {view.name === 'knowledge' && <KnowledgeView />}
             {view.name === 'training' && <TrainingView />}
             {view.name === 'teamtrain' && <TeamTrainView />}
-            {view.name === 'kpi' && <KpiView />}
+            {view.name === 'kpi' && (isFull(me) ? <KpiView /> : <KpiLimited />)}
             {view.name === 'rules' && <RulesView />}
             {view.name === 'templates' && <TemplatesView />}
             {view.name === 'project' && <ProjectDetail />}

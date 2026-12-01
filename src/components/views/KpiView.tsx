@@ -17,6 +17,7 @@ import {
 import { clientRounds, type FeeCount } from '@/lib/revisions';
 import { localDay } from '@/lib/localDate';
 import type { KbDoc } from '@/lib/kb';
+import { QualityBoard } from './Kpi070';
 
 /* ===== REQ-037A: KPI 看板 =====
    多维加权,数据全部来自平台已有机制,没有一处人工录入。
@@ -29,7 +30,7 @@ import type { KbDoc } from '@/lib/kb';
    ③ 两个新维度 平均修改轮数 / 修改费回收率(默认不计入总分)。
    一个周期用哪一版规则:周期结束日在上线日之后的,用周期结束那天生效的版本(kpiRulesForPeriod)。 */
 export default function KpiView() {
-  const { projects, allUsers, kpiRuleVersions, rulesFor, since063, go, setToast, me } = useStore();
+  const { projects, allUsers, kpiRuleVersions, rulesFor, since063, since070, go, setToast, me } = useStore();
   /* REQ-051: KPI 是绩效记录,停用的人照旧算(和以前一样);已删除的不再出现 */
   const users = useMemo(() => allUsers.filter((u) => !u.deletedAt), [allUsers]);
   const { lang, t } = useLang();
@@ -43,6 +44,7 @@ export default function KpiView() {
   const [openName, setOpenName] = useState<string | null>(null);
   const [kbDoc, setKbDoc] = useState<KbDoc | null>(null);
   const [levels, setLevels] = useState<Record<string, string>>({});
+  const [legacy, setLegacy] = useState(false);   // REQ-070:原来的几栏收在「明细」里
   const admin = me.role === 'director' || me.role === 'bd';
 
   /* 看板页链接到知识库里的「KPI 标准说明」—— 按标题找,找不到就不显示 */
@@ -103,6 +105,9 @@ export default function KpiView() {
   }, [rows, projects, quarter, rulesFor]);
 
   const open = rows.find((r) => r.name === openName) || null;
+  /* REQ-070:周期结束日在质量分上线日(含)之后 → 看质量分(5 个指标);之前的周期照旧显示原来的加权总分(历史数字不变) */
+  const q070 = !!since070 && period.to >= since070;
+  const showOld = !q070 || legacy;
   const word = pk === 'month' ? t('本月', 'This month') : pk === 'quarter' ? t('本季', 'This quarter') : pk === 'year' ? t('本年', 'This year') : t('本期', 'This period');
 
   return (
@@ -149,9 +154,23 @@ export default function KpiView() {
         <button className="btn-line sm" onClick={() => go('rules')}><Icon name="settings" size={12} />{t('KPI 规则', 'KPI rules')}</button>
       </div>
 
-      {open && <Detail p={open} rules={rules} onClose={() => setOpenName(null)} svc={svc} />}
+      {q070 && <QualityBoard period={period} />}
+      {q070 && (
+        <div className="panel" data-testid="kpi-legacy-bar" style={{ padding: '10px 16px', display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', fontSize: 12, color: 'var(--text2)' }}>
+          <span>{t('原来的几栏（积分产出、准时交付率、一次通过、项目负载、平均修改轮数）保留在明细里；「加权总分」改名为质量分，看上面那张表。', 'The earlier columns (points, on-time delivery, first pass, workload, average rounds) are kept in the breakdown; the “weighted total” is now the quality score in the table above.')}</span>
+          <div style={{ flex: 1 }} />
+          <button className="btn-line sm" data-testid="kpi-legacy-toggle" onClick={() => setLegacy(!legacy)}>{legacy ? t('收起明细', 'Hide breakdown') : t('展开明细（原来的几栏）', 'Show breakdown (earlier columns)')}</button>
+        </div>
+      )}
+      {!q070 && since070 && (
+        <div className="panel" data-testid="kpi-pre070" style={{ padding: '10px 16px', fontSize: 12, color: 'var(--text2)' }}>
+          {t(`这个周期在质量分上线（${since070}）之前结束，照旧按原来的加权总分显示，数字和以前一样。`, `This period ended before the quality score went live (${since070}), so it still shows the earlier weighted total, unchanged.`)}
+        </div>
+      )}
 
-      {rows.length === 0 ? (
+      {showOld && open && <Detail p={open} rules={rules} onClose={() => setOpenName(null)} svc={svc} noTotal={q070} />}
+
+      {!showOld ? null : rows.length === 0 ? (
         <div className="panel" style={{ padding: 34, textAlign: 'center', color: 'var(--text2)', fontSize: 13 }}>
           {t('本期没有可统计的项目 —— 换个周期,或先把项目的交付日 / 排期完成情况填上。',
              'No projects in this period — try another period, or fill in delivery dates and schedule progress first.')}
@@ -172,9 +191,9 @@ export default function KpiView() {
                     {lang === 'zh' ? zh : en}{sort === d ? ' ↓' : ''}
                   </th>
                 ))}
-                <th style={{ ...th, width: 120, cursor: 'pointer' }} onClick={() => setSort('total')}>
+                {!q070 && <th style={{ ...th, width: 120, cursor: 'pointer' }} onClick={() => setSort('total')}>
                   {t('加权总分', 'Weighted total')}{sort === 'total' ? ' ↓' : ''}
-                </th>
+                </th>}
               </tr>
             </thead>
             <tbody>
@@ -218,12 +237,12 @@ export default function KpiView() {
                       )}
                     </td>
                   ))}
-                  <td style={cell}>
+                  {!q070 && <td style={cell}>
                     <span style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                       <span style={{ flex: 1 }}><ProgressBar pct={r.total ?? 0} showPct={false} /></span>
                       <span className="tnum" data-testid="kpi-total" style={{ fontSize: 15, fontWeight: 700, color: scoreColor(r.total) }}>{r.total ?? '—'}</span>
                     </span>
-                  </td>
+                  </td>}
                 </tr>
               ))}
             </tbody>
@@ -368,7 +387,7 @@ function NewDimCell({ r, d }: { r: PersonKpi; d: Dimension }) {
 }
 
 /* 某人的各维明细 —— 每一维怎么来的、由哪些项目算出来的 */
-function Detail({ p, rules, onClose, svc }: { p: PersonKpi; rules: KpiRules; onClose: () => void; svc: string }) {
+function Detail({ p, rules, onClose, svc, noTotal }: { p: PersonKpi; rules: KpiRules; onClose: () => void; svc: string; noTotal?: boolean }) {
   const { rulesFor, openProject } = useStore();
   const { lang, t } = useLang();
   const set = ruleSetFor(rules, p.role, svc);
@@ -412,13 +431,13 @@ function Detail({ p, rules, onClose, svc }: { p: PersonKpi; rules: KpiRules; onC
               </tr>
             );
           })}
-          <tr>
+          {!noTotal && <tr>
             <td style={{ ...cell, fontWeight: 700 }} colSpan={3}>
               {t('加权总分(只算有数据的维度,按实际权重归一)', 'Weighted total — only dimensions with data, normalised by their weights')}
             </td>
             <td style={cell}><b className="tnum" style={{ fontSize: 15, color: scoreColor(p.total) }}>{p.total ?? '—'}</b></td>
             <td style={cell} />
-          </tr>
+          </tr>}
         </tbody>
       </table>
 

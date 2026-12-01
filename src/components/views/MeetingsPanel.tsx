@@ -15,7 +15,8 @@ import {
 } from '@/lib/meetings';
 import { isStageRow } from '@/lib/scheduleSync';
 import { bizName } from '@/lib/bizMap';
-import { pmLocked } from '@/lib/permissions';
+import { canRecordRev, pmLocked } from '@/lib/permissions';
+import MailTick from './MailTick070';
 import { svcColor, svcName } from '@/lib/templates';
 import { pkgSuffix } from '@/lib/project';
 import { localDay } from '@/lib/localDate';
@@ -197,6 +198,13 @@ function MeetingCard({ p, s, open, onToggle, locked }: { p: Project; s: Session;
             )}
             {!d && !can && <span style={{ color: 'var(--text2)' }}>—</span>}
           </Row>
+          {/* REQ-070:M1 开完后发 E1 —— 发完勾「已发」 */}
+          {d && s.stored && !s.lib && s.covers.includes('M1') && (
+            <Row label={t('邮件', 'Email')}>
+              <MailTick mail="E1" tick={s.stored.e1} can={!locked && canRecordRev(me, p)} busy={busy}
+                onChange={(on) => run({ type: 'mailTick', mail: 'E1', meeting: s.stored!.id, on }, on ? t('已记下 E1 已发', 'E1 marked as sent') : t('已取消', 'Unticked'))} />
+            </Row>
+          )}
           <Row label={t('会后', 'After')}>
             <span style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', width: '100%' }}>
               <span style={{ flex: 1, minWidth: 200 }}>{L(s.outZh, s.outEn)}</span>
