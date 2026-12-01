@@ -20,6 +20,7 @@ import {
   DEFAULT_CARD_TARGETS, DEFAULT_REV_RULES, countCharged, effectivePkgs, emptyFee, recoverPct,
   type CardTargets, type FeeCount, type RevRules,
 } from './revisions';
+import { DEFAULT_QUALITY, validateQuality, type QualityRules } from './qualityRules';
 
 /* REQ-063:加了两个维度 revRounds(平均修改轮数,越低越好)、revRecover(修改费回收率)。
    默认关闭、权重 0,老规则版本里没有它们的一律按「关闭」补上 —— 升级后谁的总分都不变。 */
@@ -72,7 +73,8 @@ export const DEFAULT_BANDS: LevelBands = { coord: { lo: 40, hi: 70 }, pm: { lo: 
 
 /* bands / rev / targets 是 REQ-063 加的,全公司一份(不分角色 / 业务),跟着规则版本走。
    老版本里没有,读的时候(validateKpiRules)补默认值。 */
-export interface KpiRules { sets: KpiRuleSet[]; bands: LevelBands; rev: RevRules; targets: CardTargets }
+/* quality 是 REQ-070 加的(质量分 5 个指标的权重和几条线),同样全公司一份、跟着规则版本走;老版本没有 → 出厂值 */
+export interface KpiRules { sets: KpiRuleSet[]; bands: LevelBands; rev: RevRules; targets: CardTargets; quality: QualityRules }
 
 export interface KpiRuleVersion {
   version: number;
@@ -102,6 +104,7 @@ export const DEFAULT_KPI_RULES: KpiRules = {
   bands: DEFAULT_BANDS,
   rev: DEFAULT_REV_RULES,
   targets: DEFAULT_CARD_TARGETS,
+  quality: DEFAULT_QUALITY,
 };
 
 /* REQ-063 两个新维度的出厂值:关闭、权重 0。
@@ -506,7 +509,10 @@ export function validateKpiRules(raw: unknown): { ok: true; rules: KpiRules } | 
     rounds: num(rt.rounds, DEFAULT_CARD_TARGETS.rounds, 0, 50),
     recover: num(rt.recover, DEFAULT_CARD_TARGETS.recover, 0, 100),
   };
-  return { ok: true, rules: { sets, bands, rev, targets } };
+  /* REQ-070:质量分的权重(合计必须 100)和几条线。老版本没有 → 出厂值 */
+  const qv = validateQuality((r as { quality?: unknown }).quality);
+  if (!qv.ok) return { ok: false, error: qv.error };
+  return { ok: true, rules: { sets, bands, rev, targets, quality: qv.rules } };
 }
 
 function num(v: unknown, dflt: number, lo: number, hi: number): number {

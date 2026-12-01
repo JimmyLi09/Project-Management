@@ -186,6 +186,8 @@ export type ProjectAction =
   | { type: 'meetSetPkgs'; key: string; pkgs: string[] }
   | { type: 'gateOverride'; pkg: number; gate: GateKey; reason: string }
   | { type: 'setGateRow'; pkg: number; gate: GateKey; row: string }
+  /* REQ-070:三封在邮箱里发的邮件「已发」的勾选(流程执行用)。E1 = 某次会议(M1)上;E4 = 某份业务上;E5 = 第 3 轮修改记录上 */
+  | { type: 'mailTick'; mail: 'E1' | 'E4' | 'E5'; on: boolean; meeting?: string; pkg?: number; id?: string }
   /* REQ-066:处理新版资料(change = 已经记下的那条;或 item + rec = 现在记一版并处理)、客户已回复、已出报价、作废延期记录 */
   | { type: 'matHandle'; change?: string; item?: string; cell?: string; rec?: Partial<ReceiptRecord>; pkg: number; stage: string; days: number; how: MatHow; cascade?: boolean }
   | { type: 'matReply'; change: string }
@@ -509,6 +511,13 @@ function putTeam(p: Project, by: string, complexity: Complexity, lead: string, b
   if (needsReason(r.checks)) p.teamOverrides = [...(p.teamOverrides || []), { at: Date.now(), by, kind: 'complexLoad', who: lead, n: r.load.complex, max: r.max, reason: reason.slice(0, 300) }];
 }
 
+/* REQ-070:阶段的状态变了 —— 记下第一次开始、做完的时间(闸门准时率、E4 按时发出要用);状态改回去就清掉 */
+function stampRow(r: ScheduleRow, was: string) {
+  const started = r.status === 'wip' || r.status === 'done';
+  if (started) { if (!r.startAt) r.startAt = Date.now(); } else delete r.startAt;
+  if (r.status === 'done') { if (was !== 'done' || !r.doneAt) r.doneAt = Date.now(); } else delete r.doneAt;
+}
+
 /* Mutates p in place. Throws PermissionError / ValidationError. */
 /* REQ-054:售前记录上不能做的动作(按钮也藏起来,这里是后端那一道) */
 const APPROACH_BLOCKED = new Set<string>([
@@ -518,6 +527,7 @@ const APPROACH_BLOCKED = new Set<string>([
   'setArchived',
   /* REQ-064:售前记录还没接单,没有交接会议 */
   'meetTick', 'meetAddAgenda', 'meetRemoveAgenda', 'meetRecord', 'meetEdit', 'meetAdd', 'meetRemove', 'meetSetPkgs', 'gateOverride', 'setGateRow',
+  'mailTick',
 ]);
 
 export function applyAction(u: Identity, p: Project, a: ProjectAction, ctx: ActionCtx = {}): void {
@@ -540,6 +550,7 @@ export function applyAction(u: Identity, p: Project, a: ProjectAction, ctx: Acti
       const was = r.status;
       gateStart(ctx, p, pk, a.idx, was, was === 'done' ? 'todo' : 'done');   // REQ-064
       r.status = r.status === 'done' ? 'todo' : 'done';
+      stampRow(r, was);   // REQ-070
       logIt(p, u.name, 'sched.statusSvc', { svc: pk.svc, task: r.task, from: was, to: r.status });
       break;
     }
@@ -550,6 +561,7 @@ export function applyAction(u: Identity, p: Project, a: ProjectAction, ctx: Acti
       const was = r.status;
       gateStart(ctx, p, pk, a.idx, was, o[(o.indexOf(r.status) + 1) % o.length]);   // REQ-064
       r.status = o[(o.indexOf(r.status) + 1) % o.length];
+      stampRow(r, was);   // REQ-070
       logIt(p, u.name, 'sched.status', { task: r.task, from: was, to: r.status });
       break;
     }
@@ -560,6 +572,7 @@ export function applyAction(u: Identity, p: Project, a: ProjectAction, ctx: Acti
       if (!['todo', 'wip', 'done', 'block'].includes(a.status)) throw new ValidationError('无效的状态');
       gateStart(ctx, p, pk, a.idx, was, a.status);   // REQ-064
       r.status = a.status;
+      stampRow(r, was);   // REQ-070
       logIt(p, u.name, 'sched.status', { task: r.task, from: was, to: r.status });
       break;
     }
@@ -2074,6 +2087,32 @@ export function applyAction(u: Identity, p: Project, a: ProjectAction, ctx: Acti
       break;
     }
     /* ===== REQ-064 交接会议 ===== */
+    /* REQ-070:E1 / E4 / E5 是在邮箱里发的,平台不知道发没发 —— 发完在这里勾「已发」(记下谁、什么时候勾的)。
+       谁能勾:PD / BD、负责 PM、后备 PM(和记修改记录的人一样)。勾错了可以取消。 */
+    case 'mailTick': {
+      if (!canRecordRev(u, p)) throw new PermissionError('只有 PD / BD 和项目负责 PM 能勾「已发」 / Only PD / BD and the project PM can tick “sent”');
+      const tick = { at: Date.now(), by: u.name };
+      if (a.mail === 'E1') {
+        const m = (p.meetings || []).find((x) => x.id === a.meeting);
+        if (!m?.done || m.lib || !coversOf(m.kind).includes('M1')) throw new ValidationError('E1 在 M1 交接会记录之后勾 / E1 is ticked on a recorded M1 handover meeting');
+        if (a.on) m.e1 = tick; else delete m.e1;
+        logIt(p, u.name, a.on ? 'mail.tick' : 'mail.untick', { mail: 'E1', what: m.done.zh, whatEn: m.done.en });
+      } else if (a.mail === 'E4') {
+        const pk = p.packages[Number(a.pkg)];
+        if (!pk) throw new ValidationError('无效的服务包');
+        const gi = gateRowIdx(pk, 'm3', ctx.meet?.rules || DEFAULT_MEETING_RULES);
+        if (gi < 0) throw new ValidationError('这个业务没有「大图 / 正式生产前」的确认阶段，不用发 E4 / This service has no pre-final stage, so E4 does not apply');
+        if (a.on) pk.e4 = tick; else delete pk.e4;
+        logIt(p, u.name, a.on ? 'mail.tick' : 'mail.untick', { mail: 'E4', what: pk.svc, whatEn: pk.svc });
+      } else if (a.mail === 'E5') {
+        const { pk, r } = getRound(u, p, a.pkg, a.id);
+        const n = roundMap(pk).get(r.id);
+        if (n !== (ctx.rev || DEFAULT_REV_RULES).e5Round) throw new ValidationError('E5 只在该发它的那一轮上勾 / E5 is only ticked on the round it is due');
+        if (a.on) r.e5 = tick; else delete r.e5;
+        logIt(p, u.name, a.on ? 'mail.tick' : 'mail.untick', { mail: 'E5', what: `${pk.svc} 第 ${n} 轮`, whatEn: `${pk.svc} round ${n}` });
+      } else throw new ValidationError('不认识的邮件 / Unknown email');
+      break;
+    }
     case 'meetTick': {
       const { s, m } = meetOf(p, ctx, a.key, u);
       if (!s.agenda.some((x) => x.id === a.item)) throw new ValidationError('这条议程已经不在了,请刷新 / This agenda item no longer exists — refresh');

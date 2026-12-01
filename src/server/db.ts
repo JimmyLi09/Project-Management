@@ -20,6 +20,7 @@ import { closeUserSessions, ensureUsageTables, pruneUsage } from './usageStore';
 import { ensureKb061, importMapIfMissing } from './kbStore';
 import { ensure062, ensure068, prefillPmLevels, rename068, seed062 } from './trainStore';
 import { ensure069, markSince069, rename069 } from './teamTrain';
+import { ensure070, markSince070, migratePromo070, rename070 } from './kpi070store';
 import { APPROVE_058, apply058, LEGACY_058, MIG_058, plan058, report058, SYN_KEY as SYN_KEY_058 } from '@/lib/mig058';
 import { isApproach } from '@/lib/approach';
 import { applyMig054, approachFails, MIG054_DEFAULT_IDS, planMig054, report054 } from '@/lib/mig054';
@@ -135,6 +136,7 @@ function setupDb(db: Database.Database): Database.Database {
   setup063(db);
   setup064(db);
   setup065(db);
+  setup070(db);
   scheduleBackups(db);
   scheduleUsagePrune(db);
   return db;
@@ -320,6 +322,14 @@ function setup064(d: Database.Database) {
     d.prepare('INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run('req064Since', String(Date.now()));
     console.log(`[REQ-064] 记下交接会议的上线时间:${localDay()}(这之后新建的项目才卡阶段)`);
   } catch (e) { console.warn('[REQ-064] 记上线时间失败(会议只显示、不卡阶段):', e); }
+}
+
+/* ===== REQ-070 上线:记下上线时间(只记一次);把晋级条件里的能力矩阵换成新标准(只做一次,先整库备份) =====
+   上线时间:E1 / E4 / E5 的「已发」勾选、项目结束评分卡的待办都只算这之后的。
+   晋级条件:JM 1130 定,只保留「新人培训 → 晋级条件」一处,能力矩阵那几条换成 REQ-070 的数字。备份不成就不改(下次启动再试),不影响启动。 */
+function setup070(d: Database.Database) {
+  try { markSince070(d, Date.now()); } catch (e) { console.warn('[REQ-070] 记上线时间失败:', e); }
+  try { migratePromo070(d, DATA_DIR, Date.now()); } catch (e) { console.warn(e instanceof Error ? e.message : e); }
 }
 
 /* ===== REQ-052 联系人角色改存键 =====
@@ -1059,6 +1069,8 @@ function migrateSchema(d: Database.Database) {
   /* REQ-069: 团队培训规划 —— 只加 4 张表(要求、计划、每月反馈、季度汇报),并记下上线时间(从这个月起才要交反馈) */
   ensure069(d);
   try { markSince069(d, Date.now()); } catch (e) { console.warn('[REQ-069] 记上线时间失败:', e); }
+  /* REQ-070: KPI 质量分 —— 只加 4 张表(项目结束评分卡、Sales 季度反馈、季度评估结果、月度改进项) */
+  ensure070(d);
   /* REQ-037: KPI 规则。和积分规则同一套做法 —— 只增不改,带生效日。 */
   d.exec(`CREATE TABLE IF NOT EXISTS kpi_rules (
     version INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1728,6 +1740,7 @@ function propagateRename(oldName: string, newName: string) {
     d.prepare('UPDATE users SET mentor = ? WHERE mentor = ?').run(newName, oldName);
     rename068(d, oldName, newName);   // REQ-068:综合笔试、试用期状态、评审打分、带教人 / 评审人名单
     rename069(d, oldName, newName);   // REQ-069:团队培训的负责人、谁提的要求、新加坡计划里的人
+    rename070(d, oldName, newName);   // REQ-070:评分卡、Sales 反馈、季度评估、月度改进项里的名字
     const cr = d.prepare("SELECT value FROM tr_config WHERE key = 'courses'").get() as { value: string } | undefined;
     if (cr && cr.value.includes(JSON.stringify(oldName))) {
       try {

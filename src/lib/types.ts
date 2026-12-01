@@ -109,6 +109,10 @@ export interface ScheduleRow {
   /* REQ-018 style B: full-width annotation rows in the date-based template —
      'milestone' = red deadline note, 'holiday' = centred red holiday band */
   kind?: 'milestone' | 'holiday';
+  /* REQ-070:这个阶段第一次变成「进行中 / 已完成」、变成「已完成」的时间(状态改回去时清掉)。
+     闸门准时率、E4 按时发出要用;上线前就做完的阶段没有,不计入。 */
+  startAt?: number;
+  doneAt?: number;
 }
 
 /* ===== REQ-042: 一个信息项的一条「收料记录」 =====
@@ -365,6 +369,8 @@ export interface ServicePackage {
   mig048?: { at: number; kind: 'fromRows' | 'rowsFromCal' | 'conflict'; calVersion?: number; prevRows?: ScheduleRow[]; prevCalendar?: CalendarSchedule };
   /* REQ-063:修改记录(客户 / 内部,一轮一条)和「已开原因会」。老数据没有,按空处理(lib/revisions.ts) */
   revisions?: Revision[];
+  /* REQ-070:「E4 大图前提醒 已发」的勾选(谁、什么时候勾的)。流程执行用 */
+  e4?: { at: number; by: string };
   reasonMeeting?: ReasonMeeting;
   /* REQ-064:交接会议卡在哪一行前(行 id;'' = 不卡)。新建业务时按规则记下,PD / BD 可以在项目里改;
      老业务没有这一位 = 按规则里的「第几个阶段」现算。gateOverrides = 破例开工;addedAt = 这份业务什么时候加进项目的 */

@@ -391,6 +391,9 @@ export const LOG_MSG: Record<string, [string, string]> = {
   'meet.override': ['{svc} 破例开工:没开 {kinds} 就开始「{task}」。原因:{reason}', '{svc}: started “{task}” without meeting {kinds}. Reason: {reason}'],
   'meet.rules': ['修改交接会议规则(模板 / 卡哪个阶段 / 一起开会的业务)', 'Changed the handover-meeting rules (templates / gated stages / grouped services)'],
   'meet.gateRow': ['{svc}:{gate} 改为卡在「{task}」前', '{svc}: {gate} now gates “{task}”'],
+  /* REQ-070 */
+  'mail.tick': ['勾了「{mail} 已发」（{what}）', 'Ticked “{mail} sent” ({whatEn})'],
+  'mail.untick': ['取消「{mail} 已发」（{what}）', 'Unticked “{mail} sent” ({whatEn})'],
   'risk.dismiss': ['标记风险已处理:{key}', 'Risk dismissed: {key}'],
   'risk.restore': ['恢复风险:{key}', 'Risk restored: {key}'],
 

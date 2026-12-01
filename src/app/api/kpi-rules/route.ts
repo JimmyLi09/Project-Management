@@ -4,6 +4,8 @@ import { kpiRuleVersions, setSince063, since063 } from '@/server/kpiRules';
 import { currentUser } from '@/server/session';
 import { canAdmin, identityOf } from '@/lib/permissions';
 import { DEFAULT_KPI_RULES, validateKpiRules } from '@/lib/kpi';
+import { getDb } from '@/server/db';
+import { getSwitches, scopeOf, since070Day } from '@/server/kpi070';
 
 /* REQ-037: KPI 规则。
    GET  — 所有登录用户(每个人的 KPI 看板都要按规则算分)。REQ-063 起顺带回修改记录的上线日。
@@ -12,7 +14,9 @@ import { DEFAULT_KPI_RULES, validateKpiRules } from '@/lib/kpi';
 export async function GET() {
   const user = await currentUser();
   if (!user) return NextResponse.json({ error: '未登录' }, { status: 401 });
-  return NextResponse.json({ versions: kpiRuleVersions(), builtin: DEFAULT_KPI_RULES, since063: since063() });
+  /* REQ-070:上线日、两个开关(PM 看自己一行 / Sales 看全部)、这个人能不能进 KPI 看板 */
+  const d = getDb(), sw = getSwitches(d);
+  return NextResponse.json({ versions: kpiRuleVersions(), builtin: DEFAULT_KPI_RULES, since063: since063(), since070: since070Day(d), kpi070: sw, kpiScope: scopeOf(identityOf(user), sw) });
 }
 
 export async function POST(req: NextRequest) {
