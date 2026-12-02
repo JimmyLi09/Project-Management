@@ -2,7 +2,7 @@
 
 - **需求编号**：REQ-073
 - **所属系统**：Project-Management（项目协作台 · Job Record / 用户与权限）
-- **状态**：已开发（`fix/req073-sales-jobrecord`，待合并）
+- **状态**：已合并（`fix/req073-sales-jobrecord`，PR #131，2026-12-03 合并到 main）
 - **创建日期**：2026-12-01
 - **优先级**：P1（Sales 现在改不了 Job Record，影响日常使用）
 - **来源**：
