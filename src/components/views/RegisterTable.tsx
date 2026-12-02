@@ -2,7 +2,7 @@
 
 import React, { useMemo, useState } from 'react';
 import { useStore } from '../store';
-import { canAdmin, canEditIn, isFull } from '@/lib/permissions';
+import { canAdmin, canEditRecordIn, isFull } from '@/lib/permissions';
 import { svcName, svcColor } from '@/lib/templates';
 import { todayMid, fmtDate, pkgSuffix } from '@/lib/project';
 import { useLang } from '@/lib/i18n';
@@ -202,7 +202,7 @@ export default function RegisterTable({ svc }: { svc: string }) {
         )}
         <div style={{ flex: 1 }} />
         <span style={{ fontSize: 12, color: 'var(--text2)' }}>{t(`${rows.length} 条`, `${rows.length} rows`)}</span>
-        {projects.some((p) => !p.archived && canEditIn(me, p, 'record')) ? (
+        {projects.some((p) => !p.archived && canEditRecordIn(me, p)) ? (
           <button className="btn-line sm" onClick={() => setAdding(true)} data-testid="regt-add"><Icon name="plus" size={13} />{t('新增记录', 'Add record')}</button>
         ) : null}
         {canImport && <button className="btn-line sm" onClick={() => fileInput(def, (pv) => setImp(pv))}>{t('导入 CSV', 'Import CSV')}</button>}
@@ -258,7 +258,7 @@ export default function RegisterTable({ svc }: { svc: string }) {
                 const sm = statusMeta(def.kind, (rec?.status as string) || defaultStatus(def.kind));
                 const inc = isIncomplete(def, rec, undefined, r.p);
                 const exp = isExpiring(def, rec, t0);
-                const canEditCells = canEditIn(me, r.p, 'record');
+                const canEditCells = canEditRecordIn(me, r.p);
                 return (
                   <tr key={`${r.p.id}:${r.pi}`} className="row-hover" data-testid="regt-row">
                     <td style={{ ...cell, fontWeight: 600, color: 'var(--navy900)', cursor: 'pointer', whiteSpace: 'nowrap' }} onClick={() => openProject(r.p.id)}>

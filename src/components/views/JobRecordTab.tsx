@@ -2,7 +2,7 @@
 
 import React, { useMemo, useState } from 'react';
 import { useStore, useWho } from '../store';
-import { canAdmin, canEditIn } from '@/lib/permissions';
+import { canAdmin, canEditRecordIn } from '@/lib/permissions';
 import { canRemovePkg } from '@/lib/pkgRemove';
 import { SVC, svcName, svcColor } from '@/lib/templates';
 import { fmtDate, parseISO, pkgSuffix } from '@/lib/project';
@@ -30,7 +30,7 @@ import { fieldGroupTerm } from '@/lib/terms';
 export default function JobRecordTab({ p }: { p: Project }) {
   const { lang, t } = useLang();
   const { me, jobFormats } = useStore();
-  const canEd = canEditIn(me, p, 'record');   // REQ-051: 再过权限表
+  const canEd = canEditRecordIn(me, p);   // REQ-051: 再过权限表;REQ-073:Sales 也能改
   const [exporting, setExporting] = useState(false);
   const [pasteOpen, setPasteOpen] = useState(false);
   const [legacyOpen, setLegacyOpen] = useState(false);

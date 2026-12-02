@@ -19,7 +19,7 @@ import type { Role, User } from '@/lib/types';
 const ROLE_DESC: Record<Role, [string, string]> = {
   director: ['全部权限(项目/人员/积分/决策)', 'Full access (projects, people, points, decisions)'],
   bd: ['全部权限(同 PD)', 'Full access (same as PD)'],
-  sales: ['售前 / 商业资料 / 开票;生产只读', 'Presales / commercial / invoice; production read-only'],
+  sales: ['售前 / 商业资料 / 开票 / Job Record;信息清单、排期只读', 'Presales / commercial / invoice / Job Record; checklist and schedule read-only'],
   pm: ['被指派项目的生产内容', 'Production content of assigned projects'],
   member: ['仅指派给自己的任务', 'Only tasks assigned to them'],
   viewer: ['只读', 'Read-only'],
