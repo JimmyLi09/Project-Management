@@ -346,7 +346,7 @@ export default function ProjectDetail() {
         <div className="panel" style={{ padding: '11px 18px', marginBottom: 20, fontSize: 12.5, color: 'var(--text2)', display: 'flex', gap: 8, alignItems: 'center' }}>
           <Icon name="lock" size={14} />
           {me.role === 'sales'
-            ? t('销售视角:可编辑售前/开票与商业信息;生产内容只读。', 'Sales view: presales/invoice and commercial info editable; production read-only.')
+            ? t('销售视角:可编辑售前 / 开票与商业信息、Job Record;信息清单、排期只读。', 'Sales view: presales / invoice / commercial info and the Job Record are editable; checklist and schedule are read-only.')
             : me.role === 'member'
             ? t('团队成员:仅可勾选指派给你(👤)的任务。', 'Member: you can only tick tasks assigned 👤 to you.')
             /* REQ-043: PM 只会在「被指派了一行任务、但不是这个项目的负责人」时

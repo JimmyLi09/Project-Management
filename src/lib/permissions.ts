@@ -40,6 +40,19 @@ export const canEdit = (u: Identity, p: Project) => !isClosedApproach(p) &&   //
 
 export const canCommercial = (u: Identity, _p?: Project) => isFull(u) || u.role === 'sales';
 
+/* ===== REQ-073:Sales 可以改所有项目的 Job Record =====
+   Job Record 是照着 Sales 的报价单填的,原来却只有 PD / BD、负责 PM、项目工程师、协助成员能改(canEdit),
+   「编辑授权」(p.perm)在平台上又没有入口,所以 Sales 一个都改不了 —— 而权限表上这一格一直写着「可编辑」。
+   现在:Sales 和 PD / BD 一样,不看是不是自己的项目,9 个动作都能做 ——
+     setRecord(登记表 / 档案字段)、addScopeItem / editScopeItem / removeScopeItem(服务内容)、
+     addJobRow / editJobRow / removeJobRow / pasteJobRows(4 栏表)、addServicePackage(加业务)。
+   不变的:积分档(setPkgTier)、信息清单、排期、财务照旧不给 Sales;删业务(removeServicePackage)本来就给 Sales,规则不动;
+   PM / Engineer 的规则一个字没改(他们走的还是 canEdit);已关闭的售前记录谁都只读;权限表「项目档案 / Job Record」这一格照旧管得住
+   (PD / BD 把 Sales 收到「只读」,这 9 个动作就又不能做了)。 */
+export const canEditRecord = (u: Identity, p: Project) => canEdit(u, p) || (u.role === 'sales' && !isClosedApproach(p));
+/* 页面上:再过权限表(和 canEditIn(u, p, 'record') 对 PD / BD / PM / Engineer 的结果一样,只多了 Sales) */
+export const canEditRecordIn = (u: Identity, p: Project) => canEditRecord(u, p) && canEditModule(u, 'record');
+
 /* ===== REQ-067:后备 PM =====
    能看到并操作这个项目的修改记录和排期(排期页上的交接会议也算),别的(清单、Job Record、项目信息……)只读。 */
 export const isBackup = (u: Identity, p: Pick<Project, 'backupPm'>) => !!p.backupPm && p.backupPm === u.name;

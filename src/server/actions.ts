@@ -6,7 +6,7 @@ import type { Identity } from '@/lib/permissions';
 import type { GateCtx } from './assignGate';
 import { canRemovePkg, PKG_LAST_MSG, PKG_STARTED_MSG } from '@/lib/pkgRemove';
 import {
-  canAssign, canCommercial, canDecide, canEdit, canEditFinance, canEditModule, canRowEdit, isFull, canMeta, canMarkInvoice, pmLocked,
+  canAssign, canCommercial, canDecide, canEdit, canEditRecord, canEditFinance, canEditModule, canRowEdit, isFull, canMeta, canMarkInvoice, pmLocked,
   canEditRev, canQuoteRev, canRecordRev, canWaiveRev, backupEdits } from '@/lib/permissions';
 import {
   DEFAULT_TEAM_RULES, blocking, isComplexity, leadOf, maxComplexFor, needsReason, teamChecks, type Complexity, type Person, type TeamRules,
@@ -1544,7 +1544,7 @@ export function applyAction(u: Identity, p: Project, a: ProjectAction, ctx: Acti
       break;
     }
     case 'addScopeItem': {
-      if (!canEdit(u, p)) throw new PermissionError('无编辑权限');
+      if (!canEditRecord(u, p)) throw new PermissionError('无编辑权限');   // REQ-073:Sales 也能改
       const pk = p.packages[a.pkg];
       if (!pk) throw new ValidationError('无效的服务包');
       if (!Array.isArray(pk.scopeItems)) pk.scopeItems = [];
@@ -1552,14 +1552,14 @@ export function applyAction(u: Identity, p: Project, a: ProjectAction, ctx: Acti
       break;
     }
     case 'editScopeItem': {
-      if (!canEdit(u, p)) throw new PermissionError('无编辑权限');
+      if (!canEditRecord(u, p)) throw new PermissionError('无编辑权限');   // REQ-073:Sales 也能改
       const pk = p.packages[a.pkg];
       if (!pk || !Array.isArray(pk.scopeItems) || !pk.scopeItems[a.idx]) throw new ValidationError('无效的服务内容项');
       (pk.scopeItems[a.idx] as any)[a.field] = String(a.value).slice(0, 500);
       break;
     }
     case 'removeScopeItem': {
-      if (!canEdit(u, p)) throw new PermissionError('无编辑权限');
+      if (!canEditRecord(u, p)) throw new PermissionError('无编辑权限');   // REQ-073:Sales 也能改
       const pk = p.packages[a.pkg];
       if (pk && Array.isArray(pk.scopeItems) && pk.scopeItems[a.idx]) pk.scopeItems.splice(a.idx, 1);
       break;
@@ -1567,7 +1567,7 @@ export function applyAction(u: Identity, p: Project, a: ProjectAction, ctx: Acti
     case 'setRecord': {
       // Job Record edit-all & register row-edit share this. Merges a partial
       // record into the package; single source of truth for both views.
-      if (!canEdit(u, p)) throw new PermissionError('无编辑权限');
+      if (!canEditRecord(u, p)) throw new PermissionError('无编辑权限');   // REQ-073:Sales 也能改
       const pk = p.packages[a.pkg];
       if (!pk) throw new ValidationError('无效的服务包');
       if (!a.patch || typeof a.patch !== 'object') throw new ValidationError('无效的资料');
@@ -1595,7 +1595,7 @@ export function applyAction(u: Identity, p: Project, a: ProjectAction, ctx: Acti
     case 'addServicePackage': {
       // §3: "新增记录" from a register — ensure the project has a package of this
       // svc and set its record. If the svc already exists, merge into it (no dup).
-      if (!canEdit(u, p)) throw new PermissionError('无编辑权限');
+      if (!canEditRecord(u, p)) throw new PermissionError('无编辑权限');   // REQ-073:Sales 也能改
       const svc = String(a.svc || '').trim();
       if (!svc) throw new ValidationError('无效的业务类型');
       /* REQ-026: asNew=true 时无条件新开一份实例(一个项目可以有两块 LED);
@@ -1653,7 +1653,7 @@ export function applyAction(u: Identity, p: Project, a: ProjectAction, ctx: Acti
        所以按 REQ-008 的口径只放给 Sales / PD / BD,和删项目同一档。 */
     /* ===== REQ-049 Job Record:一张 4 栏表,按业务分组,每种业务至少 1 行 ===== */
     case 'addJobRow': {
-      if (!canEdit(u, p)) throw new PermissionError('无编辑权限');
+      if (!canEditRecord(u, p)) throw new PermissionError('无编辑权限');   // REQ-073:Sales 也能改
       ensureJobRows(p);
       const rows = p.jobRecord!;
       if (rows.length >= MAX_JOB_ROWS) throw new ValidationError(`最多 ${MAX_JOB_ROWS} 行 / At most ${MAX_JOB_ROWS} rows`);
@@ -1686,7 +1686,7 @@ export function applyAction(u: Identity, p: Project, a: ProjectAction, ctx: Acti
       break;
     }
     case 'editJobRow': {
-      if (!canEdit(u, p)) throw new PermissionError('无编辑权限');
+      if (!canEditRecord(u, p)) throw new PermissionError('无编辑权限');   // REQ-073:Sales 也能改
       ensureJobRows(p);
       const r = p.jobRecord!.find((x) => x.id === a.id);
       if (!r) throw new ValidationError('这一行已经不在了,请刷新');
@@ -1710,7 +1710,7 @@ export function applyAction(u: Identity, p: Project, a: ProjectAction, ctx: Acti
       break;
     }
     case 'removeJobRow': {
-      if (!canEdit(u, p)) throw new PermissionError('无编辑权限');
+      if (!canEditRecord(u, p)) throw new PermissionError('无编辑权限');   // REQ-073:Sales 也能改
       ensureJobRows(p);
       const r = p.jobRecord!.find((x) => x.id === a.id);
       if (!r) break;
@@ -1724,7 +1724,7 @@ export function applyAction(u: Identity, p: Project, a: ProjectAction, ctx: Acti
       break;
     }
     case 'pasteJobRows': {
-      if (!canEdit(u, p)) throw new PermissionError('无编辑权限');
+      if (!canEditRecord(u, p)) throw new PermissionError('无编辑权限');   // REQ-073:Sales 也能改
       ensureJobRows(p);
       const got = rowsFromPaste(String(a.text || '').slice(0, 200_000), p);
       if (!got.length) throw new ValidationError('没有认出可以导入的行(从 Excel 复制 Service Item / Detail / Quantity / Special Notes 几栏)');

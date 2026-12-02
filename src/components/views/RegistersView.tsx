@@ -2,7 +2,7 @@
 
 import React, { useMemo, useState } from 'react';
 import { useStore } from '../store';
-import { canAdmin, canEditIn, isFull } from '@/lib/permissions';
+import { canAdmin, canEditRecordIn, isFull } from '@/lib/permissions';
 import { SVC, svcName, svcColor } from '@/lib/templates';
 import { todayMid, fmtDate, projCode } from '@/lib/project';
 import { useLang } from '@/lib/i18n';
@@ -206,7 +206,7 @@ export default function RegistersView() {
                 <tr><td style={{ ...cell, color: 'var(--text2)', textAlign: 'center' }} colSpan={8}>{t('没有匹配的记录。', 'No matching records.')}</td></tr>
               )}
               {pageRows.map((x) => {
-                const can = canEditIn(me, x.p, 'record');
+                const can = canEditRecordIn(me, x.p);
                 return (
                   <tr key={`${x.p.id}:${x.r.id}`} className="row-hover" data-testid="reg-row">
                     <td style={{ ...cell, fontWeight: 600, color: 'var(--navy900)', cursor: 'pointer', whiteSpace: 'nowrap' }} onClick={() => openProject(x.p.id)}>{x.p.name}</td>
@@ -258,7 +258,7 @@ export default function RegistersView() {
           'Note: this lists every project\'s Job Record table (Service Item / Detail / Quantity / Special Notes) for all services. Add / delete rows and paste quotations on the project\'s Job Record tab; the old per-service register fields are under "Old fields (read-only)" there.')}
       </div>
 
-      {adding && <AddModal tabSvc={svc} projects={projects.filter((p) => !p.archived && canEditIn(me, p, 'record'))} onClose={() => setAdding(false)}
+      {adding && <AddModal tabSvc={svc} projects={projects.filter((p) => !p.archived && canEditRecordIn(me, p))} onClose={() => setAdding(false)}
         onSave={async (p, sv, values) => {
           if (!p.packages.some((x) => x.svc === sv) && !(await dispatch(p.id, { type: 'addServicePackage', svc: sv, patch: {} }))) return;
           if (await dispatch(p.id, { type: 'addJobRow', svc: sv, values })) { setAdding(false); setToast(t('已新增一行', 'Row added')); }
