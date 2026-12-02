@@ -57,7 +57,9 @@ test('REQ-051 默认权限表 = 上线前的规则:每个角色 × 每个函数�
     assert.equal(canMeta(u, p), OLD.canMeta(u, p), tag + ' canMeta');
     assert.equal(canCreate(u), OLD.canCreate(u), tag + ' canCreate');
     assert.equal(canDelete(u), OLD.canCreate(u), tag + ' canDelete');
-    for (const r of p.packages[0].schedule) assert.equal(canRowEdit(u, p, r), OLD.canRowEdit(u, p, r), tag + ' canRowEdit');
+    /* REQ-073(JM 1202 定「判断也按只读」):Finance × 排期的上限改成「只读」—— 被指派成项目 PM / 工程师的 Finance 账号也不能改排期了 */
+    const finSched = role === 'finance';
+    for (const r of p.packages[0].schedule) assert.equal(canRowEdit(u, p, r), finSched ? false : OLD.canRowEdit(u, p, r), tag + ' canRowEdit');
     assert.equal(canUploadDrawing(u, p), OLD.canUploadDrawing(u, p), tag + ' canUploadDrawing');
     assert.equal(canReviewDrawing(u, p), OLD.canReviewDrawing(u, p), tag + ' canReviewDrawing');
     assert.equal(canExportLed(u), OLD.canExportLed(u), tag + ' canExportLed');
@@ -65,7 +67,7 @@ test('REQ-051 默认权限表 = 上线前的规则:每个角色 × 每个函数�
     assert.equal(priceView(u), OLD.priceView(u), tag + ' priceView');
     assert.equal(canSubmitQuote(u), OLD.canSubmitQuote(u), tag + ' canSubmitQuote');
     assert.equal(canSeeFinanceBlock(u), OLD.canSeeFinanceBlock(u), tag + ' canSeeFinanceBlock');
-    assert.equal(canSubmitCompletionHere(u, p), OLD.canSubmitCompletionHere(u, p), tag + ' canSubmitCompletionHere');
+    assert.equal(canSubmitCompletionHere(u, p), finSched ? false : OLD.canSubmitCompletionHere(u, p), tag + ' canSubmitCompletionHere');
     for (const m of PERM_MODULES) if (m.key !== 'users') assert.ok(canSeeModule(u, m.key), tag + ' sees ' + m.key);
   }
 });

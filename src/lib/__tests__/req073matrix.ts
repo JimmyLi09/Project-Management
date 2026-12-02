@@ -1,8 +1,9 @@
 /* REQ-073 · 权限矩阵(测试用,不是测试文件本身)
    所有角色 × 项目上的各种身份 × 项目状态 × 权限表的两种设置 × 每一个项目动作(ACTION_MODULE 里的全部,加上
    不在表里、只给 PD / BD 的那几个),逐个调 applyAction,记下结果:
-     p = PermissionError(拒绝)   v = ValidationError(过了权限、内容不对)   o = 成功   e = 其他错误(过了权限)
-   「允许 / 拒绝」= p 和其余三种。
+     p = PermissionError(拒绝)   b = 售前记录已关闭 / 要先转正式项目(在权限之前就拦下,也是拒绝)
+     v = ValidationError(过了权限、内容不对)   o = 成功   e = 其他错误(过了权限)
+   「拒绝」= p、b;「允许」= o、v、e。
    这个文件只用升级前后都有的东西(applyAction、newProject、ACTION_MODULE、setServerPermSource / setPermSource),
    所以同一份可以放到上一版代码里跑,生成 fixtures/req073-matrix-before.json;req073.test.ts 拿现在的代码再跑一遍对照。 */
 type AnyFn = (...a: never[]) => unknown;
@@ -28,6 +29,8 @@ export const VARIANTS = ['default', 'allRead'] as const;
 export const EXTRA = ['setDiff', 'setPoints', 'addOwner', 'removeOwner', 'addTrainee', 'removeTrainee', 'setEngineer', 'transferProject', 'decideCompletion', 'setArchived', 'setTeam', 'setDecision', 'gateOverride', 'setGateRow'];
 
 const U = 'Tester', OTHER = 'Owner PM';
+/* 售前记录已关闭(只读)/ 售前记录要先转为正式项目 —— 这两句在 applyAction 开头、各动作的权限之前 */
+const BLOCKED = /售前记录已关闭|售前记录请先转为正式项目/;
 type P = Record<string, any>;   // eslint-disable-line @typescript-eslint/no-explicit-any
 
 export function actionList(m: MatrixMods): string[] {
@@ -144,7 +147,7 @@ export function permMatrix(m: MatrixMods): Matrix {
         for (const type of actions) {
           const p = JSON.parse(JSON.stringify(proj)) as P;
           try { m.applyAction({ name: U, role } as never, p as never, payload(type, p) as never, {} as never); s += 'o'; }
-          catch (e) { s += e instanceof m.PermissionError ? 'p' : e instanceof m.ValidationError ? 'v' : 'e'; }
+          catch (e) { s += e instanceof m.PermissionError ? 'p' : e instanceof m.ValidationError ? (BLOCKED.test((e as Error).message) ? 'b' : 'v') : 'e'; }
         }
         rows[`${variant}|${st}|${role}|${rel}`] = s;
       }
@@ -153,10 +156,10 @@ export function permMatrix(m: MatrixMods): Matrix {
   return { actions, rows };
 }
 
-/* 两张矩阵的差别:[行, 动作, 之前, 之后] —— 只看「允许 / 拒绝」变没变(p ↔ 其余) */
+/* 两张矩阵的差别:[行, 动作, 之前, 之后] —— 只看「允许 / 拒绝」变没变(p、b ↔ o、v、e) */
 export function permDiffs(a: Matrix, b: Matrix): { row: string; action: string; before: string; after: string }[] {
   const out: { row: string; action: string; before: string; after: string }[] = [];
-  const allow = (c: string) => (c === 'p' ? 'deny' : 'allow');
+  const allow = (c: string) => (c === 'p' || c === 'b' ? 'deny' : 'allow');
   for (const row of new Set([...Object.keys(a.rows), ...Object.keys(b.rows)])) {
     for (const action of new Set([...a.actions, ...b.actions])) {
       const ca = a.rows[row]?.[a.actions.indexOf(action)] ?? '?', cb = b.rows[row]?.[b.actions.indexOf(action)] ?? '?';

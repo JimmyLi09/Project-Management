@@ -45,12 +45,26 @@ const maxOf = (a: PermLevel, b: PermLevel): PermLevel => (RANK[a] >= RANK[b] ? a
    · 「可编辑」的意思是「按原有规则可以改」—— 比如 Sales / Finance 改制作内容要有项目「编辑授权」;
    · PM / Engineer 在财务上本来就只看得到开票状态,不能改;
    · Engineer、Finance 在 AV 里本来就不能存方案 / 报价;
-   · 统计报表大家都只能看;用户与权限只有 PD / BD。 */
+   · 统计报表大家都只能看;用户与权限只有 PD / BD。
+   REQ-073「权限表如实显示」:表里的最高权限不能超过这个角色实际能做到的 —— 下面 4 格上限改成「只读」:
+     Sales × 信息清单、Finance × 项目档案 / Job Record、Finance × 信息清单、Finance × 排期。
+   这 4 格这个角色自己在任何项目上都改不了;库里已经存成「可编辑」的,读出来时按上限夹成「只读」(sanitizePermTable),
+   显示和服务端把关都按「只读」,不用迁移数据。JM 1202 定「判断也按只读」:PD / BD 把某个 Sales / Finance 账号指派成项目负责 PM 时,
+   他在那个项目上的这几块也只读(原来能改)。
+   Sales × 排期、Sales × 通讯录 照旧「可编辑」:REQ-073 起 Sales 在 Job Record 里能改「交付日」「客户联系人」两栏(写的是项目上的
+   交付日和客户联系人),这两格管的就是这两栏(JM 1202 定)。 */
 export const CEILING: Record<PermRole, Record<PermModule, PermLevel>> = {
-  sales:   { projects: 'edit', record: 'edit', checklist: 'edit', schedule: 'edit', finance: 'edit', avcost: 'edit', contacts: 'edit', stats: 'read', users: 'none' },
+  sales:   { projects: 'edit', record: 'edit', checklist: 'read', schedule: 'edit', finance: 'edit', avcost: 'edit', contacts: 'edit', stats: 'read', users: 'none' },
   pm:      { projects: 'edit', record: 'edit', checklist: 'edit', schedule: 'edit', finance: 'read', avcost: 'edit', contacts: 'edit', stats: 'read', users: 'none' },
   member:  { projects: 'edit', record: 'edit', checklist: 'edit', schedule: 'edit', finance: 'read', avcost: 'read', contacts: 'edit', stats: 'read', users: 'none' },
-  finance: { projects: 'edit', record: 'edit', checklist: 'edit', schedule: 'edit', finance: 'edit', avcost: 'read', contacts: 'edit', stats: 'read', users: 'none' },
+  finance: { projects: 'edit', record: 'read', checklist: 'read', schedule: 'read', finance: 'edit', avcost: 'read', contacts: 'edit', stats: 'read', users: 'none' },
+};
+/* REQ-073:这几格的「可编辑」只管很窄的一件事 —— 在表上写清楚 */
+export const CELL_NOTE: Partial<Record<PermRole, Partial<Record<PermModule, [string, string]>>>> = {
+  sales: {
+    schedule: ['Sales 本身只能改 Job Record 里的「交付日」这一栏；排期页只读', 'Sales itself can only change the Handover Date column in the Job Record; the Schedule tab is read-only'],
+    contacts: ['Sales 本身只能改 Job Record 里的「客户联系人」这一栏', 'Sales itself can only change the Client Contact column in the Job Record'],
+  },
 };
 /* 下限:这两个模块收到「不可见」就什么都打不开了 */
 export const FLOOR: Partial<Record<PermModule, PermLevel>> = { projects: 'read' };

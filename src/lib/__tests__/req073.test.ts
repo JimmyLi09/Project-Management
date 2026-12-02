@@ -3,7 +3,9 @@
    不变:积分档(setPkgTier)、信息清单、排期、财务照旧不给 Sales;PM / Engineer 的规则一个字不变;权限表这一格照旧管得住。
    这里的「接口 403」= applyAction 抛 PermissionError(项目 PATCH 接口把它原样回成 403);端到端另外打了真接口。
    权限矩阵对照:所有角色 × 身份 × 项目状态 × 权限表两种设置 × 每一个项目动作,和升级前(req073-matrix-before.json,由 main 上的代码跑出来)
-   逐格比,唯一的差别只能是 Sales 在这 9 个动作上从拒绝变成允许。 */
+   逐格比。差别只有三类:① Sales 在这 9 个动作上从拒绝变成允许;② ③ 权限表如实显示(§2.3,JM 1202 定「判断也按只读」)——
+   Sales × 信息清单、Finance × Job Record / 信息清单 / 排期 上限改成只读,只影响「被指派到项目上」的 Sales / Finance 账号
+   (负责 PM、工程师、协助成员、后备 PM、编辑授权),他们在那个项目上这几块从能改变成只读。这个角色自己本来就改不了,没有变化。 */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -160,7 +162,7 @@ test('REQ-073 · 已关闭的售前记录谁都只读;开着的售前记录 Sale
   assert.throws(() => act(KEN, inv, { type: 'addJobRow', svc: 'cgi' }), isPerm);
 });
 
-test('REQ-073 · PM / Engineer / Finance / 只读 / 成员的规则一个字不变:canEditRecord 对他们 = canEdit', () => {
+test('REQ-073 · Sales 以外的角色,Job Record 的业务规则一个字不变:canEditRecord = canEdit,过表后 = 原来的 canEditIn(u, p, \'record\')', () => {
   reset();
   for (const role of ROLES.filter((r) => r !== 'sales')) {
     for (const rel of RELATIONS) for (const st of [{}, { invoiced: true }, { approach: { status: 'open' } }, { approach: { status: 'lost' } }, { archived: true }]) {
@@ -177,7 +179,7 @@ test('REQ-073 · PM / Engineer / Finance / 只读 / 成员的规则一个字不�
   }
 });
 
-test('REQ-073 · 权限矩阵对照:所有角色 × 所有项目动作,升级前后允许 / 拒绝一样,唯一的差别 = Sales 在 9 个 Job Record 动作上从拒绝变成允许', () => {
+test('REQ-073 · 权限矩阵对照:所有角色 × 所有项目动作,升级前后允许 / 拒绝只差 3 类 —— Sales 的 9 个 Job Record 动作放开;如实显示收紧的 4 格只影响被指派到项目上的 Sales / Finance 账号', () => {
   const before = JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'req073-matrix-before.json'), 'utf8'));
   const after = permMatrix({ applyAction, PermissionError, ValidationError, newProject, ACTION_MODULE: T.ACTION_MODULE,
     setServerPermSource: T.setServerPermSource, setPermSource: T.setPermSource, defaultPermTable: T.defaultPermTable } as never);
@@ -187,20 +189,83 @@ test('REQ-073 · 权限矩阵对照:所有角色 × 所有项目动作,升级前
   for (const a of Object.keys(T.ACTION_MODULE)) assert.ok(after.actions.includes(a), a);
   assert.equal(Object.keys(after.rows).length, 2 * STATES.length * ROLES.length * RELATIONS.length);
   const diffs = permDiffs(before, after);
-  const unexpected = diffs.filter((d) => !(d.row.split('|')[2] === 'sales' && JOB9.includes(d.action) && d.before === 'p' && d.after !== 'p'));
-  assert.deepEqual(unexpected, [], '除了 Sales 的 9 个 Job Record 动作,不能有别的格变了');
-  /* 变了的正好是:出厂权限表下,Sales 在原来改不了的身份(不是 PM / 工程师 / 协助 / 编辑授权)× 4 种状态(已关闭的售前记录除外)× 9 个动作,都变成「成功」 */
-  assert.equal(diffs.length, 9 * 4 * 4);
+  const deny = (c: string) => c === 'p' || c === 'b';
+  const count: Record<string, number> = { job9: 0, salesChecklist: 0, financeCapped: 0 };
+  const other: string[] = [];
   for (const d of diffs) {
     const [variant, st, role, rel] = d.row.split('|');
-    assert.equal(variant, 'default'); assert.equal(role, 'sales');
-    assert.ok(['none', 'backup', 'shadow', 'assignee'].includes(rel), rel);
-    assert.notEqual(st, 'approachClosed');
-    assert.equal(d.after, 'o', `${d.row} ${d.action} 是真的做成了`);
+    const mod = T.ACTION_MODULE[d.action];
+    if (role === 'sales' && JOB9.includes(d.action) && deny(d.before) && !deny(d.after)) {
+      /* ① Sales 原来改不了的身份(不是 PM / 工程师 / 协助 / 编辑授权)× 4 种状态(已关闭的售前记录除外),而且是真的做成了 */
+      assert.ok(['none', 'backup', 'shadow', 'assignee'].includes(rel), rel);
+      assert.notEqual(st, 'approachClosed');
+      assert.equal(d.after, 'o', `${d.row} ${d.action}`);
+      count.job9++;
+    } else if (role === 'sales' && mod === 'checklist' && !deny(d.before) && deny(d.after)) count.salesChecklist++;
+    else if (role === 'finance' && ['record', 'checklist', 'schedule'].includes(mod) && !deny(d.before) && deny(d.after)) count.financeCapped++;
+    else { other.push(`${d.row} ${d.action} ${d.before}->${d.after}`); continue; }
+    assert.equal(variant, 'default', '「可调的格子全部只读」那套设置下什么都没变');
+    /* 收紧的只是被指派到项目上的人;这个角色自己(不在项目上)一格都没变 */
+    if (!(role === 'sales' && JOB9.includes(d.action))) assert.ok(['owner', 'engineer', 'assist', 'perm', 'backup'].includes(rel), `${d.row} ${d.action}`);
   }
+  assert.deepEqual(other, [], '除了这 3 类,不能有别的格变了');
+  assert.deepEqual(count, { job9: 9 * 4 * 4, salesChecklist: 320, financeCapped: 952 });
   /* 「可调的格子全部只读」那套设置下,Sales 照旧一个都改不了 */
-  for (const a of JOB9) for (const st of STATES) for (const rel of RELATIONS) assert.equal(after.rows[`allRead|${st}|sales|${rel}`][after.actions.indexOf(a)], 'p', `${a} ${st} ${rel}`);
+  for (const a of JOB9) for (const st of STATES) for (const rel of RELATIONS) assert.ok(deny(after.rows[`allRead|${st}|sales|${rel}`][after.actions.indexOf(a)]), `${a} ${st} ${rel}`);
   reset();
+});
+
+test('REQ-073 · 权限表如实显示:4 格最高只读(没有「可编辑」选项)、库里存的「可编辑」按只读、恢复默认也是只读;Sales × Job Record 仍可编辑', () => {
+  const CAPPED: [string, string][] = [['sales', 'checklist'], ['finance', 'record'], ['finance', 'checklist'], ['finance', 'schedule']];
+  for (const [r, m] of CAPPED) {
+    assert.deepEqual(T.allowedLevels(r as never, m as never), ['none', 'read'], `${r} × ${m} 下拉里没有「可编辑」`);
+    assert.equal(T.CEILING[r as 'sales'][m as 'record'], 'read');
+    assert.equal(T.defaultPermTable()[r as 'sales'][m as 'record'], 'read', `${r} × ${m}「恢复默认」= 只读`);
+  }
+  /* 上线前存进库的整张表(这几格是「可编辑」)—— 读出来按只读,不用迁移 */
+  const stored = JSON.parse(JSON.stringify(T.defaultPermTable()));
+  for (const [r, m] of CAPPED) stored[r][m] = 'edit';
+  const clean = T.sanitizePermTable(stored);
+  for (const [r, m] of CAPPED) assert.equal(clean[r as 'sales'][m as 'record'], 'read', `${r} × ${m} 存的「可编辑」按只读`);
+  use(clean);
+  assert.equal(P.canEditModule(SALLY, 'checklist'), false);
+  assert.equal(P.canSeeModule(SALLY, 'checklist'), true, '只读 = 还看得到');
+  for (const m of ['record', 'checklist', 'schedule'] as const) assert.equal(P.canEditModule({ name: 'Fay', role: 'finance' }, m), false, m);
+  /* 仍然可调的:Sales × Job Record 可编辑 → 可以改成只读或不可见;Sales × 排期 / 通讯录、Finance × 通讯录 / 项目列表 不变(JM 1202) */
+  assert.deepEqual(T.allowedLevels('sales', 'record'), ['none', 'read', 'edit']);
+  assert.equal(T.defaultPermTable().sales.record, 'edit');
+  for (const [r, m] of [['sales', 'schedule'], ['sales', 'contacts'], ['finance', 'contacts'], ['finance', 'projects'], ['finance', 'finance'], ['sales', 'projects']] as [string, string][]) {
+    assert.equal(T.CEILING[r as 'sales'][m as 'record'], 'edit', `${r} × ${m} 不变`);
+  }
+  /* PM / Engineer 一格没动 */
+  assert.deepEqual(T.CEILING.pm, { projects: 'edit', record: 'edit', checklist: 'edit', schedule: 'edit', finance: 'read', avcost: 'edit', contacts: 'edit', stats: 'read', users: 'none' });
+  assert.deepEqual(T.CEILING.member, { projects: 'edit', record: 'edit', checklist: 'edit', schedule: 'edit', finance: 'read', avcost: 'read', contacts: 'edit', stats: 'read', users: 'none' });
+  /* Sales × 排期 / 通讯录 的「可编辑」只管 Job Record 里那一栏 —— 表上有注,中英两套 */
+  for (const m of ['schedule', 'contacts'] as const) { const n = T.CELL_NOTE.sales?.[m]; assert.ok(n && /Job Record/.test(n[0]) && /Job Record/.test(n[1]) && !/[\u4e00-\u9fff]/.test(n[1]), m); }
+  reset();
+});
+
+test('REQ-073 · 财务、只读角色:Job Record 没有编辑入口、调 editJobRow 403;被指派成项目 PM 的财务账号也一样(判断按只读)', () => {
+  reset();
+  const p = proj();
+  const row = p.jobRecord![0].id;
+  for (const u of [{ name: 'Fay', role: 'finance' as Role }, { name: 'Vic', role: 'viewer' as Role }]) {
+    assert.equal(P.canEditRecordIn(u, p), false, u.role);
+    assert.throws(() => act(u, p, { type: 'editJobRow', id: row, field: 'detail', value: 'x' }), isPerm, u.role);
+  }
+  /* 被指派成负责 PM 的 Finance 账号:原来能改这个项目的 Job Record / 信息清单 / 排期,现在只读 */
+  const q = proj({ owners: ['Fay'] } as never);
+  const fay = { name: 'Fay', role: 'finance' as Role };
+  assert.equal(P.canEdit(fay, q), true, '前提:他在 canEdit 里');
+  assert.equal(P.canEditRecordIn(fay, q), false);
+  assert.throws(() => act(fay, q, { type: 'editJobRow', id: q.jobRecord![0].id, field: 'detail', value: 'x' }), isPerm);
+  assert.throws(() => act(fay, q, { type: 'setClStatus', item: q.checklist![0].items[0].id, value: 'received' }), isPerm);
+  assert.throws(() => act(fay, q, { type: 'setRowStatus', pkg: 0, idx: 0, status: 'wip' }), isPerm);
+  /* 被指派成负责 PM 的 Sales 账号:Job Record、排期照常能改,信息清单只读 */
+  const r = proj({ owners: ['Sally'] } as never);
+  act(SALLY, r, { type: 'editJobRow', id: r.jobRecord![0].id, field: 'detail', value: 'ok' });
+  act(SALLY, r, { type: 'setRowStatus', pkg: 0, idx: 0, status: 'wip' });
+  assert.throws(() => act(SALLY, r, { type: 'setClStatus', item: r.checklist![0].items[0].id, value: 'received' }), isPerm);
 });
 
 test('REQ-073 · 不加表、不加字段、不迁移:项目和权限表的数据结构没变', () => {
@@ -208,7 +273,7 @@ test('REQ-073 · 不加表、不加字段、不迁移:项目和权限表的数�
   const keys = (o: object) => Object.keys(o).sort().join(',');
   assert.equal(keys(T.defaultPermTable()), 'finance,member,pm,sales');
   assert.equal(keys(T.defaultPermTable().sales), 'avcost,checklist,contacts,finance,projects,record,schedule,stats,users');
-  assert.deepEqual(T.CEILING, JSON.parse(JSON.stringify(T.defaultPermTable())), '上限(把关用的)没动');
+  assert.deepEqual(T.CEILING, JSON.parse(JSON.stringify(T.defaultPermTable())), '默认值 = 上限');
   const p = proj();
   const shape = keys(p);
   act(SALLY, p, { type: 'editJobRow', id: p.jobRecord![0].id, field: 'note', value: 'n' });

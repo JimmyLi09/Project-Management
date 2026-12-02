@@ -9,7 +9,7 @@ import { fmtDate } from '@/lib/project';
 import { logText } from '@/lib/logmsg';
 import { workOf, type PersonWork } from '@/lib/peopleRefs';
 import {
-  allowedLevels, defaultPermTable, PERM_MODULES, PERM_ROLES,
+  allowedLevels, CEILING, CELL_NOTE, defaultPermTable, PERM_MODULES, PERM_ROLES,
   type PermLevel, type PermModule, type PermRole, type PermTable,
 } from '@/lib/permTable';
 import { Avatar } from '../ui';
@@ -317,15 +317,20 @@ function PermTab() {
                     const v = draft[pr][m.key];
                     const opts = allowedLevels(pr, m.key);
                     const changed = v !== defaults[pr][m.key];
+                    /* REQ-073:上限是「只读」的格子 —— 这个角色按现有规则改不了这一块;几格「可编辑」只管很窄的一件事,写在格子下面 */
+                    const capped = CEILING[pr][m.key] !== 'edit';
+                    const note = CELL_NOTE[pr]?.[m.key];
                     return (
                       <td key={r} style={{ ...td, whiteSpace: 'nowrap' }}>
                         {opts.length > 1 ? (
                           <select className="in sm" value={v} onChange={(e) => set(pr, m.key, e.target.value as PermLevel)} data-testid={`perm-${r}-${m.key}`}
+                            title={capped ? t('最高「只读」：这个角色按现有规则改不了这一块', 'At most “Read only”: this role can’t edit this module under the current rules') : undefined}
                             style={{ width: 'auto', color: LV_COLOR[v], fontWeight: v === 'edit' ? 600 : 400 }}>
                             {opts.map((l) => <option key={l} value={l}>{t(LV[l][0], LV[l][1])}</option>)}
                           </select>
                         ) : <span style={{ fontSize: 12, color: LV_COLOR[v] }} data-testid={`perm-${r}-${m.key}`} title={t('原有规则就是这样，不能改', 'Fixed by the existing rules')}>{t(LV[v][0], LV[v][1])}</span>}
                         {changed && <span style={{ marginLeft: 6, fontSize: 11, color: '#a8690b' }} title={t(`默认：${LV[defaults[pr][m.key]][0]}`, `Default: ${LV[defaults[pr][m.key]][1]}`)}>{t('已改', 'changed')}</span>}
+                        {note && v === 'edit' && <div style={{ fontSize: 11, color: 'var(--text2)', marginTop: 3, maxWidth: 170, whiteSpace: 'normal', lineHeight: 1.45 }} data-testid={`perm-note-${r}-${m.key}`}>{t(note[0], note[1])}</div>}
                       </td>
                     );
                   })}
@@ -336,8 +341,8 @@ function PermTab() {
         </div>
         <div style={{ padding: '10px 16px', fontSize: 11.5, color: 'var(--text2)', borderTop: '1px solid var(--row-line)', lineHeight: 1.6 }}>
           {t('PD / BD 固定为全部可编辑（锁定），避免把自己锁在外面。「只读」角色不在表里，照旧全部只读。', 'PD and BD are locked to "Can edit" so nobody locks themselves out. The Viewer role isn’t in the table and stays read-only.')}<br />
-          {t('默认值 = 上线前的规则；每格最多放到原有规则允许的程度。原有的细则照旧叠加：比如只有 Finance 能改开票信息、Sales 要在项目里有「编辑授权」才能改制作内容。想让某个人改某个项目，在项目里给他「编辑授权」。',
-            'Defaults = the rules before this change; a cell can’t go beyond what those rules allow. The finer rules still apply on top: only Finance edits invoice details, Sales needs project edit access to change production content, and so on. To let one person edit one project, grant them edit access on that project.')}
+          {t('表是上限，原有的细则照旧叠加：PM / Engineer 只能改自己负责的项目；Sales 可以改所有项目的 Job Record（包括其中的「交付日」「客户联系人」两栏），信息清单和排期页只读；只有 Finance 能改开票信息。一个角色按现有规则改不了的模块，这一格最高只能选到「只读」。',
+            'The table is a ceiling; the finer rules still apply on top: PM / Engineer edit only their own projects; Sales can edit the Job Record of every project (including its Handover Date and Client Contact columns), while the Checklist and Schedule tabs are read-only for them; only Finance edits invoice details. Where a role can’t edit a module under the current rules, its cell goes no higher than “Read only”.')}
         </div>
       </div>
 
