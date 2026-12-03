@@ -84,6 +84,33 @@ test('REQ-076 验收 · 只给进行中的项目生成:已提交完成包、售�
   assert.deepEqual([ok, redo, sub, appr, arch, presale, notAcc, noPm].map(needsWeekly), [true, true, false, false, false, false, false, false]);
 });
 
+test('REQ-076 · 交接流程上线前的老项目(交接「未开始」)排期已开工也算进行中(JM 1203 定);还在走交接的不算;没有进展日志时依次按接受交接 / 阶段开工完成 / 上线那天算', () => {
+  const legacy = (st: string) => { const p = proj(); p.handover = { status: 'not_started', salesBrief: '', assignedPmId: '', submittedBy: '', submittedAt: 0, briefingAt: 0 } as never; p.packages[0].schedule.filter((r) => !r.kind).forEach((r, i) => { r.status = (i === 0 ? st : 'todo') as never; }); return p; };
+  assert.equal(needsWeekly(legacy('wip')), true);
+  assert.equal(needsWeekly(legacy('done')), true);
+  assert.equal(needsWeekly(legacy('todo')), false);                 // 还没开工:平台算「交接」阶段
+  const noPm = legacy('wip'); noPm.owners = [];
+  assert.equal(needsWeekly(noPm), false);
+  const sent = legacy('wip'); sent.handover!.status = 'submitted';
+  assert.equal(needsWeekly(sent), false);                           // 交接已提交、还没接受
+  const allDone = legacy('done'); allDone.packages.forEach((pk) => pk.schedule.forEach((r) => { if (!r.kind) r.status = 'done'; }));
+  assert.equal(needsWeekly(allDone), false);                        // 排期全部完成:平台算「完成」
+  /* 没有进展日志 */
+  const GO = at(2026, 12, 7, 7, 0);
+  const a = legacy('wip');
+  assert.equal(idleInfo(a, GO + 14 * DAY), null);                   // 什么时间都没有、也没给上线时间:不提示
+  const g = idleInfo(a, GO + 14 * DAY, DEFAULT_WEEKLY_RULES, GO)!;
+  assert.deepEqual([g.src, g.days, g.idle], ['golive', 14, true]);   // 老项目什么记录都没有:从上线那天算
+  assert.match(S.idleList(PD as never, [a], GO + 14 * DAY, DEFAULT_WEEKLY_RULES, GO)[0].whatZh, /上线/);
+  a.packages[0].schedule.find((r) => !r.kind)!.startAt = GO - 3 * DAY;
+  const s1 = idleInfo(a, GO + 14 * DAY, DEFAULT_WEEKLY_RULES, GO)!;
+  assert.deepEqual([s1.src, s1.days, s1.idle], ['stage', 17, true]); // 有阶段开工时间:按它算
+  const b = proj();
+  const h = idleInfo(b, b.handover!.briefingAt + DAY, DEFAULT_WEEKLY_RULES, GO)!;
+  assert.deepEqual([h.src, h.days], ['handover', 1]);
+  for (const src of ['handover', 'stage', 'golive'] as const) { const zh = W.idleWhat(null, 'zh', src), en = W.idleWhat(null, 'en', src); assert.ok(CJK.test(zh) && !CJK.test(en), src); }
+});
+
 test('REQ-076 验收 · 周一 07:00 后每个进行中项目生成一份草稿;重启 / 再访问不重复;周一全天没开、周二启动补生成本周的', () => {
   const d = db();
   const a = proj(), b = proj(), x = proj({ archived: true });

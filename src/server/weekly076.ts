@@ -59,7 +59,7 @@ export function generateWeek(d: Db, projects: Project[], ctx: Omit<DraftCtx, 'ru
   d.transaction(() => {
     for (const p of projects) {
       if (have.has(p.id) || !needsWeekly(p)) continue;
-      const draft = buildDraft(p, { ...ctx, rules });
+      const draft = buildDraft(p, { ...ctx, rules, since076: since076(d) });
       made += ins.run(p.id, wk.key, leadOf(p), JSON.stringify(draft), ctx.now).changes;
     }
   })();
@@ -120,14 +120,14 @@ export function monthChanged(d: Db, now: number): Record<WField, number> {
   return out;
 }
 /* 两周没有进展:PD / BD 看所有进行中的项目,PM 只看自己负责 / 后备的;其他人没有 */
-export function idleList(me: Identity, projects: Project[], now: number, rules: WeeklyRules) {
+export function idleList(me: Identity, projects: Project[], now: number, rules: WeeklyRules, golive = 0) {
   const out: { pid: string; name: string; lead: string; backup: string; days: number; since: number; whatZh: string; whatEn: string }[] = [];
   for (const p of projects) {
     if (!isFull(me) && leadOf(p) !== me.name && !(p.owners || []).includes(me.name) && p.backupPm !== me.name) continue;
     if (!isFull(me) && me.role !== 'pm' && me.role !== 'member') continue;
-    const x = idleInfo(p, now, rules);
+    const x = idleInfo(p, now, rules, golive);
     if (!x?.idle) continue;
-    out.push({ pid: p.id, name: p.name, lead: leadOf(p), backup: p.backupPm || '', days: x.days, since: x.since, whatZh: idleWhat(x.entry, 'zh'), whatEn: idleWhat(x.entry, 'en') });
+    out.push({ pid: p.id, name: p.name, lead: leadOf(p), backup: p.backupPm || '', days: x.days, since: x.since, whatZh: idleWhat(x.entry, 'zh', x.src), whatEn: idleWhat(x.entry, 'en', x.src) });
   }
   return out.sort((a, b) => b.days - a.days);
 }

@@ -4,7 +4,7 @@ import { appendAdminLog, appendAudit, getDb, getProject, listProjects, saveProje
 import { identityOf, isFull, visibleProjects } from '@/lib/permissions';
 import { validateWeeklyRules } from '@/lib/weekly076';
 import { logZh } from '@/lib/logmsg';
-import { WeeklyError, confirmWeek, idleList, monthChanged, saveWeeklyRules, weekItems } from '@/server/weekly076';
+import { WeeklyError, confirmWeek, idleList, monthChanged, saveWeeklyRules, since076, weekItems } from '@/server/weekly076';
 import { ensureWeekly } from '@/server/weeklyRun';
 
 /* REQ-076 周报草稿 / 两周没有进展。
@@ -19,7 +19,7 @@ function bundle(user: Parameters<typeof identityOf>[0], now: number) {
   const d = getDb();
   const projects = visibleProjects(me, listProjects());
   const w = weekItems(d, me, projects, now);
-  return { ...w, ...(isFull(me) ? { stats: monthChanged(d, now) } : {}), idle: idleList(me, projects, now, w.rules) };
+  return { ...w, ...(isFull(me) ? { stats: monthChanged(d, now) } : {}), idle: idleList(me, projects, now, w.rules, since076(d)) };
 }
 export async function GET() {
   const user = await currentUser();

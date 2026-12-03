@@ -1,13 +1,14 @@
 /* ===== REQ-076:周报草稿(系统每周一先写,PM 改后确认);进行中的项目两周没有进展要提示 =====
    这里是纯函数(前后端共用、能注入「现在」来测):
-   · 哪些项目要周报(进行中:交接已接受、还没提交完成包或被要求整改、没归档、不是售前记录);
+   · 哪些项目要周报(进行中:交接已接受 —— 或交接流程上线前的老项目、没走过交接但已有负责 PM 且排期已开工(JM 1203 定也算)——
+     还没提交完成包或被要求整改、没归档、不是售前记录);
    · 「这一周」从哪一刻算起(默认每周一 07:00,规则设置可改);PD 从周几起看到「未经 PM 确认」(默认周三);
    · 草稿 6 栏怎么写(按平台数据,中英两套);
    · 「进展」是哪些日志、最近一次是哪天、几天没有进展(默认 14 天)。
    草稿存在新表 weekly_drafts(server/weekly076.ts),**不碰 p.update** —— 只有 PM 点「确认」才写进去。 */
 import type { LogEntry, Project } from './types';
 import { localDay } from './localDate';
-import { pkgStart, pkgSuffix, planDates } from './project';
+import { pkgStart, pkgSuffix, planDates, projStage } from './project';
 import { svcName } from './templates';
 import { isApproach } from './approach';
 import { workflowStep, waitDays } from './queue074';
@@ -72,7 +73,10 @@ export function pdFrom(week: { start: number }, r: WeeklyRules = DEFAULT_WEEKLY_
 /* ---------- 哪些项目要周报 ---------- */
 export function needsWeekly(p: Project): boolean {
   if (p.archived || isApproach(p) || !(p.owners || [])[0]) return false;
-  if (p.handover?.status !== 'accepted') return false;
+  /* 交接已接受;或者老项目(交接流程上线前建的,交接还是「未开始」)但平台已经把它算「进行中」(有负责 PM、排期有阶段开工或完成)——JM 1203 定也算。
+     交接已提交、还没接受的不算。 */
+  const hs = p.handover?.status;
+  if (hs !== 'accepted' && !((!hs || hs === 'not_started') && projStage(p) === 'progress')) return false;
   const cr = p.completionReview;
   if (cr?.approval?.status === 'approved') return false;
   return !cr || cr.status === 'not_started' || cr.status === 'changes_requested';
@@ -88,24 +92,34 @@ export const canDraft = (me: { name: string; role: string }, p: Project) =>
 const PROGRESS = /^(sched\.|cal\.|pkg\.field$|round\.|cl\.status$|cl\.receiptAdd|mat\.|meet\.record$|delay\.add$|wf\.|contact\.client$)/;
 export const isProgress = (l: Pick<LogEntry, 'k' | 'p'>) =>
   !!l.k && (PROGRESS.test(l.k) || (l.k === 'weekly.confirm' && Number((l.p as { n?: number } | undefined)?.n || 0) > 0));
-export function lastProgress(p: Project): { at: number; entry: LogEntry | null } | null {
+export type ProgressSrc = 'log' | 'handover' | 'stage' | 'golive';
+/* 最近一次进展。没有任何进展日志时依次往回找:接受交接那天 → 排期阶段最近一次开工 / 完成(REQ-070 记的时间)→ 上线那天(since,老项目什么记录都没有就从上线起算) */
+export function lastProgress(p: Project, since = 0): { at: number; entry: LogEntry | null; src: ProgressSrc } | null {
   const hit = (p.log || []).filter(isProgress).sort((a, b) => b.at - a.at)[0];
-  if (hit) return { at: hit.at, entry: hit };
-  const at = p.handover?.briefingAt;   // 新项目还没有任何进展记录:从接受交接那天算
-  return at ? { at, entry: null } : null;
+  if (hit) return { at: hit.at, entry: hit, src: 'log' };
+  const ho = p.handover?.status === 'accepted' ? p.handover.briefingAt || 0 : 0;
+  const st = Math.max(0, ...(p.packages || []).flatMap((pk) => (pk.schedule || []).flatMap((r) => [r.startAt || 0, r.doneAt || 0])));
+  if (ho || st) return ho >= st ? { at: ho, entry: null, src: 'handover' } : { at: st, entry: null, src: 'stage' };
+  return since ? { at: since, entry: null, src: 'golive' } : null;
 }
 /* 几天没有进展(按本地日期);够天数 → 提示 */
-export function idleInfo(p: Project, now: number, r: WeeklyRules = DEFAULT_WEEKLY_RULES): { days: number; since: number; entry: LogEntry | null; idle: boolean } | null {
+export function idleInfo(p: Project, now: number, r: WeeklyRules = DEFAULT_WEEKLY_RULES, golive = 0): { days: number; since: number; entry: LogEntry | null; src: ProgressSrc; idle: boolean } | null {
   if (!needsWeekly(p)) return null;
-  const lp = lastProgress(p);
+  const lp = lastProgress(p, golive);
   if (!lp) return null;
   const days = waitDays(lp.at, now) ?? 0;
-  return { days, since: lp.at, entry: lp.entry, idle: days >= r.idleDays };
+  return { days, since: lp.at, entry: lp.entry, src: lp.src, idle: days >= r.idleDays };
 }
-export const idleWhat = (e: LogEntry | null, lang: 'zh' | 'en') => (e ? logText(e, lang) : lang === 'zh' ? '接受交接' : 'handover accepted');
+const SRC_TEXT: Record<Exclude<ProgressSrc, 'log'>, [string, string]> = {
+  handover: ['接受交接', 'handover accepted'],
+  stage: ['排期阶段开工 / 完成', 'a stage started / finished'],
+  golive: ['周报功能上线（之前没有进展记录）', 'weekly drafts went live (no earlier progress record)'],
+};
+export const idleWhat = (e: LogEntry | null, lang: 'zh' | 'en', src: ProgressSrc = 'handover') =>
+  (e ? logText(e, lang) : SRC_TEXT[src === 'log' ? 'handover' : src][lang === 'zh' ? 0 : 1]);
 
 /* ---------- 草稿 ---------- */
-export interface DraftCtx { now: number; meetingRules: MeetingRules; since064: number; revRules: RevRules; rules: WeeklyRules }
+export interface DraftCtx { now: number; meetingRules: MeetingRules; since064: number; revRules: RevRules; rules: WeeklyRules; since076?: number }
 export type Draft = { zh: Record<WField, string>; en: Record<WField, string> };
 type Line = [string, string];
 const md = (ms: number | string) => { const d = typeof ms === 'string' ? new Date(`${ms}T00:00:00`) : new Date(ms); return `${d.getMonth() + 1}/${d.getDate()}`; };
@@ -160,8 +174,8 @@ export function buildDraft(p: Project, ctx: DraftCtx): Draft {
   const mats = matAlerts([p], now);
   mats.filter((a) => a.type === 'new').forEach((a) => F.risks.push([`${a.c.zh} v${a.c.ver} 收到新版本，还没选处理方式（${md(a.c.at)}）`, `${a.c.en || a.c.zh} v${a.c.ver} received, not handled yet (${md(a.c.at)})`]));
   liveDelays(p).filter((d) => now - d.at <= 7 * DAY).forEach((d) => { const r = DELAY_REASONS.find((x) => x.key === d.reason)!; F.risks.push([`新增延期：${d.what} ${d.days || 0} 天（${r.zh}）`, `Delay added: ${d.whatEn || d.what} ${d.days || 0} d (${r.en})`]); });
-  const idle = idleInfo(p, now, ctx.rules);
-  if (idle?.idle) F.risks.push([`已 ${idle.days} 天没有进展（最近一次：${md(idle.since)} ${idleWhat(idle.entry, 'zh')}）`, `No progress for ${idle.days} days (last: ${md(idle.since)} ${idleWhat(idle.entry, 'en')})`]);
+  const idle = idleInfo(p, now, ctx.rules, ctx.since076 || 0);
+  if (idle?.idle) F.risks.push([`已 ${idle.days} 天没有进展（最近一次：${md(idle.since)} ${idleWhat(idle.entry, 'zh', idle.src)}）`, `No progress for ${idle.days} days (last: ${md(idle.since)} ${idleWhat(idle.entry, 'en', idle.src)})`]);
   /* 等客户的 */
   p.packages.forEach((pk, pi) => {
     const rm = roundMap(pk);
