@@ -232,34 +232,49 @@ export function NudgeTodos() {
   );
 }
 
-/* ---------- 规则设置 ·「等我处理」(PD / BD)---------- */
+/* ---------- 规则设置 ·「总览与待办」(PD / BD):REQ-074 等几天标红;REQ-075 每月一句少于几条不下结论 ---------- */
 export function QueueRulesTab() {
   const { setToast } = useStore();
   const { t } = useLang();
   const { rules, saveRules } = useQueue();
   const [v, setV] = useState(String(rules.lateDays));
+  const [m, setM] = useState(String(rules.minDelays));
   const [busy, setBusy] = useState(false);
-  useEffect(() => { setV(String(rules.lateDays)); }, [rules.lateDays]);
+  useEffect(() => { setV(String(rules.lateDays)); setM(String(rules.minDelays)); }, [rules.lateDays, rules.minDelays]);
+  const dirty = v !== String(rules.lateDays) || m !== String(rules.minDelays);
   async function save() {
     setBusy(true);
-    const r = await saveRules({ lateDays: Number(v) });
+    const r = await saveRules({ lateDays: Number(v), minDelays: Number(m) });
     setBusy(false);
-    setToast(r.ok ? t('「等我处理」的规则已保存', '“Waiting on me” rule saved') : `⚠ ${r.error}`);
+    setToast(r.ok ? t('总览与待办的规则已保存', 'Overview & to-do rules saved') : `⚠ ${r.error}`);
   }
   return (
-    <div className="panel" style={{ padding: '14px 18px' }} data-testid="queue-rules">
-      <div className="panel-title" style={{ fontSize: 14 }}>{t('等我处理', 'Waiting on me')}</div>
-      <div style={{ fontSize: 11.5, color: 'var(--text2)', margin: '4px 0 10px' }}>
-        {t('总览「等我处理」「等别人 · 我可以代办」里，一步等了这么多天（含）就标红。', 'In “Waiting on me” and “Waiting on others” on the Overview, a step waiting this many days (or more) is marked red.')}
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }} data-testid="queue-rules">
+      <div className="panel" style={{ padding: '14px 18px' }}>
+        <div className="panel-title" style={{ fontSize: 14 }}>{t('等我处理', 'Waiting on me')}</div>
+        <div style={{ fontSize: 11.5, color: 'var(--text2)', margin: '4px 0 10px' }}>
+          {t('总览「等我处理」「等别人 · 我可以代办」里，一步等了这么多天（含）就标红。', 'In “Waiting on me” and “Waiting on others” on the Overview, a step waiting this many days (or more) is marked red.')}
+        </div>
+        <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5 }}>
+          {t('等了', 'Mark red after')}
+          <input type="number" min={1} max={60} className="in sm" style={{ width: 80 }} value={v} data-testid="queue-late-days" onChange={(e) => setV(e.target.value)} />
+          {t('天标红', 'days')}
+        </label>
       </div>
-      <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5 }}>
-        {t('等了', 'Mark red after')}
-        <input type="number" min={1} max={60} className="in sm" style={{ width: 80 }} value={v} data-testid="queue-late-days" onChange={(e) => setV(e.target.value)} />
-        {t('天标红', 'days')}
-      </label>
-      <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
-        <button className="btn-navy" data-testid="queue-rules-save" disabled={busy || v === String(rules.lateDays)} onClick={save}>{t('保存', 'Save')}</button>
-        <button className="btn-line" disabled={busy} onClick={() => setV(String(DEFAULT_QUEUE_RULES.lateDays))}>{t('载入出厂默认', 'Load defaults')}</button>
+      <div className="panel" style={{ padding: '14px 18px' }}>
+        <div className="panel-title" style={{ fontSize: 14 }}>{t('每月一句延期原因', 'Monthly delay sentence')}</div>
+        <div style={{ fontSize: 11.5, color: 'var(--text2)', margin: '4px 0 10px' }}>
+          {t('总览「每月看的数」和 KPI 看板「质量分」上方那一句：一个月的延期记录少于这么多条时，只写「还看不出规律」。', 'The sentence above “Numbers to watch each month” and the KPI quality score: with fewer records than this in a month it only says the records are too few to show a pattern.')}
+        </div>
+        <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5 }}>
+          {t('少于', 'Fewer than')}
+          <input type="number" min={1} max={20} className="in sm" style={{ width: 80 }} value={m} data-testid="queue-min-delays" onChange={(e) => setM(e.target.value)} />
+          {t('条不下结论', 'records: no conclusion')}
+        </label>
+      </div>
+      <div style={{ display: 'flex', gap: 8 }}>
+        <button className="btn-navy" data-testid="queue-rules-save" disabled={busy || !dirty} onClick={save}>{t('保存', 'Save')}</button>
+        <button className="btn-line" disabled={busy} onClick={() => { setV(String(DEFAULT_QUEUE_RULES.lateDays)); setM(String(DEFAULT_QUEUE_RULES.minDelays)); }}>{t('载入出厂默认', 'Load defaults')}</button>
       </div>
     </div>
   );

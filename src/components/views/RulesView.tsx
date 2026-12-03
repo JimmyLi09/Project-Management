@@ -40,8 +40,8 @@ export default function RulesView() {
         {isFull(me) && <button className={`detail-tab${tab === 'team' ? ' active' : ''}`} onClick={() => setTab('team')} data-testid="rules-tab-team">{t('项目成员', 'Project team')}</button>}
         {/* REQ-069:两块培训的负责人、深圳的组、回复和反馈的期限、目标 —— PD / BD */}
         {isFull(me) && <button className={`detail-tab${tab === 'teamtrain' ? ' active' : ''}`} onClick={() => setTab('teamtrain')} data-testid="rules-tab-teamtrain">{t('团队培训', 'Team training')}</button>}
-        {/* REQ-074:「等我处理」等几天标红 */}
-        {isFull(me) && <button className={`detail-tab${tab === 'queue' ? ' active' : ''}`} onClick={() => setTab('queue')} data-testid="rules-tab-queue">{t('等我处理', 'Waiting on me')}</button>}
+        {/* REQ-074:「等我处理」等几天标红;REQ-075:每月一句延期原因少于几条不下结论 */}
+        {isFull(me) && <button className={`detail-tab${tab === 'queue' ? ' active' : ''}`} onClick={() => setTab('queue')} data-testid="rules-tab-queue">{t('总览与待办', 'Overview & to-dos')}</button>}
         <button className={`detail-tab${tab === 'vision' ? ' active' : ''}`} onClick={() => setTab('vision')} data-testid="rules-tab-vision">{t('识别服务', 'Recognition')}</button>
       </div>
       {tab === 'points' ? <PointRulesTab /> : tab === 'kpi' ? <KpiRulesTab /> : tab === 'meet' ? <MeetingRulesTab /> : tab === 'round' ? <RoundRulesTab /> : tab === 'team' && isFull(me) ? <TeamRulesTab /> : tab === 'teamtrain' && isFull(me) ? <TeamTrainRulesTab /> : tab === 'queue' && isFull(me) ? <QueueRulesTab /> : tab === 'team' || tab === 'teamtrain' || tab === 'queue' ? null : <VisionSettingsTab />}

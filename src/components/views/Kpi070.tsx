@@ -6,6 +6,7 @@
      Sales(开关打开后)看全部的质量分,在这里给每个 PM 填季度反馈;
      PM(开关打开后)只有自己一行、自己的自评和改进项。
    点一行展开「原始值 × 权重 = 得分」,每一项由哪些记录算出来的都列出来。 */
+import { DelaySentence } from '../Overdue075';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useStore } from '../store';
 import { useLang } from '@/lib/i18n';
@@ -301,6 +302,8 @@ export function QualityBoard({ period, standalone }: { period?: { from: string; 
         </div>
       )}
       {/* KPI 怎么评 */}
+      {/* REQ-075:「质量分」上方同一句延期原因(和总览「每月看的数」上方那一句一样) */}
+      <DelaySentence testid="kq-delay-sentence" />
       <div className="panel clip" data-testid="kq-how">
         <div className="panel-head" style={{ cursor: 'pointer', justifyContent: 'flex-start', gap: 10 }} onClick={() => setHow(!how)}>
           <span className="panel-title">{t('KPI 怎么评', 'How KPIs are assessed')}</span>

@@ -149,11 +149,14 @@ export const nudgedRecently = (list: Nudge[], pid: string, key: StepKey, now = D
   list.some((n) => n.pid === pid && n.step === key && now - n.at < NUDGE_GAP);
 
 /* ---------- 规则(规则设置 ·「等我处理」)---------- */
-export interface QueueRules { lateDays: number }
-export const DEFAULT_QUEUE_RULES: QueueRules = { lateDays: 7 };
+/* REQ-075 加了 minDelays:总览「每月一句延期原因」少于几条记录时只写「还看不出规律」(JM 1203:PD / BD 可改,和这一项存在一起) */
+export interface QueueRules { lateDays: number; minDelays: number }
+export const DEFAULT_QUEUE_RULES: QueueRules = { lateDays: 7, minDelays: 3 };
 export function validateQueueRules(x: unknown): { ok: true; rules: QueueRules } | { ok: false; error: string } {
   const v = x as Partial<QueueRules> | null;
   const n = Number(v?.lateDays);
   if (!v || !Number.isInteger(n) || n < 1 || n > 60) return { ok: false, error: '「等了几天标红」要填 1 – 60 的整数 / “Mark red after” must be a whole number from 1 to 60' };
-  return { ok: true, rules: { lateDays: n } };
+  const m = v.minDelays === undefined ? DEFAULT_QUEUE_RULES.minDelays : Number(v.minDelays);   // 074 时存的规则没有这一项 → 出厂值
+  if (!Number.isInteger(m) || m < 1 || m > 20) return { ok: false, error: '「少于几条不下结论」要填 1 – 20 的整数 / “Too few to judge” must be a whole number from 1 to 20' };
+  return { ok: true, rules: { lateDays: n, minDelays: m } };
 }
