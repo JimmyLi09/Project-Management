@@ -17,13 +17,15 @@ import RevQuoteList from '../RevQuoteList';
 import { MatQuoteList, RiskBoard } from '../RiskBoard';
 import MonthNumbers from '../MonthNumbers';
 import { WaitingOnMe, WaitingOnOthers } from '../MyQueue';
+import { OverduePanel } from '../Overdue075';
+import { stageCounts } from '@/lib/overdue075';
 
 export default function OverviewView() {
   const { projects, users, me, setView, go, openProject, rulesFor } = useStore();
   const { lang, t } = useLang();
   const t0 = todayMid();
   /* REQ-011: which KPI is drilled open (null = none) */
-  const [drill, setDrill] = useState<null | 'active' | 'ontime' | 'risks'>(null);
+  const [drill, setDrill] = useState<null | 'active' | 'ontime'>(null);
 
   /* Overview is personalised: PM/member see their own projects; PD/BD/Sales see all (A5) */
   const active = useMemo(
@@ -38,54 +40,9 @@ export default function OverviewView() {
   const onTimeRate = active.length ? Math.round((healths.filter((h) => h === 'ok').length / active.length) * 100) : 100;
   const needAttention = healths.filter((h) => h !== 'ok').length;
 
-  const weekAhead = new Date(t0); weekAhead.setDate(weekAhead.getDate() + 7);
-  let openRisks = 0, dueThisWeek = 0;
-  active.forEach((p) => {
-    openRisks += overdueItems(p).length;
-    p.packages.forEach((pk) => {
-      const pd = planDates(pk, pkgStart(p, pk));
-      pk.schedule.forEach((r, i) => {
-        if (r.status === 'block') openRisks++;
-        const d = pd[i];
-        if (r.status !== 'done' && d && d.end >= t0 && d.end <= weekAhead) dueThisWeek++;
-      });
-    });
-  });
-
-  /* ===== 0922 变更单 · REQ-011:未解决风险重排 =====
-     一行一条风险,项目名当重点。排序按逾期天数从多到少 —— 拖得最久的排最上面;
-     受阻的没有天数可比,统一垫在逾期条目之后(它要的是去解阻,不是赶工期)。 */
-  const riskRows = useMemo(() => {
-    const svc = (p: Project, pi: number) => {
-      const pk = p.packages[pi];
-      const suffix = pkgSuffix(p, pi);
-      return pk ? svcName(pk.svc, lang) + (suffix ? ' ' + suffix : '') : '';
-    };
-    const join = (...xs: string[]) => xs.filter(Boolean).join(' · ');
-    const rows = active.flatMap((p) => [
-      ...overdueItems(p).map((od) => ({
-        pid: p.id, key: `od-${p.id}-${od.pi}-${od.idx}`, color: 'var(--danger)',
-        project: p.name,
-        issue: join(svc(p, od.pi), od.row.phase, lang === 'zh' ? od.row.task : od.row.taskEn || od.row.task),
-        days: od.days as number | null,
-      })),
-      ...p.packages.flatMap((pk, pi) => pk.schedule
-        .map((r, i) => ({ r, pi, i }))
-        .filter((x) => x.r.status === 'block')
-        .map((x) => ({
-          pid: p.id, key: `bl-${p.id}-${x.pi}-${x.i}`, color: 'var(--warning)',
-          project: p.name,
-          issue: join(svc(p, x.pi), x.r.phase, lang === 'zh' ? x.r.task : x.r.taskEn || x.r.task),
-          days: null as number | null,
-        }))),
-    ]);
-    return rows.sort((a2, b2) => {
-      if (a2.days == null && b2.days == null) return 0;
-      if (a2.days == null) return 1;      // 受阻垫底
-      if (b2.days == null) return -1;
-      return b2.days - a2.days;           // 逾期越久越靠前
-    });
-  }, [active, lang]);
+  /* REQ-075:「未解决风险」改名「逾期未更新的阶段」—— 大数字 = 逾期 + 受阻(忽略过的不算;一个阶段只算一次),本周到期是参考数 */
+  const sc = useMemo(() => stageCounts(active), [active]);
+  const seeOverdue = isFull(me) || me.role === 'pm';
 
   const myTasks = useMemo(() => {
     const out: { title: string; titleEn: string; project: string; due: Date | null; over: boolean; status: string }[] = [];
@@ -149,17 +106,21 @@ export default function OverviewView() {
         <Kpi label={t('进行中项目', 'Active Projects')} value={String(active.length)} icon="layers" tint="#2E63B7" tintBg="#e7eefb"
           delta={newThisMonth ? t(`本月新增 ${newThisMonth}`, `+${newThisMonth} this month`) : t('本月无新增', 'none new this month')} deltaColor="var(--text2)"
           onClick={() => setDrill('active')} />
-        <Kpi label={t('按期率', 'On-time Rate')} value={`${onTimeRate}%`} icon="target" tint="#16865B" tintBg="#e6f2ec"
-          delta={needAttention ? t(`${needAttention} 个需关注`, `${needAttention} need attention`) : t('全部按期', 'All on track')} deltaColor={needAttention ? 'var(--warning)' : 'var(--success)'}
+        {/* REQ-075:按期率的数字和算法不变;下面一行写清楚它算的是什么(JM 1203:不是交付准时率) */}
+        <Kpi label={t('按期率', 'On-time Rate')} value={`${onTimeRate}%`} icon="target" tint="#16865B" tintBg="#e6f2ec" testid="kpi-ontime"
+          delta={t(`没有逾期、受阻、临近冻结点的项目占比 · ${sc.withOver} 个项目有逾期阶段`, `Share with nothing overdue, blocked or near a freeze point · ${sc.withOver} project${sc.withOver === 1 ? ' has' : 's have'} overdue stages`)}
+          deltaColor={needAttention ? 'var(--warning)' : 'var(--success)'}
           onClick={() => setDrill('ontime')} />
-        <Kpi label={t('未解决风险', 'Open Risks')} value={String(openRisks)} icon="alert" tint="#D4483F" tintBg="#fbe9e7"
-          delta={t(`本周到期 ${dueThisWeek} 项`, `${dueThisWeek} due this week`)} deltaColor={openRisks ? 'var(--danger)' : 'var(--text2)'}
-          onClick={() => setDrill('risks')} />
+        <Kpi label={t('逾期未更新的阶段', 'Overdue / not-updated stages')} value={String(sc.total)} icon="alert" tint="#D4483F" tintBg="#fbe9e7" testid="kpi-overdue"
+          delta={t(`计划已过、没标完成 ${sc.over} · 受阻 ${sc.block} · 本周到期 ${sc.dueWeek}`, `past plan, not done ${sc.over} · blocked ${sc.block} · due this week ${sc.dueWeek}`)} deltaColor={sc.total ? 'var(--danger)' : 'var(--text2)'}
+          onClick={seeOverdue ? () => document.getElementById('overdue-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) : undefined} />
       </div>
 
       {/* REQ-074:「等我处理」只放等自己的步骤(原「需要我处理(工作流)」);PD / BD 另有「等别人 · 我可以代办」(默认收起) */}
       <WaitingOnMe />
       <WaitingOnOthers />
+      {/* REQ-075:逾期未更新的阶段(替换原来点卡片弹出的「未解决风险」列表);PD / BD 按 PM / 项目分组,PM 只看自己的 */}
+      <OverduePanel active={active} />
 
       {/* REQ-071:每月看的数(只有 PD / BD)—— 063 的 3 个 + 065 的 内部查出错误数 / 截止后插进来的修改 */}
       <MonthNumbers />
@@ -275,14 +236,14 @@ export default function OverviewView() {
           <div className="modal" style={{ maxWidth: 620 }}>
             <div style={{ display: 'flex', alignItems: 'center', marginBottom: 4 }}>
               <h2 style={{ margin: 0 }}>
-                {drill === 'active' ? t('进行中项目', 'Active Projects') : drill === 'ontime' ? t('按期情况', 'On-time detail') : t('未解决风险', 'Open Risks')}
+                {drill === 'active' ? t('进行中项目', 'Active Projects') : t('按期情况', 'On-time detail')}
               </h2>
               <div style={{ flex: 1 }} />
               <button className="btn-line sm" onClick={() => setDrill(null)}>{t('关闭', 'Close')}</button>
             </div>
             <div className="msub" style={{ marginBottom: 10 }}>{t('点任一条进入对应项目。', 'Click a row to open its project.')}</div>
 
-            {drill !== 'risks' && (
+            {(
               <>
                 {(drill === 'ontime' ? [...active].sort((a, b) => (projectHealth(a) === 'ok' ? 1 : 0) - (projectHealth(b) === 'ok' ? 1 : 0)) : active).map((p) => {
                   const h = projectHealth(p);
@@ -304,32 +265,6 @@ export default function OverviewView() {
               </>
             )}
 
-            {drill === 'risks' && (
-              <>
-                {/* 0922 变更单:项目名靠左加粗当重点,问题(环节 / 阶段)退到第二行,
-                    逾期标签靠右;整条按逾期天数从多到少排,受阻的(没有天数)垫底。
-                    以前主行是任务名、项目名夹在第二行的一串文字里 —— 一屏十几条
-                    全是「工厂验看/审阅」这种通用环节名,扫不出是哪个项目在出事。 */}
-                {riskRows.map((it) => (
-                  <div key={it.key} className="row-hover" data-testid="risk-row"
-                    style={{ display: 'flex', alignItems: 'center', gap: 11, padding: '11px 8px', borderTop: '1px solid var(--row-line)', cursor: 'pointer' }}
-                    onClick={() => { setDrill(null); openProject(it.pid); }}>
-                    <span style={{ width: 8, height: 8, borderRadius: 4, background: it.color, flexShrink: 0 }} />
-                    <div style={{ minWidth: 0, flex: 1 }}>
-                      <Ell style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--navy900)' }}>
-                        {it.project}
-                      </Ell>
-                      <Ell style={{ fontSize: 11.5, color: 'var(--text2)' }}>{it.issue}</Ell>
-                    </div>
-                    <span className="badge" style={{ background: it.days != null ? '#fbe0e0' : '#fbf0dc', color: it.days != null ? 'var(--danger)' : '#a8690b', flexShrink: 0 }}>
-                      {it.days != null ? t(`逾期 ${it.days} 天`, `${it.days}d overdue`) : t('受阻', 'Blocked')}
-                    </span>
-                    <Icon name="back" size={14} style={{ transform: 'rotate(180deg)', color: 'var(--text2)', flexShrink: 0 }} />
-                  </div>
-                ))}
-                {riskRows.length === 0 && <div style={{ padding: 20, textAlign: 'center', color: 'var(--text2)', fontSize: 13 }}>✓ {t('暂无未解决风险。', 'No open risks.')}</div>}
-              </>
-            )}
           </div>
         </div>
       )}
@@ -337,12 +272,12 @@ export default function OverviewView() {
   );
 }
 
-function Kpi({ label, value, icon, tint, tintBg, delta, deltaColor, onClick }: {
-  label: string; value: string; icon: string; tint: string; tintBg: string; delta: string; deltaColor: string; onClick?: () => void;
+function Kpi({ label, value, icon, tint, tintBg, delta, deltaColor, onClick, testid }: {
+  label: string; value: string; icon: string; tint: string; tintBg: string; delta: string; deltaColor: string; onClick?: () => void; testid?: string;
 }) {
   const { t } = useLang();
   return (
-    <div className="kpi" onClick={onClick} role={onClick ? 'button' : undefined}
+    <div className="kpi" onClick={onClick} role={onClick ? 'button' : undefined} data-testid={testid}
       style={onClick ? { cursor: 'pointer' } : undefined} title={onClick ? t('点击查看明细', 'Click for details') : undefined}>
       <div className="kpi-top">
         <div className="kpi-label">{label}</div>

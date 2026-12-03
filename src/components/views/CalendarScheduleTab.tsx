@@ -28,7 +28,26 @@ import '@/features/schedule-planner/planner.css';
    待办 / KPI / 负载 / 报表 / 导出照旧读行。负责人、状态挂在行上,在这里直接改(不用等「保存」)。
    REQ-066:阶段可以重合(每个阶段自己的开始日随排期一起存);原计划锁定以后,保存让交付日期推后时先选延期原因。 */
 export default function CalendarScheduleTab({ p, pkgIdx }: { p: Project; pkgIdx: number }) {
-  const { dispatch, me, setToast, users, meetingRules, since064 } = useStore();
+  const { dispatch, me, setToast, users, meetingRules, since064, view } = useStore();
+  /* REQ-075:从总览「逾期未更新的阶段」点「去排期 ›」进来(view.sub = 'stage:<行号>')→ 滚到那个阶段,框一下 */
+  useEffect(() => {
+    const m = /^stage:(\d+)$/.exec(view.sub || '');
+    if (view.name !== 'project' || !m || (view.pkg ?? 0) !== pkgIdx) return;
+    const find = () => document.querySelector<HTMLElement>(`[data-stage-ri="${m[1]}"]`);
+    let tries = 0;
+    const iv = setInterval(() => {
+      const el = find();
+      if (el || ++tries > 12) {
+        clearInterval(iv);
+        if (!el) return;
+        const row = (el.closest('[class*="stage"]') as HTMLElement | null) || el;
+        row.scrollIntoView({ block: 'center' });
+        row.style.outline = '2px solid var(--danger)'; row.style.outlineOffset = '2px';
+        setTimeout(() => { row.style.outline = ''; row.style.outlineOffset = ''; }, 2500);
+      }
+    }, 250);
+    return () => clearInterval(iv);
+  }, [view.name, view.sub, view.pkg, pkgIdx]);
   const { lang, t } = useLang();
   const who = useWho();
   const ed = canEditIn(me, p, 'schedule');   // REQ-051: 再过权限表
@@ -185,7 +204,7 @@ export default function CalendarScheduleTab({ p, pkgIdx }: { p: Project; pkgIdx:
     const names = r.assignee && !assigneeNames.includes(r.assignee) ? [r.assignee, ...assigneeNames] : assigneeNames;
     return (
       <>
-        <span style={{ color: 'var(--text2)' }}>{t('负责人', 'Owner')}</span>
+        <span style={{ color: 'var(--text2)' }} data-stage-ri={ri}>{t('负责人', 'Owner')}</span>
         {ed ? (
           <select value={r.assignee || ''} data-testid={`stage-owner-${stage.index}`}
             onChange={(e) => dispatch(p.id, { type: 'editSched', pkg: pkgIdx, idx: ri, field: 'assignee', value: e.target.value })}>

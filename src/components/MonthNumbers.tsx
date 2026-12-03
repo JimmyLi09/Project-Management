@@ -13,6 +13,7 @@ import { companyCards, periodOf } from '@/lib/kpi';
 import { monthStats, prevMonth } from '@/lib/revRounds';
 import { monthDelays } from '@/lib/delays';
 import { localDay } from '@/lib/localDate';
+import { DelaySentence } from './Overdue075';
 
 export default function MonthNumbers() {
   const { me, projects, kpiRules, since063, setView } = useStore();
@@ -47,6 +48,8 @@ export default function MonthNumbers() {
         <span className="panel-title" style={{ fontSize: 14 }}>{t('每月看的数', 'Numbers to watch each month')}</span>
         <span style={{ fontSize: 11.5, color: 'var(--text2)' }}>{t(`${month} · 只有 PD / BD 看到 · 每个人的明细在`, `${month} · PD / BD only · per-person detail on the`)} <button style={{ color: 'var(--info)', textDecoration: 'underline' }} onClick={() => setView({ name: 'kpi' })}>{t('KPI 看板', 'KPI board')}</button></span>
       </div>
+      {/* REQ-075:上方一句延期原因(本月到目前 + 上月),点开看明细 */}
+      <DelaySentence />
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 12 }}>
         {items.map((x) => (
           <div key={x.key} data-testid={`mn-${x.key}`} style={{ border: '1px solid var(--row-line)', borderRadius: 10, padding: '10px 12px' }}>

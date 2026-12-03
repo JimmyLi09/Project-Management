@@ -256,14 +256,14 @@ test('REQ-074 验收 · Candy 的「我的待办」出现「PD 提醒你」;Cand
 });
 
 test('REQ-074 · 规则:等几天标红(默认 7,1 – 60),只有 PD / BD 能改(接口 403)', () => {
-  assert.deepEqual(getQueueRules(db), { lateDays: 7 });
+  assert.deepEqual(getQueueRules(db), { lateDays: 7, minDelays: 3 });   // REQ-075 加了 minDelays(每月一句少于几条不下结论)
   for (const u of [SKYE, CANDY, FIONA, VERA]) assert.equal(code(() => act(u, { op: 'rules', rules: { lateDays: 5 } })), 403);
   assert.equal(code(() => act(PD, { op: 'rules', rules: { lateDays: 0 } })), 400);
   assert.equal(code(() => act(PD, { op: 'rules', rules: { lateDays: 2.5 } })), 400);
   assert.equal(validateQueueRules({ lateDays: 61 }).ok, false);
   act(PD, { op: 'rules', rules: { lateDays: 5 } });
-  assert.deepEqual(getQueueRules(db), { lateDays: 5 });
-  assert.deepEqual(queueBundle(db, CANDY as never, NOW).rules, { lateDays: 5 });   // 谁都读得到(标红要用)
+  assert.deepEqual(getQueueRules(db), { lateDays: 5, minDelays: 3 });           // 074 时只存 lateDays 的规则 → minDelays 用出厂值
+  assert.deepEqual(queueBundle(db, CANDY as never, NOW).rules, { lateDays: 5, minDelays: 3 });   // 谁都读得到(标红要用)
   act(BD, { op: 'rules', rules: { lateDays: 7 } });
   assert.ok(LOG_MSG['queue.rules'] && CJK.test(LOG_MSG['queue.rules'][0]) && !CJK.test(LOG_MSG['queue.rules'][1]));
   assert.equal(code(() => act(PD, { op: 'what' })), 400);
