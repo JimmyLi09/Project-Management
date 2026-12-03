@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Audax · 等我处理 · 周报草稿 · 逾期阶段 · 原型 v1</title>
+<style>
+:root{--bg:#f5f2ec;--line:#e6e0d6;--line2:#efebe4;--text:#1f2430;--text2:#6b6558;--navy:#15203a;--green:#2f7a5b;--amber:#b85c1e;--abg:#fdf1e6;--red:#b91c1c;--rbg:#fde4e4;--blue:#2c5aa0;--bbg:#e8eff9;--gbg:#e6f2ec;--bronze:#a8690b}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:13.5px/1.55 "Microsoft YaHei","PingFang SC",system-ui,sans-serif}
+header{display:flex;align-items:center;gap:14px;padding:12px 22px;background:#fff;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5;flex-wrap:wrap}
+header h1{margin:0;font-size:17px}.sub{color:var(--text2);font-size:12px}.sp{flex:1}
+select,input,textarea{font:inherit;border:1px solid var(--line);border-radius:7px;padding:5px 8px;background:#fff}
+.wrap{max-width:1180px;margin:0 auto;padding:18px 22px 60px}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:14px;flex-wrap:wrap}
+.tabs span{padding:8px 14px;cursor:pointer;color:var(--text2);border-bottom:2px solid transparent}
+.tabs span.on{color:var(--navy);font-weight:700;border-color:var(--navy)}
+.note{background:#fffaf2;border:1px dashed #d9a57a;border-radius:8px;padding:8px 12px;margin-bottom:12px;color:#7c3a10;font-size:12.5px}
+.card{background:#fff;border:1px solid var(--line);border-radius:12px;margin-bottom:14px;overflow:hidden}
+.bar{display:flex;gap:8px;align-items:center;padding:11px 16px;flex-wrap:wrap}
+.btn{border:1px solid var(--line);background:#fff;padding:5px 12px;border-radius:7px;cursor:pointer;font-size:12.5px;color:var(--text)}
+.btn:hover{background:#f6f3ee}.btn-navy{background:var(--navy);color:#fff;border-color:var(--navy)}.btn-navy:hover{background:#243358}
+.row{display:flex;align-items:center;gap:12px;padding:11px 16px;border-top:1px solid var(--line2)}
+.row.click{cursor:pointer}.row.click:hover{background:#faf8f4}
+.tag{display:inline-block;padding:1px 8px;border-radius:10px;font-size:11.5px;background:#f1eee8;color:var(--text2);white-space:nowrap}
+.t-amber{background:#fbf0dc;color:var(--bronze);font-weight:600}.t-red{background:var(--rbg);color:var(--red);font-weight:600}.t-green{background:var(--gbg);color:var(--green);font-weight:600}.t-blue{background:var(--bbg);color:var(--blue);font-weight:600}
+.new{background:#fff3e8;color:#c2410c;border-radius:4px;font-size:10.5px;padding:0 5px;font-weight:700;margin-left:4px}
+.kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:14px}
+.kpi{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px 18px}
+.kpi .n{font-size:30px;font-weight:700;color:var(--navy)}
+.badge{display:inline-block;min-width:20px;padding:0 7px;border-radius:10px;background:var(--bronze);color:#fff;font-size:11.5px;text-align:center;margin-left:6px}
+.head{background:#fbf3e6}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th{text-align:left;color:var(--text2);font-weight:600;padding:8px 12px;border-bottom:1px solid var(--line);background:#faf8f4;font-size:11.5px}
+td{padding:8px 12px;border-bottom:1px solid var(--line2);vertical-align:top}
+.fld{display:grid;grid-template-columns:150px 1fr;gap:10px;padding:10px 16px;border-top:1px solid var(--line2);align-items:start}
+.fld label{font-weight:600;padding-top:6px}.fld .src{font-size:11px;color:var(--text2);margin-top:3px}
+textarea{width:100%;min-height:62px;resize:vertical}
+textarea.chg{border-color:var(--amber);background:#fffaf2}
+.sent{background:#f7f5f0;border-radius:8px;padding:12px 16px;font-size:14px;line-height:1.7}
+.mini{display:flex;height:10px;border-radius:5px;overflow:hidden;background:#eee;width:220px}
+#toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:var(--navy);color:#fff;padding:8px 16px;border-radius:8px;opacity:0;transition:.3s;pointer-events:none;z-index:9}
+@media(max-width:760px){.kpis{grid-template-columns:1fr}.fld{grid-template-columns:1fr}}
+</style></head><body>
+<header><h1>等我处理 · 周报草稿 · 逾期阶段 · 原型 v1</h1><span class="sub">2026-12-03 · 数字和人名都是示意</span><span class="sp"></span>
+<span class="sub">切换角色</span><select id="role"><option value="pd">总监 PD（JM）</option><option value="pm">Skye · PM</option><option value="sales">Candy · Sales</option></select></header>
+<div class="wrap">
+<div class="tabs" id="tabs"><span data-t="ov" class="on">① 总览</span><span data-t="wr">② 周报草稿（PM）</span><span data-t="up">③ 向上汇报（PD）</span><span data-t="rule">④ 规则说明</span></div>
+<div id="page"></div></div>
+<div id="toast"></div>
+<script>
+const $=s=>document.querySelector(s);
+const toast=m=>{const t=$('#toast');t.textContent=m;t.style.opacity=1;clearTimeout(t._t);t._t=setTimeout(()=>t.style.opacity=0,2200)};
+let role='pd',tab='ov',openWait=null,openOd=null,odBy='pm',wrOpen=0,showWait=false;
+const ME={pd:'JM',pm:'Skye',sales:'Candy'};
+/* 工作流步骤:[项目, 客户, 步骤, 等谁(角色), 等谁(人), 等了几天] */
+const WF=[
+ ['192-Foodvision Server Renewal','Mandai Estate Development','发起交接','sales','Candy',6],
+ ['191-Chuan Grove Drone','Chuan Grove Pte Ltd','发起交接','sales','Candy',4],
+ ['188-Chencharu LED','Polaris Times Square Residences','发起交接','sales','Candy',9],
+ ['187-JIN ZONG Maxhub','Ms Jin Xiao Qun','发起交接','sales','Candy',2],
+ ['186-Lam Ann Existing Building Scale Model','Singapore Lam Ann Association','发起交接','sales','Candy',12],
+ ['195-Parc Clematis VR','SingHaiyi','指派负责 PM','pd','PD / BD',3],
+ ['196-Lentor Central CGI','GuocoLand','指派负责 PM','pd','PD / BD',1],
+ ['160-Telok Blangah Road Scale Model','Kingsford Lentor Project','接受交接','pm','Kian Lim',5],
+ ['193-Tengah Garden Animation','HDB','接受交接','pm','Skye',2],
+ ['190-Myanmar Project','—','提交完成包','pm','Kai Sheng',14],
+ ['189-Busways Brochure','Busways Pte Ltd','提交完成包','pm','Alice Lee',3],
+ ['199-Miltonia EC','Hoi Hup Seletar','提交完成包','pm','Skye',1],
+ ['171-50JHS','Hong Leong','审批完成包','pd','PD / BD',4],
+ ['178-Bagnall Haus CGI','Sustained Land','审批完成包','pd','PD / BD',2],
+ ['165-Sora Sales Kit','Yuan Tong','审批完成包','pd','PD / BD',8],
+ ['158-Hillock Green LED','Lendlease','Sales 核对','sales','Candy',5],
+ ['162-Orie Animation','CDL','Sales 核对','sales','Candy',3],
+];
+const mine=x=>role==='pd'?x[3]==='pd':role==='sales'?x[3]==='sales':x[4]===ME[role];
+/* 逾期阶段:[PM, 项目, 业务, 阶段, 逾期天数, 受阻] */
+const OD=[];
+(()=>{const P=[['Skye',['199-Miltonia EC','171-50JHS','193-Tengah Garden Animation','178-Bagnall Haus CGI'],34],['Kian Lim',['160-Telok Blangah Road Scale Model','149-Chencharu LED','147-Senja Close'],29],['Kai Sheng',['190-Myanmar Project','185-River Modern CGI','182-Grand Dunman VR'],27],['Alice Lee',['189-Busways Brochure','176-Norwood Grand'],22],['Ken',['165-Sora Sales Kit','158-Hillock Green LED'],14]];
+ const ST={CGI:['Angle','Draft render','Material & model','Final'],动画:['Storyboard','Layout','Still frame 1','Still frame 2','Final render'],LED:['资料','深化设计','订货','进场安装'],沙盘:['收资料','建模','打样','正式生产'],VR:['资料','建模','材质','交互','高清渲染']};
+ const svcOf=n=>/LED/.test(n)?'LED':/Animation/.test(n)?'动画':/Scale|Senja/.test(n)?'沙盘':/VR/.test(n)?'VR':'CGI';
+ let seed=7;const rnd=m=>{seed=(seed*9301+49297)%233280;return Math.floor(seed/233280*m)};
+ P.forEach(([pm,ps,n])=>{for(let i=0;i<n;i++){const p=ps[i%ps.length],s=svcOf(p),st=ST[s];OD.push([pm,p,s,st[rnd(st.length)],1+rnd(40),rnd(14)===0])}});})();
+const odN=OD.filter(x=>!x[5]).length,blN=OD.filter(x=>x[5]).length;
+
+function render(){document.querySelectorAll('#tabs span').forEach(s=>s.classList.toggle('on',s.dataset.t===tab));({ov:ov,wr:wr,up:up,rule:rule})[tab]()}
+
+/* ================= ① 总览 ================= */
+function ov(){
+  const my=WF.filter(mine), others=WF.filter(x=>!mine(x));
+  const pd=role==='pd';
+  let h=`<div class="note"><b>三处改动</b>:① 「需要我处理」只放<b>在等你</b>的步骤;别人(Sales / PM)的步骤收进下面「等别人 · 我可以代办」,默认收起 ② 「未解决风险」改名「逾期未更新的阶段」,拆成逾期 / 受阻两个数,按 PM、按项目分组 ③ 「每月看的数」上方多一句延期原因。完成包审批规则<b>不变</b>,仍由 PD / BD 审批。切换右上角角色看各自的队列。</div>
+  <div class="kpis">
+   <div class="kpi"><div class="sub">进行中项目</div><div class="n">54</div><div class="sub">本月新增 3</div></div>
+   <div class="kpi"><div class="sub">按期率 <span class="new">说明改了</span></div><div class="n">28%</div><div class="sub" style="color:var(--amber)">没有逾期阶段的项目占比 · 39 个项目有逾期阶段</div></div>
+   <div class="kpi"><div class="sub">逾期未更新的阶段 <span class="new">原「未解决风险」</span></div><div class="n" style="color:var(--red)">${odN+blN}</div><div class="sub"><span style="color:var(--red)">计划已过、没标完成 ${odN}</span> · 受阻 ${blN} · 本周到期 36</div></div>
+  </div>
+  <div class="card"><div class="bar head"><b style="color:var(--bronze)">⚑ 等我处理</b><span class="badge">${my.length}</span><span class="sub">只放这一步由「你」做的${pd?':指派负责 PM、审批完成包':''}</span></div>
+  ${my.length?my.map(x=>`<div class="row click" onclick="toast('打开项目 ${x[0]} → ${x[2]}')"><span class="tag t-amber">${x[2]}</span><div style="flex:1"><b>${x[0]}</b><div class="sub">${x[1]}</div></div><span class="sub">等了 ${x[5]} 天</span>${x[5]>=7?'<span class="tag t-red">超过 7 天</span>':''}<span>›</span></div>`).join(''):'<div class="row sub">现在没有等你处理的步骤 ✓</div>'}</div>`;
+  if(pd){
+    const by={};others.forEach(x=>{const k=x[4]+'|'+x[3];(by[k]=by[k]||[]).push(x)});
+    h+=`<div class="card"><div class="bar" style="cursor:pointer" onclick="showWait=!showWait;render()"><b>等别人 · 我可以代办</b><span class="tag">${others.length}</span><span class="sub">这些步骤由 Sales / PM 做;你有权限,必要时可以代办</span><span class="sp"></span><span class="sub">${showWait?'收起 ▲':'展开 ▼'}</span></div>
+    ${showWait?Object.entries(by).sort((a,b)=>b[1].length-a[1].length).map(([k,l])=>{const [who,r]=k.split('|');const late=l.filter(x=>x[5]>=7).length;return `<div class="row click" onclick="openWait=openWait==='${k}'?null:'${k}';render()"><span class="tag ${r==='sales'?'t-blue':'t-green'}">${r==='sales'?'Sales':'PM'}</span><b style="width:110px">${who}</b><span class="sub" style="flex:1">${[...new Set(l.map(x=>x[2]))].map(s=>s+' '+l.filter(x=>x[2]===s).length).join(' · ')}</span>${late?`<span class="tag t-red">${late} 项等了 7 天以上</span>`:''}<span class="sub">${openWait===k?'▲':'▼'}</span></div>`+(openWait===k?l.map(x=>`<div class="row" style="padding-left:40px;background:#faf8f4"><span class="tag">${x[2]}</span><div style="flex:1">${x[0]}</div><span class="sub">等了 ${x[5]} 天</span><button class="btn" onclick="event.stopPropagation();toast('提醒已发给 ${who}')">提醒</button><button class="btn" onclick="event.stopPropagation();toast('代办:打开项目 → ${x[2]}')">代办</button></div>`).join(''):'')}).join(''):''}</div>`;
+  }
+  /* 逾期阶段 */
+  const vis=role==='pd'?OD:role==='pm'?OD.filter(x=>x[0]===ME.pm):[];
+  if(vis.length){
+    const key=odBy==='pm'?0:1, g={};vis.forEach(x=>{(g[x[key]]=g[x[key]]||[]).push(x)});
+    h+=`<div class="card"><div class="bar"><b>逾期未更新的阶段</b><span class="tag t-red">${vis.length}</span><span class="sub">计划结束日已过、还没标「完成」的阶段,加上标了「受阻」的。很多可能已经做完,只是没去点</span><span class="sp"></span>${role==='pd'?`<span class="sub">分组</span><select onchange="odBy=this.value;openOd=null;render()"><option value="pm" ${odBy==='pm'?'selected':''}>按 PM</option><option value="proj" ${odBy==='proj'?'selected':''}>按项目</option></select>`:''}</div>
+    <table><tr><th>${key===0?'PM':'项目'}</th><th style="width:110px">逾期阶段</th><th style="width:80px">受阻</th><th style="width:120px">最久逾期</th><th>${key===0?'涉及项目':'负责 PM'}</th><th style="width:40px"></th></tr>
+    ${Object.entries(g).sort((a,b)=>b[1].length-a[1].length).map(([k,l])=>`<tr style="cursor:pointer" onclick="openOd=openOd==='${k}'?null:'${k}';render()"><td><b>${k}</b></td><td>${l.filter(x=>!x[5]).length}</td><td>${l.filter(x=>x[5]).length||'—'}</td><td>${Math.max(...l.map(x=>x[4]))} 天</td><td class="sub">${key===0?[...new Set(l.map(x=>x[1]))].length+' 个项目':l[0][0]}</td><td>${openOd===k?'▲':'▼'}</td></tr>`+(openOd===k?`<tr><td colspan="6" style="background:#faf8f4;padding:0"><table>${l.sort((a,b)=>b[4]-a[4]).map(x=>`<tr><td style="width:280px">${x[1]}</td><td style="width:70px">${x[2]}</td><td>${x[3]}</td><td style="width:120px">${x[5]?'<span class="tag t-amber">受阻</span>':`<span style="color:var(--red)">逾期 ${x[4]} 天</span>`}</td><td style="width:120px"><button class="btn" onclick="toast('打开项目排期 → ${x[3]}')">去排期 ›</button></td></tr>`).join('')}</table></td></tr>`:'')).join('')}</table></div>`;
+  }
+  /* 每月一句 */
+  if(role!=='sales') h+=`<div class="card"><div class="bar"><b>每月看的数</b><span class="sub">(下面 6 个数和现在一样,这里只示意上方新加的一句)</span></div>
+   <div style="padding:0 16px 14px"><div class="sent"><b>12 月到目前</b>:延期记录 3 条、共 9 天,其中客户设计变更 7 天(78%),集中在效果图(2 个项目)。<span class="sub">记录还少,先看趋势。</span><br><b>11 月</b>:延期记录少于 3 条(延期原因 12/2 才开始记),还看不出规律。</div>
+   <div class="sub" style="margin-top:6px">↳ 点这一句看延期记录明细。KPI 看板「质量分」上方也放同一句。</div></div></div>`;
+  $('#page').innerHTML=h;
+}
+
+/* ================= ② 周报草稿(PM) ================= */
+const DR=[
+ {p:'199-Miltonia EC',f:{
+  done:'· 效果图 Angle 阶段完成(12/1)\n· M2 PM → 深圳 启动会已开(12/2)\n· 第 1 轮修改已出图,内部查出 0 处错误',
+  next:'· 效果图 Draft render:12/4 – 12/12\n· M3 细节会:需在 12/15 前开(Material & model 前)\n· 动画 Storyboard 12/10 交客户',
+  risk:'· 逾期未更新的阶段 1 个:Matterport「资料」计划 11/28 结束\n· 景观平面 v2 收到新版本,还没选处理方式(12/2)',
+  client:'· 第 1 轮意见:已发客户确认(12/2),客户未回复\n· 资料未收到 2 项:室内平面、园林苗木表(约定 11/30)',
+  pd:'· 无(系统没找到等 PD 的事项)',
+  budget:'· 无待报价的修改轮'}},
+ {p:'193-Tengah Garden Animation',f:{
+  done:'· 本周没有阶段完成',next:'· Storyboard:12/3 – 12/9',risk:'· 无',client:'· 资料未收到 1 项:总平面 CAD(约定 12/1)',pd:'· 交接还没接受(等 Skye)',budget:'· 无'}},
+];
+const LB={done:['本周完成','排期里本周标「完成」的阶段、已开的会议、已出图的修改轮'],next:['接下来两周的节点','未来 14 天开始 / 结束的阶段、要开的会议'],risk:['风险','逾期未更新的阶段、受阻、新版资料未处理、本周新增延期'],client:['等客户的','已发确认未回复的修改轮、追客户的优先项、过了约定日未收到的资料'],pd:['需要 PD 定的','等 PD / BD 处理的步骤、破例申请'],budget:['预算 / 报价','待 Sales 报价的修改轮、设计变更单']};
+let EDIT={};
+function updChg(){const d=DR[wrOpen],e=EDIT[wrOpen],n=Object.keys(d.f).filter(k=>e[k]!==d.f[k]).length,el=$('#chgN');if(el){el.textContent='你改了 '+n+' 栏';el.style.display=n?'':'none'}}
+function wr(){
+  if(role!=='pm'){ $('#page').innerHTML=`<div class="note">这一页是 PM 看到的。切换成「Skye · PM」看周报草稿怎么确认。</div>`;return}
+  const d=DR[wrOpen];EDIT[wrOpen]=EDIT[wrOpen]||{...d.f};const e=EDIT[wrOpen];
+  const chg=Object.keys(d.f).filter(k=>e[k]!==d.f[k]);
+  let h=`<div class="note"><b>每周一早上 7:00,系统给每个进行中的项目写一份周报草稿</b>,发到负责 PM 的「我的待办」。PM 改完点「确认」才算本周已更新。改过的栏标黄;PD 会看到「PM 改了哪几栏」,用来发现系统漏了什么。</div>
+  <div class="card"><div class="bar"><b>我的待办 · 确认周报</b><span class="tag t-amber">${DR.length}</span><span class="sub">本周(12/7 周一生成)· 周三还没确认的,PD 看到的是草稿</span></div>
+  ${DR.map((x,i)=>`<div class="row click" onclick="wrOpen=${i};render()" style="${i===wrOpen?'background:#faf8f4':''}"><b style="flex:1">${x.p}</b>${x.ok?'<span class="tag t-green">已确认</span>':'<span class="tag t-amber">草稿 · 待确认</span>'}<span>›</span></div>`).join('')}</div>
+  <div class="card"><div class="bar"><b>${d.p} · 周报草稿</b><span class="tag">系统生成于 12/7 周一 07:00</span><span class="tag t-amber" id="chgN" style="${chg.length?'':'display:none'}">你改了 ${chg.length} 栏</span><span class="sp"></span><button class="btn" onclick="EDIT[${wrOpen}]={...DR[${wrOpen}].f};render()">恢复草稿</button><button class="btn btn-navy" onclick="DR[${wrOpen}].ok=1;render();toast('已确认,本周已更新')">确认</button></div>
+  ${Object.keys(LB).map(k=>`<div class="fld"><div><label>${LB[k][0]}</label><div class="src">来源:${LB[k][1]}</div></div><textarea rows="${e[k].split('\n').length+1}" class="${e[k]!==d.f[k]?'chg':''}" oninput="EDIT[${wrOpen}]['${k}']=this.value;this.classList.toggle('chg',this.value!==DR[${wrOpen}].f['${k}']);updChg()">${e[k]}</textarea></div>`).join('')}
+  <div class="fld"><div><label>PD 决定</label><div class="src">PD 填,系统不生成</div></div><div class="sub" style="padding-top:6px">—</div></div></div>`;
+  $('#page').innerHTML=h;
+}
+
+/* ================= ③ 向上汇报(PD) ================= */
+function up(){
+  if(role!=='pd'){ $('#page').innerHTML=`<div class="note">这一页是 PD / BD 看到的。切换成「总监 PD」。</div>`;return}
+  const L=[['199-Miltonia EC','Skye','ok','风险、等客户的'],['171-50JHS','Skye','ok',''],['190-Myanmar Project','Kai Sheng','draft',''],['189-Busways Brochure','Alice Lee','ok','本周完成'],['160-Telok Blangah Road Scale Model','Kian Lim','draft',''],['165-Sora Sales Kit','Ken','old','']];
+  $('#page').innerHTML=`<div class="note">「周报未更新」现在只看 PM 有没有<b>确认</b>。周一到周二显示「草稿 · 等 PM 确认」;<b>周三起</b>还没确认,你看到的是系统草稿,标「未经 PM 确认」。「PM 改了」一栏告诉你系统漏了什么,攒几周就知道草稿哪里要改进。</div>
+  <div class="card"><table><tr><th>项目</th><th style="width:110px">负责 PM</th><th style="width:200px">本周周报</th><th>PM 改了哪几栏</th><th style="width:90px"></th></tr>
+  ${L.map(x=>`<tr><td><b>${x[0]}</b></td><td>${x[1]}</td><td>${x[2]==='ok'?'<span class="tag t-green">PM 已确认 · 12/8</span>':x[2]==='draft'?'<span class="tag t-amber">草稿 · 未经 PM 确认</span>':'<span class="tag">不需要周报</span><div class="sub">已提交完成包、在等审批,不再生成草稿</div>'}</td><td class="sub">${x[3]||(x[2]==='ok'?'没改,直接确认':'—')}</td><td><button class="btn" onclick="toast('打开这一份周报')">看</button></td></tr>`).join('')}</table></div>
+  <div class="card"><div class="bar"><b>本月 PM 改得最多的栏</b><span class="sub">系统最常漏的地方</span></div><div style="padding:0 16px 14px">
+  ${[['等客户的',9],['风险',6],['本周完成',4],['需要 PD 定的',2]].map(x=>`<div style="display:flex;gap:10px;align-items:center;margin:5px 0"><span style="width:110px">${x[0]}</span><div class="mini"><div style="width:${x[1]*10}%;background:var(--amber)"></div></div><span class="sub">${x[1]} 次</span></div>`).join('')}</div></div>`;
+}
+
+/* ================= ④ 规则说明 ================= */
+function rule(){
+  $('#page').innerHTML=`<div class="card"><div class="bar"><b>工作流每一步「等谁」</b><span class="sub">「等我处理」只放等自己的;PD / BD 另有「等别人 · 我可以代办」</span></div>
+  <table><tr><th>步骤</th><th>等谁</th><th>「等了几天」从哪天算</th></tr>
+  <tr><td>发起交接</td><td>Sales</td><td>项目建立那天</td></tr>
+  <tr><td>指派负责 PM</td><td>PD / BD</td><td>Sales 提交交接那天</td></tr>
+  <tr><td>接受交接</td><td>被指派的 PM</td><td>指派那天</td></tr>
+  <tr><td>提交完成包 <span class="new">改</span></td><td>负责 PM(项目工程师也可以)</td><td><b>排期全部标「完成」之后才列出</b>,从最后一个阶段标完成那天算。现在是接了交接就一直挂着「提交完成包」,进行中的项目全在里面</td></tr>
+  <tr><td>审批完成包</td><td>PD / BD</td><td>PM 提交那天</td></tr>
+  <tr><td>Sales 核对</td><td>Sales</td><td>PD 批准那天</td></tr>
+  <tr><td>开票 / 更新收款</td><td>Finance</td><td>Sales 核对那天</td></tr></table></div>
+  <div class="card"><div class="bar"><b>每月一句延期原因</b></div><div style="padding:0 16px 14px" class="sub">
+  · 数据来自延期记录(客户设计变更 / 资料逾期 / 内部),作废的不算。<br>· 句式:「X 月:延期记录 N 条、共 D 天,其中〈最多的原因〉A 天(P%),集中在〈天数最多的业务〉(M 个项目)。」<br>· 少于 3 条时写「记录还少,还看不出规律」。<br>· 本月显示「到目前」;每月 1 号起,上个月那一句固定下来。</div></div>`;
+}
+$('#role').onchange=e=>{role=e.target.value;openWait=null;openOd=null;render()};
+document.querySelectorAll('#tabs span').forEach(s=>s.onclick=()=>{tab=s.dataset.t;render()});
+render();
+</script></body></html>
