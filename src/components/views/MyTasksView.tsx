@@ -4,7 +4,7 @@ import { stageNo } from '@/lib/train';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useStore } from '../store';
 import {
-  fmtDate, parseISO, pendingWorkflowAction, projectHealth,
+  fmtDate, parseISO, projectHealth,
   projStage, schedProgress, todayMid,
 } from '@/lib/project';
 import { myTasks, withinWeek, WEEK_DAYS, type MyTask } from '@/lib/myTasks';
@@ -18,6 +18,7 @@ import type { Project } from '@/lib/types';
 import RevQuoteList from '../RevQuoteList';
 import { MatQuoteList, MatTodos, MeetingTodos, RoundTodos, TeamTrainTodos } from '../RiskBoard';
 import Kpi070Todos from './Kpi070Todos';
+import { NudgeTodos, WaitingOnMe } from '../MyQueue';
 import { blockReason, gateEnforced, missingMeetings } from '@/lib/meetings';
 
 const GRID = '24px 1fr 104px 92px 32px';
@@ -41,13 +42,6 @@ export default function MyTasksView() {
   const [q, setQ] = useState('');
   const [sel, setSel] = useState<string | null>(null);
   const t0 = todayMid();
-
-  const workflowTodos = useMemo(() => {
-    const out: { p: Project; label: string; labelEn: string }[] = [];
-    /* 归档项目由 pendingWorkflowAction 自己判断(REQ-045:开票后自动归档的,Finance 仍要跟收款) */
-    projects.forEach((p) => { const a = pendingWorkflowAction(p, me); if (a) out.push({ p, label: a.label, labelEn: a.labelEn }); });
-    return out;
-  }, [projects, me]);
 
   /* 侧栏数字也是这个函数(App.tsx),两边永远一致 */
   const items = useMemo(() => myTasks(projects, me), [projects, me]);
@@ -116,23 +110,9 @@ export default function MyTasksView() {
         </div>
       </div>
 
-      {workflowTodos.length > 0 && (
-        <div className="panel clip" style={{ marginBottom: 18, borderColor: 'var(--bronze)' }}>
-          <div className="panel-head" style={{ background: '#fbf3e6' }}>
-            <span className="panel-title"><Icon name="flag" style={{ color: 'var(--bronze)' }} />{t('需要我处理(工作流)', 'Waiting on me (workflow)')} <span className="badge" style={{ background: 'var(--bronze)', color: '#fff', marginLeft: 6 }}>{workflowTodos.length}</span></span>
-          </div>
-          {workflowTodos.slice(0, 6).map(({ p, label, labelEn }) => (
-            <div key={p.id} className="row-hover" style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '11px 20px', borderTop: '1px solid var(--row-line)', cursor: 'pointer' }} onClick={() => openProject(p.id)}>
-              <span className="badge" style={{ background: '#fbf0dc', color: '#a8690b', flexShrink: 0 }}>{lang === 'zh' ? label : labelEn}</span>
-              <div style={{ minWidth: 0 }}>
-                <Ell style={{ fontSize: 13, fontWeight: 600, color: 'var(--navy900)' }}>{p.name}</Ell>
-              </div>
-              <div style={{ flex: 1 }} />
-              <Icon name="back" size={15} style={{ transform: 'rotate(180deg)', color: 'var(--text2)' }} />
-            </div>
-          ))}
-        </div>
-      )}
+      {/* REQ-074:「等我处理」只放等自己的步骤;PD / BD 的提醒(做完这一步或 7 天后消失) */}
+      <WaitingOnMe limit={6} hideEmpty />
+      <NudgeTodos />
 
       {/* REQ-071 / 064:我负责的项目里,阶段快开始了会议还没记录 → 约会议 */}
       <MeetingTodos />

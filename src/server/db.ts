@@ -21,6 +21,7 @@ import { ensureKb061, importMapIfMissing } from './kbStore';
 import { ensure062, ensure068, prefillPmLevels, rename068, seed062 } from './trainStore';
 import { ensure069, markSince069, rename069 } from './teamTrain';
 import { ensure070, markSince070, migratePromo070, rename070 } from './kpi070store';
+import { ensure074, rename074 } from './nudges';
 import { APPROVE_058, apply058, LEGACY_058, MIG_058, plan058, report058, SYN_KEY as SYN_KEY_058 } from '@/lib/mig058';
 import { isApproach } from '@/lib/approach';
 import { applyMig054, approachFails, MIG054_DEFAULT_IDS, planMig054, report054 } from '@/lib/mig054';
@@ -1071,6 +1072,8 @@ function migrateSchema(d: Database.Database) {
   try { markSince069(d, Date.now()); } catch (e) { console.warn('[REQ-069] 记上线时间失败:', e); }
   /* REQ-070: KPI 质量分 —— 只加 4 张表(项目结束评分卡、Sales 季度反馈、季度评估结果、月度改进项) */
   ensure070(d);
+  /* REQ-074: 「提醒」—— 只加一张表 nudges(PD / BD 在「等别人 · 我可以代办」里点的提醒) */
+  ensure074(d);
   /* REQ-037: KPI 规则。和积分规则同一套做法 —— 只增不改,带生效日。 */
   d.exec(`CREATE TABLE IF NOT EXISTS kpi_rules (
     version INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1741,6 +1744,7 @@ function propagateRename(oldName: string, newName: string) {
     rename068(d, oldName, newName);   // REQ-068:综合笔试、试用期状态、评审打分、带教人 / 评审人名单
     rename069(d, oldName, newName);   // REQ-069:团队培训的负责人、谁提的要求、新加坡计划里的人
     rename070(d, oldName, newName);   // REQ-070:评分卡、Sales 反馈、季度评估、月度改进项里的名字
+    rename074(d, oldName, newName);   // REQ-074:提醒里谁提醒的、发给谁
     const cr = d.prepare("SELECT value FROM tr_config WHERE key = 'courses'").get() as { value: string } | undefined;
     if (cr && cr.value.includes(JSON.stringify(oldName))) {
       try {

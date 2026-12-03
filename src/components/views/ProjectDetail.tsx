@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useStore, useWho } from '../store';
 import {
   deliverySlack, fmtDate, infoProgress, isRiskDismissed, nextFreeze, overdueItems, parseISO,
@@ -1038,6 +1038,12 @@ function WorkflowPanel({ p, users, me, dispatch }: {
 }) {
   const { lang, t } = useLang();
   const who = useWho();   // REQ-051: 已删除的人显示「(已删除)」
+  /* REQ-074:从「等我处理」/「代办」点进来(view.sub === 'wf')→ 滚到这一块 */
+  const { view } = useStore();
+  const wfRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (view.name === 'project' && view.sub === 'wf' && wfRef.current) wfRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [view.name, view.sub, view.pid]);
   const h = p.handover;
   const canSubmit = canCommercial(me, p);
   const isAssignedPm = !!h && me.name === h.assignedPmId;
@@ -1111,7 +1117,7 @@ function WorkflowPanel({ p, users, me, dispatch }: {
   if (!canSeeWorkflow(me) || (!anyBlock && !canSeeWorkflowTimeline(me))) return null;
 
   return (
-    <div className="panel" style={{ padding: 20 }}>
+    <div className="panel" style={{ padding: 20 }} ref={wfRef} id="wf-panel" data-testid="wf-panel">
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 14 }}>
         <span className="panel-title" style={{ fontSize: 15 }}>{t('售后工作流', 'Post-sales workflow')}</span>
         <div style={{ flex: 1 }} />
