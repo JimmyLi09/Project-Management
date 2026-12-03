@@ -16,6 +16,7 @@ import RoundRulesTab from './RoundRulesTab';
 import TeamRulesTab from './TeamRulesTab';
 import TeamTrainRulesTab from './TeamTrainRulesTab';
 import { QueueRulesTab } from '../MyQueue';
+import { WeeklyRulesTab } from '../Weekly076';
 import { isFull } from '@/lib/permissions';
 import { localDay } from '@/lib/localDate';
 
@@ -28,7 +29,7 @@ export default function RulesView() {
   const { t } = useLang();
   const { view, me } = useStore();
   /* REQ-072:知识库「会议议程」的「去改模板」带 sub = 'meet' 进来,直接到交接会议页签 */
-  const [tab, setTab] = useState<'points' | 'kpi' | 'meet' | 'round' | 'team' | 'teamtrain' | 'queue' | 'vision'>(view.sub === 'meet' ? 'meet' : view.sub === 'round' ? 'round' : view.sub === 'team' ? 'team' : view.sub === 'teamtrain' ? 'teamtrain' : view.sub === 'queue' ? 'queue' : 'points');
+  const [tab, setTab] = useState<'points' | 'kpi' | 'meet' | 'round' | 'team' | 'teamtrain' | 'queue' | 'weekly' | 'vision'>(view.sub === 'meet' ? 'meet' : view.sub === 'round' ? 'round' : view.sub === 'team' ? 'team' : view.sub === 'teamtrain' ? 'teamtrain' : view.sub === 'queue' ? 'queue' : view.sub === 'weekly' ? 'weekly' : 'points');
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       <div className="detail-tabs" style={{ borderTop: 'none' }}>
@@ -42,9 +43,11 @@ export default function RulesView() {
         {isFull(me) && <button className={`detail-tab${tab === 'teamtrain' ? ' active' : ''}`} onClick={() => setTab('teamtrain')} data-testid="rules-tab-teamtrain">{t('团队培训', 'Team training')}</button>}
         {/* REQ-074:「等我处理」等几天标红;REQ-075:每月一句延期原因少于几条不下结论 */}
         {isFull(me) && <button className={`detail-tab${tab === 'queue' ? ' active' : ''}`} onClick={() => setTab('queue')} data-testid="rules-tab-queue">{t('总览与待办', 'Overview & to-dos')}</button>}
+        {/* REQ-076:周报草稿的生成时间、PD 从周几起看到「未经 PM 确认」、几天没有进展算 */}
+        {isFull(me) && <button className={`detail-tab${tab === 'weekly' ? ' active' : ''}`} onClick={() => setTab('weekly')} data-testid="rules-tab-weekly">{t('周报与进展', 'Weekly updates')}</button>}
         <button className={`detail-tab${tab === 'vision' ? ' active' : ''}`} onClick={() => setTab('vision')} data-testid="rules-tab-vision">{t('识别服务', 'Recognition')}</button>
       </div>
-      {tab === 'points' ? <PointRulesTab /> : tab === 'kpi' ? <KpiRulesTab /> : tab === 'meet' ? <MeetingRulesTab /> : tab === 'round' ? <RoundRulesTab /> : tab === 'team' && isFull(me) ? <TeamRulesTab /> : tab === 'teamtrain' && isFull(me) ? <TeamTrainRulesTab /> : tab === 'queue' && isFull(me) ? <QueueRulesTab /> : tab === 'team' || tab === 'teamtrain' || tab === 'queue' ? null : <VisionSettingsTab />}
+      {tab === 'points' ? <PointRulesTab /> : tab === 'kpi' ? <KpiRulesTab /> : tab === 'meet' ? <MeetingRulesTab /> : tab === 'round' ? <RoundRulesTab /> : tab === 'team' && isFull(me) ? <TeamRulesTab /> : tab === 'teamtrain' && isFull(me) ? <TeamTrainRulesTab /> : tab === 'queue' && isFull(me) ? <QueueRulesTab /> : tab === 'weekly' && isFull(me) ? <WeeklyRulesTab /> : tab === 'team' || tab === 'teamtrain' || tab === 'queue' || tab === 'weekly' ? null : <VisionSettingsTab />}
     </div>
   );
 }

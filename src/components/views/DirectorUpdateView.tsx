@@ -9,6 +9,8 @@ import { Avatar, Drill, Ell, HM, Icon, Pill } from '../ui';
 import type { Focus } from '@/lib/focus';
 import type { Project } from '@/lib/types';
 import { csvCell } from '@/lib/csv';
+import { MonthChanged, WeeklyEditor, changedText, staleOf, statusText, useWeekly } from '../Weekly076';
+import { isFull } from '@/lib/permissions';
 
 const UF: [keyof UFields, string, string][] = [
   ['done', '本周完成', 'Done this week'],
@@ -26,6 +28,10 @@ export default function DirectorUpdateView() {
   const [filter, setFilter] = useState('all');
   const [showExport, setShowExport] = useState(false);
   const isDirector = canDecide(me);
+  /* REQ-076:周报按「确认」算 —— 每个项目这一周的状态、最近一次确认、改过的栏、草稿(只给负责 / 后备 PM、PD / BD) */
+  const wk = useWeekly();
+  const [edit, setEdit] = useState<string | null>(null);
+  const now = Date.now();
 
   const pms = useMemo(() => {
     const s = new Set<string>();
@@ -39,7 +45,9 @@ export default function DirectorUpdateView() {
      归档项目;两边口径不一样的话,点开看到的条数会比卡上的数字少。 */
   const live = useMemo(() => projects.filter((p) => !p.archived), [projects]);
   const pendingDecisions = live.filter((p) => p.update?.needDirector && p.update.dStatus === 'pending');
-  const staleCount = live.filter((p) => staleInfo(p.update).cls !== 'stale-ok' && (p.owners || []).length).length;
+  /* REQ-076:「周报未更新」= 要周报的项目里,最近一次确认超过 7 天(或还没确认过)的;「不需要周报」的不算 */
+  const staleIds = live.filter((p) => { const c = staleOf(wk.byPid.get(p.id), now, t).cls; return c === 'stale-warn' || c === 'stale-bad'; }).map((p) => p.id);
+  const staleCount = staleIds.length;
   const overdueProjects = live.filter((p) => overdueItems(p).length).length;
 
   /* v2.2 §5.2: commercial overdue collections — production done, money not in.
@@ -58,8 +66,8 @@ export default function DirectorUpdateView() {
       <div className="kpi-grid four">
         <MiniKpi label={t('待决策', 'Awaiting decision')} value={String(pendingDecisions.length)} color={pendingDecisions.length ? 'var(--bronze)' : 'var(--navy900)'} sub={t('需 Director 批复的事项', 'items needing a Director decision')}
           n={pendingDecisions.length} title={seeList} onDrill={drill({ kind: 'decision' })} />
-        <MiniKpi label={t('周报未更新', 'Stale updates')} value={String(staleCount)} color={staleCount ? 'var(--warning)' : 'var(--navy900)'} sub={t('超过 7 天未更新的项目', 'projects not updated for 7+ days')}
-          n={staleCount} title={seeList} onDrill={drill({ kind: 'stale' })} />
+        <MiniKpi label={t('周报未更新', 'Stale updates')} value={String(staleCount)} color={staleCount ? 'var(--warning)' : 'var(--navy900)'} sub={t('超过 7 天没有确认周报的项目', 'projects with no confirmed update for 7+ days')}
+          n={staleCount} title={seeList} onDrill={drill({ kind: 'stale', ids: staleIds })} />
         <MiniKpi label={t('有逾期的项目', 'Projects overdue')} value={String(overdueProjects)} color={overdueProjects ? 'var(--danger)' : 'var(--navy900)'} sub={t('存在逾期阶段的项目', 'projects with overdue phases')}
           n={overdueProjects} title={seeList} onDrill={drill({ kind: 'overdue' })} />
         <MiniKpi label={t('逾期收款', 'Overdue collections')} value={String(overdueCollections.length)} color={overdueCollections.length ? 'var(--danger)' : 'var(--success)'} sub={t('已交付但逾期未收款 / 收款高风险', 'delivered but payment overdue / high risk')}
@@ -118,7 +126,12 @@ export default function DirectorUpdateView() {
           {list.map((p) => {
             const u = p.update || ({} as typeof p.update);
             const ed = canEditIn(me, p, 'projects');   // REQ-051: 再过权限表
-            const st = staleInfo(u, lang);
+            const wx = wk.byPid.get(p.id);
+            const st = staleOf(wx, now, t);
+            const ws = statusText(wx, t);
+            /* 周三起还没确认:PD / BD 看到的是系统草稿(标「未经 PM 确认」);周一、周二照旧显示上一次确认的内容 */
+            const showDraft = !!wx?.draft && wx.status === 'unconfirmed' && isFull(me);
+            const shown = (showDraft ? wx!.draft![lang] : u) as unknown as UFields;
             const stage = projStage(p);
             const h = stage === 'complete' || stage === 'invoice' ? 'completed' : projectHealth(p);
             const pm = (p.owners || [])[0];
@@ -135,19 +148,31 @@ export default function DirectorUpdateView() {
                     <div style={{ minWidth: 0 }}>
                       <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--navy900)' }}>{p.name}</div>
                       <div style={{ fontSize: 11.5, color: 'var(--text2)' }}>
-                        {pm || t('未指派', 'unassigned')} · <span style={{ color: st.cls === 'stale-ok' ? 'var(--text2)' : st.cls === 'stale-warn' ? 'var(--warning)' : 'var(--danger)' }}>{st.txt}</span>
+                        {pm || t('未指派', 'unassigned')} · <span style={{ color: st.cls === 'stale-ok' || st.cls === 'none' ? 'var(--text2)' : st.cls === 'stale-warn' ? 'var(--warning)' : 'var(--danger)' }}>{st.txt}</span>
                       </div>
                     </div>
                   </div>
-                  <Pill m={HM[h]} />
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <span className="badge" data-testid="weekly-status" data-status={wx?.status || 'none'}
+                      style={{ background: ws.tone === 'ok' ? '#e6f2ec' : ws.tone === 'warn' ? '#fdf1e6' : ws.tone === 'wait' ? '#fbf0dc' : 'var(--hover-bg)', color: ws.tone === 'ok' ? '#2f7a5b' : ws.tone === 'warn' ? '#b85c1e' : ws.tone === 'wait' ? '#a8690b' : 'var(--text2)', fontWeight: 600 }}>{ws.text}</span>
+                    <Pill m={HM[h]} />
+                  </div>
                 </div>
+                {wx?.status === 'confirmed' && (
+                  <div style={{ fontSize: 11.5, color: 'var(--text2)', margin: '-4px 0 8px' }} data-testid="weekly-changed">{t('PM 改了：', 'PM changed: ')}{changedText(wx, lang, t)}</div>
+                )}
+                {wx?.status === 'none' && <div style={{ fontSize: 11.5, color: 'var(--text2)', margin: '-4px 0 8px' }}>{t('不在进行中（售前、还没接受交接或老项目排期还没开工、已提交完成包等审批、收尾、归档），不生成草稿、不算未更新', 'Not in production (presales, handover not accepted or an older project not started yet, completion submitted, closing or archived) — no draft, not counted as stale')}</div>}
+                {showDraft && <div style={{ fontSize: 11.5, color: '#b85c1e', margin: '-4px 0 8px', fontWeight: 600 }} data-testid="weekly-draft-shown">{t('下面是系统草稿，未经 PM 确认', 'Below is the system draft — not confirmed by the PM')}</div>}
+                {wx?.canConfirm && wx.status !== 'confirmed' && (
+                  <button className="btn-navy sm" style={{ marginBottom: 10 }} data-testid={`weekly-open-${p.id}`} onClick={() => setEdit(p.id)}>{t('确认本周周报', 'Confirm this week’s update')}</button>
+                )}
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px 20px', fontSize: 12.5 }}>
                   {UF.map(([f, zh, en]) => {
-                    const val = (u as unknown as UFields)[f] || '';
+                    const val = shown[f] || '';
                     return (
                       <div key={f}>
                         <span style={{ color: 'var(--text2)' }}>{t(zh, en)}: </span>
-                        {ed ? (
+                        {ed && !showDraft ? (
                           <EditableText value={val} onSave={(v) => dispatch(p.id, { type: 'editUpdate', field: f, value: v })} />
                         ) : (
                           <span style={{ color: val ? 'var(--text)' : '#b6bfc9' }}>{val || '—'}</span>
@@ -179,6 +204,9 @@ export default function DirectorUpdateView() {
           ))}
         </div>
       </div>
+      {/* REQ-076:本月 PM 改得最多的栏(只有 PD / BD)—— 草稿哪里最常漏 */}
+      <MonthChanged />
+      {edit && (() => { const ep = projects.find((x) => x.id === edit); const it = wk.byPid.get(edit); return ep && it?.draft ? <WeeklyEditor p={ep} item={it} onClose={() => setEdit(null)} /> : null; })()}
 
       {showExport && <WeeklyExportOverlay list={list} filter={filter} onClose={() => setShowExport(false)} />}
     </>

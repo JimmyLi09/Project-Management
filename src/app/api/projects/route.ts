@@ -11,6 +11,7 @@ import { getMeetingRules } from '@/server/meetingRules';
 import { stampGateRows } from '@/lib/meetings';
 import { runTeamChecks, ValidationError } from '@/server/actions';
 import { teamCtx } from '@/server/teamGate';
+import { ensureWeekly } from '@/server/weeklyRun';
 import { isComplexity } from '@/lib/team067';
 
 export async function GET() {
@@ -21,6 +22,7 @@ export async function GET() {
      项目根本不会进到浏览器里,而不是发下去再靠前端藏。 */
   /* REQ-051: 权限表里「不可见」的模块,内容也不下发 */
   /* REQ-062:上线后有过新指派的项目,现算「哪些业务还没有到可协助的负责 PM」 */
+  ensureWeekly();   // REQ-076:这一周的周报草稿还没生成就补上(已经有了只是查一下)
   return NextResponse.json({ projects: redactProjects(identityOf(user), withCapGaps(visibleProjects(identityOf(user), listProjects()))) });
 }
 

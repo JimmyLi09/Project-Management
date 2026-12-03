@@ -19,6 +19,7 @@ import RevQuoteList from '../RevQuoteList';
 import { MatQuoteList, MatTodos, MeetingTodos, RoundTodos, TeamTrainTodos } from '../RiskBoard';
 import Kpi070Todos from './Kpi070Todos';
 import { NudgeTodos, WaitingOnMe } from '../MyQueue';
+import { WeeklyTodos } from '../Weekly076';
 import { blockReason, gateEnforced, missingMeetings } from '@/lib/meetings';
 
 const GRID = '24px 1fr 104px 92px 32px';
@@ -113,6 +114,8 @@ export default function MyTasksView() {
       {/* REQ-074:「等我处理」只放等自己的步骤;PD / BD 的提醒(做完这一步或 7 天后消失) */}
       <WaitingOnMe limit={6} hideEmpty />
       <NudgeTodos />
+      {/* REQ-076:确认周报(负责 PM)、两周没有进展(负责 / 后备 PM) */}
+      <WeeklyTodos />
 
       {/* REQ-071 / 064:我负责的项目里,阶段快开始了会议还没记录 → 约会议 */}
       <MeetingTodos />

@@ -380,6 +380,7 @@ export const LOG_MSG: Record<string, [string, string]> = {
   'round.out': ['{svc} 第 {n} 轮:已出图,内部查出 {errors} 处错误', '{svc} round {n}: delivered — internal check found {errors} error(s)'],
   'round.back': ['{svc} 第 {n} 轮:撤回一步', '{svc} round {n}: stepped back one status'],
   'round.rules': ['改了修改记录的规则(截止时间 / 意见来源 / 重点标注)', 'Changed the revision rules (cut-off times / comment sources / major-change options)'],
+  'weekly.rules': ['改了「周报与进展」的规则(生成时间 / PD 看到未确认 / 几天没有进展)', 'Changed the weekly-update rules (generation time / unconfirmed from / days without progress)'],
   'queue.rules': ['改了「等我处理」的规则(等几天标红)', 'Changed the “Waiting on me” rule (days before marking red)'],
   'team.rules': ['改了项目成员的规则(「复杂」的参考定义 / 复杂项目上限)', 'Changed the project-team rules (complex-project definition / complex-project limit)'],
   /* REQ-064 交接会议(名称中英各存一份:{zh} / {en}) */
@@ -395,6 +396,8 @@ export const LOG_MSG: Record<string, [string, string]> = {
   /* REQ-070 */
   'mail.tick': ['勾了「{mail} 已发」（{what}）', 'Ticked “{mail} sent” ({whatEn})'],
   'mail.untick': ['取消「{mail} 已发」（{what}）', 'Unticked “{mail} sent” ({whatEn})'],
+  'contact.client': ['已联系客户:{note}', 'Client contacted: {note}'],
+  'weekly.confirm': ['确认了本周周报(改了 {n} 栏)', 'Confirmed this week’s update ({n} field(s) changed)'],
   'risk.dismiss': ['标记风险已处理:{key}', 'Risk dismissed: {key}'],
   'risk.restore': ['恢复风险:{key}', 'Risk restored: {key}'],
 

@@ -32,6 +32,7 @@ import { svcName } from '@/lib/templates';
 import { fmtDate, parseISO } from '@/lib/project';
 import type { Project } from '@/lib/types';
 import { Ell, Icon } from './ui';
+import { IdleRiskRow, useIdleCount } from './Weekly076';
 
 type T = (zh: string, en: string) => string;
 const kindTag = (k: string) => (k === 'M12' ? 'M1 + M2' : /^M[123]$/.test(k) ? k : '');
@@ -189,10 +190,11 @@ export function RiskBoard() {
   const mats = useMemo(() => matAll.filter((a) => a.type === 'new'), [matAll]);
   const tp = useTpAlerts();
   const tpN = tp ? tp.risks.length : 0;
+  const idleN = useIdleCount() ? 1 : 0;   // REQ-076:「两周没有进展」合成一条(只有 PD / BD)
   const [all, setAll] = useState(false);
-  if (!groups.length && !rounds.length && !mats.length && !teamN && !tpN) return null;
-  const hard = groups.filter((g) => g.type !== 'soft').length + rounds.length + mats.length + tpN;
-  const total = groups.length + rounds.length + mats.length + teamN + tpN;
+  if (!groups.length && !rounds.length && !mats.length && !teamN && !tpN && !idleN) return null;
+  const hard = groups.filter((g) => g.type !== 'soft').length + rounds.length + mats.length + tpN + idleN;
+  const total = groups.length + rounds.length + mats.length + teamN + tpN + idleN;
   const matsShown = all ? mats : mats.slice(0, 8);
   const roundsShown = all ? rounds : rounds.slice(0, Math.max(0, 8 - matsShown.length));
   const shown = all ? groups : groups.slice(0, Math.max(0, 8 - matsShown.length - roundsShown.length));
@@ -203,6 +205,8 @@ export function RiskBoard() {
           <span className="badge" data-testid="risk-count" style={{ background: hard ? 'var(--danger)' : 'var(--text2)', color: '#fff', marginLeft: 6 }}>{total}</span>
         </span>
       </div>
+      {/* REQ-076:两周没有进展 —— 合成一条,点开按 PM 列项目、天数、最近一次做了什么 */}
+      <IdleRiskRow />
       <TeamRow />
       {tp && tpN > 0 && <TpRows d={tp} />}
       {matsShown.map((a) => (
@@ -255,7 +259,7 @@ export function RiskBoard() {
           </div>
         );
       })}
-      {total - teamN - tpN > 8 && (
+      {total - teamN - tpN - idleN > 8 && (
         <div style={{ padding: '9px 22px', borderTop: '1px solid var(--row-line)' }}>
           <button style={{ fontSize: 12, color: 'var(--info)' }} data-testid="risk-more" onClick={() => setAll(!all)}>
             {all ? t('收起', 'Show fewer') : t(`展开全部 ${total} 条`, `Show all ${total}`)}
