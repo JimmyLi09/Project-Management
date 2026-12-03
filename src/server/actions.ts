@@ -155,6 +155,7 @@ export type ProjectAction =
   | { type: 'removeScopeItem'; pkg: number; idx: number }
   | { type: 'setArchived'; value: boolean }
   | { type: 'dismissRisk'; key: string }
+  | { type: 'contactClient'; note: string }
   /* REQ-063 修改记录 */
   | { type: 'addRevision'; pkg: number; src: RevSrc; date: string; note: string }
   /* REQ-065:一轮一条 */
@@ -2325,6 +2326,16 @@ export function applyAction(u: Identity, p: Project, a: ProjectAction, ctx: Acti
       if (!d || d.void) throw new ValidationError('找不到这条延期记录(或已经作废),请刷新 / Delay record not found — refresh');
       d.void = { at: Date.now(), by: u.name, why };
       logIt(p, u.name, 'delay.void', { item: d.what, days: d.days, reason: why });
+      break;
+    }
+    /* REQ-076:「两周没有进展」里点「已联系客户」—— 写一句(必填)记进项目日志,算一次进展(从这天重新算)。
+       负责 PM、后备 PM、PD / BD;别人 403。只在平台内,不发任何消息。 */
+    case 'contactClient': {
+      const mine = (p.owners || []).includes(u.name) || (!!p.backupPm && p.backupPm === u.name);
+      if (!isFull(u) && !mine) throw new PermissionError('只有负责 PM、后备 PM、PD / BD 能记「已联系客户」 / Only the lead PM, backup PM or PD / BD can log a client contact');
+      const note = String(a.note ?? '').trim().slice(0, 500);
+      if (!note) throw new ValidationError('请写一句联系的情况(例如「客户说下周给立面」) / Write a line about the contact');
+      logIt(p, u.name, 'contact.client', { note });
       break;
     }
     case 'dismissRisk': {

@@ -148,7 +148,7 @@ export const ACTION_MODULE: Record<string, PermModule> = {
   // 通讯录
   addContact: 'contacts', editContact: 'contacts', removeContact: 'contacts',
   // 项目本身的风险 / 向上汇报;交接、核对、Variation(Sales / PM 的项目流程)
-  editUpdate: 'projects', dismissRisk: 'projects', restoreRisk: 'projects',
+  editUpdate: 'projects', dismissRisk: 'projects', restoreRisk: 'projects', contactClient: 'projects',
   submitHandover: 'projects', editHandover: 'projects', acceptHandover: 'projects', salesVerify: 'projects', raiseVariation: 'projects',
   // REQ-063 修改记录(项目本身的记录;谁能做什么另有规则,见 permissions.ts canRecordRev 等)
   addRevision: 'projects', editRevision: 'projects', deleteRevision: 'projects', setRevFee: 'projects', reasonMeeting: 'projects',
