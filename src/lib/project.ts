@@ -379,6 +379,8 @@ export const statusPct = (s: string) => (s === 'done' ? 100 : s === 'wip' ? 50 :
 /* Project lifecycle stage is DERIVED from progress, not set manually */
 /* v2.2 §1.1 workflow tasks: what (if anything) this project is waiting on THIS
    user to do right now. Drives the "工作流待办" inbox so people know when to act. */
+/* REQ-074:这个函数回答的是「这个人能不能做这一步」(PD / BD 几乎每一步都能做)。总览「等我处理」、我的待办、侧栏数字
+   已经改用 lib/queue074.ts 的 workflowStep / myStep(「这一步在等谁」);这里留着不动,给需要「能不能做」的地方用。 */
 export function pendingWorkflowAction(p: Project, me: { name: string; role: string }): { key: string; label: string; labelEn: string } | null {
   /* REQ-045: 开 Invoice 会自动归档,但 Finance 还得跟到收款为止 */
   if (p.archived) return me.role === 'finance' && awaitingPayment(p) ? { key: 'payment', label: '更新收款状态', labelEn: 'Update payment' } : null;

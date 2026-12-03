@@ -380,6 +380,7 @@ export const LOG_MSG: Record<string, [string, string]> = {
   'round.out': ['{svc} 第 {n} 轮:已出图,内部查出 {errors} 处错误', '{svc} round {n}: delivered — internal check found {errors} error(s)'],
   'round.back': ['{svc} 第 {n} 轮:撤回一步', '{svc} round {n}: stepped back one status'],
   'round.rules': ['改了修改记录的规则(截止时间 / 意见来源 / 重点标注)', 'Changed the revision rules (cut-off times / comment sources / major-change options)'],
+  'queue.rules': ['改了「等我处理」的规则(等几天标红)', 'Changed the “Waiting on me” rule (days before marking red)'],
   'team.rules': ['改了项目成员的规则(「复杂」的参考定义 / 复杂项目上限)', 'Changed the project-team rules (complex-project definition / complex-project limit)'],
   /* REQ-064 交接会议(名称中英各存一份:{zh} / {en}) */
   'meet.record': ['记录会议「{zh}」已开({date})', 'Recorded meeting “{en}” as held ({date})'],

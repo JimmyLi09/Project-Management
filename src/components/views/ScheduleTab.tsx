@@ -8,6 +8,7 @@
    特殊行(里程碑 / 假日横幅)、临时节点、服务内容(范围项)有数据才显示,只读。 */
 
 import React, { useState } from 'react';
+import { useJump } from '../useJump';
 import { useStore, useWho } from '../store';
 import CalendarScheduleTab from './CalendarScheduleTab';
 import ScheduleGantt from './ScheduleGantt';
@@ -206,6 +207,7 @@ function CompletionCard({ p }: { p: Project }) {
   const [links, setLinks] = useState('');
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(false);
+  const jumpRef = useJump('submit');   // REQ-074:从「等我处理」点「提交完成包」进来 → 滚到这里
 
   const h = p.handover;
   const cr = p.completionReview;
@@ -236,7 +238,7 @@ function CompletionCard({ p }: { p: Project }) {
   }
 
   return (
-    <div className="panel" style={{ padding: '14px 16px', marginTop: 16 }}>
+    <div className="panel" ref={jumpRef} data-testid="completion-card" style={{ padding: '14px 16px', marginTop: 16 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 9, flexWrap: 'wrap' }}>
         <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--navy900)' }}>
           ✅ {t('制作做完了?提交完工', 'Production done? Submit completion')}

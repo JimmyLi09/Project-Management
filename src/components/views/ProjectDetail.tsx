@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
+import { useJump } from '../useJump';
 import { useStore, useWho } from '../store';
 import {
   deliverySlack, fmtDate, infoProgress, isRiskDismissed, nextFreeze, overdueItems, parseISO,
@@ -589,12 +590,13 @@ function HandoverInbox({ p }: { p: Project }) {
   const { t } = useLang();
   const who = useWho();   // REQ-051: 已删除的人显示「(已删除)」
   const [busy, setBusy] = useState(false);
+  const jumpRef = useJump('accept');   // REQ-074:PM 从「等我处理」点「接受交接」进来 → 滚到这里
   const h = p.handover;
   /* 只给被指派的那位 PM;PD/BD 在售后卡片里本来就能接 */
   if (!isPM(me) || !h || h.status !== 'submitted' || h.assignedPmId !== me.name) return null;
 
   return (
-    <div className="panel" style={{ padding: '14px 18px', marginBottom: 20, borderLeft: '3px solid var(--bronze)' }}>
+    <div className="panel" ref={jumpRef} data-testid="handover-inbox" style={{ padding: '14px 18px', marginBottom: 20, borderLeft: '3px solid var(--bronze)' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
         <span style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--navy900)' }}>
           📥 {t('这个项目交接给你了', 'This project was handed to you')}
@@ -1038,6 +1040,8 @@ function WorkflowPanel({ p, users, me, dispatch }: {
 }) {
   const { lang, t } = useLang();
   const who = useWho();   // REQ-051: 已删除的人显示「(已删除)」
+  /* REQ-074:从「等我处理」/「代办」点进来(view.sub === 'wf')→ 滚到这一块 */
+  const wfRef = useJump('wf');
   const h = p.handover;
   const canSubmit = canCommercial(me, p);
   const isAssignedPm = !!h && me.name === h.assignedPmId;
@@ -1111,7 +1115,7 @@ function WorkflowPanel({ p, users, me, dispatch }: {
   if (!canSeeWorkflow(me) || (!anyBlock && !canSeeWorkflowTimeline(me))) return null;
 
   return (
-    <div className="panel" style={{ padding: 20 }}>
+    <div className="panel" style={{ padding: 20 }} ref={wfRef} id="wf-panel" data-testid="wf-panel">
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 14 }}>
         <span className="panel-title" style={{ fontSize: 15 }}>{t('售后工作流', 'Post-sales workflow')}</span>
         <div style={{ flex: 1 }} />

@@ -4,7 +4,8 @@ import React, { useEffect, useMemo, useState } from 'react';
 import type { User } from '@/lib/types';
 import type { PermTable } from '@/lib/permTable';
 import { StoreProvider, useStore, type View } from './store';
-import { allOverdue, awaitingPayment, fmtDate, isMyProject, pendingWorkflowAction } from '@/lib/project';
+import { allOverdue, awaitingPayment, fmtDate, isMyProject } from '@/lib/project';
+import { myStep } from '@/lib/queue074';
 import { canCreate, canSeeModule, canViewPrices, isFull, isArchivedFor } from '@/lib/permissions';
 import type { PermModule } from '@/lib/permTable';
 import { myTasks } from '@/lib/myTasks';
@@ -185,9 +186,9 @@ function Shell() {
   /* REQ-052:和「我的待办」列表同一个函数(逾期 + 本周内;排除已归档、售前项目) */
   const myOpenCount = useMemo(() => myTasks(projects, me).length, [projects, me]);
 
-  /* v2.2 workflow inbox count — projects awaiting this user's workflow action */
+  /* REQ-074:侧栏总览旁的数字 = 「等我处理」的条数(只算等自己的步骤,和总览那一块同一个函数) */
   const workflowCount = useMemo(
-    () => projects.reduce((n, p) => n + (pendingWorkflowAction(p, me) ? 1 : 0), 0),
+    () => projects.reduce((n, p) => n + (myStep(p, me) ? 1 : 0), 0),
     [projects, me],
   );
 

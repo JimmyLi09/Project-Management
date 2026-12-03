@@ -3,7 +3,7 @@
 import React, { useMemo, useState } from 'react';
 import { useStore } from '../store';
 import {
-  fmtDate, isMyProject, overdueItems, pendingWorkflowAction, pkgStart, pkgSuffix, planDates, projectHealth, projStage,
+  fmtDate, isMyProject, overdueItems, pkgStart, pkgSuffix, planDates, projectHealth, projStage,
   schedProgress, staleInfo, todayMid,
 } from '@/lib/project';
 import { teamLoads } from '@/lib/alloc';
@@ -16,6 +16,7 @@ import type { Project } from '@/lib/types';
 import RevQuoteList from '../RevQuoteList';
 import { MatQuoteList, RiskBoard } from '../RiskBoard';
 import MonthNumbers from '../MonthNumbers';
+import { WaitingOnMe, WaitingOnOthers } from '../MyQueue';
 
 export default function OverviewView() {
   const { projects, users, me, setView, go, openProject, rulesFor } = useStore();
@@ -32,13 +33,6 @@ export default function OverviewView() {
   const capGapProjects = useMemo(() => projects.filter((p) => !isArchivedFor(p, me) && (p.capGaps || []).length > 0), [projects, me]);
   const monthStart = new Date(t0.getFullYear(), t0.getMonth(), 1).getTime();
   const newThisMonth = projects.filter((p) => p.created >= monthStart).length;
-
-  /* v2.2 workflow inbox: projects waiting on THIS user to act */
-  const workflowTodos = useMemo(() => {
-    const out: { p: Project; label: string; labelEn: string }[] = [];
-    projects.forEach((p) => { const a = pendingWorkflowAction(p, me); if (a) out.push({ p, label: a.label, labelEn: a.labelEn }); });
-    return out;
-  }, [projects, me]);
 
   const healths = active.map((p) => projectHealth(p));
   const onTimeRate = active.length ? Math.round((healths.filter((h) => h === 'ok').length / active.length) * 100) : 100;
@@ -163,26 +157,9 @@ export default function OverviewView() {
           onClick={() => setDrill('risks')} />
       </div>
 
-      {/* v2.2 workflow inbox — what needs my action right now */}
-      {workflowTodos.length > 0 && (
-        <div className="panel clip" style={{ marginBottom: 20, borderColor: 'var(--bronze)' }}>
-          <div className="panel-head" style={{ background: '#fbf3e6' }}>
-            <span className="panel-title"><Icon name="flag" style={{ color: 'var(--bronze)' }} />{t('需要我处理(工作流)', 'Waiting on me (workflow)')} <span className="badge" style={{ background: 'var(--bronze)', color: '#fff', marginLeft: 6 }}>{workflowTodos.length}</span></span>
-          </div>
-          {workflowTodos.slice(0, 8).map(({ p, label, labelEn }) => (
-            <div key={p.id} className="row-hover" style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 22px', borderTop: '1px solid var(--row-line)', cursor: 'pointer' }} onClick={() => openProject(p.id)}>
-              <span className="badge" style={{ background: '#fbf0dc', color: '#a8690b', flexShrink: 0 }}>{lang === 'zh' ? label : labelEn}</span>
-              <div style={{ minWidth: 0 }}>
-                <Ell style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--navy900)' }}>{p.name}</Ell>
-                <div style={{ fontSize: 11.5, color: 'var(--text2)' }}>{p.client || '—'}</div>
-              </div>
-              <div style={{ flex: 1 }} />
-              <Icon name="back" size={15} style={{ transform: 'rotate(180deg)', color: 'var(--text2)' }} />
-            </div>
-          ))}
-          {workflowTodos.length > 8 && <div style={{ padding: '10px 22px', fontSize: 12, color: 'var(--text2)', borderTop: '1px solid var(--row-line)' }}>{t(`还有 ${workflowTodos.length - 8} 项…`, `+${workflowTodos.length - 8} more…`)}</div>}
-        </div>
-      )}
+      {/* REQ-074:「等我处理」只放等自己的步骤(原「需要我处理(工作流)」);PD / BD 另有「等别人 · 我可以代办」(默认收起) */}
+      <WaitingOnMe />
+      <WaitingOnOthers />
 
       {/* REQ-071:每月看的数(只有 PD / BD)—— 063 的 3 个 + 065 的 内部查出错误数 / 截止后插进来的修改 */}
       <MonthNumbers />
