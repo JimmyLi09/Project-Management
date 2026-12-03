@@ -20,7 +20,7 @@ export type Focus =
   | { kind: 'stage'; stage: string }
   | { kind: 'pm'; name: string; active?: boolean }
   | { kind: 'decision' }                                 // 需 Director 决定且未批
-  | { kind: 'stale' }                                    // 周报超期未更新
+  | { kind: 'stale'; ids?: string[] }                    // 周报超期未更新(REQ-076 起按「确认」算:带上算出来的那几个项目)
   | { kind: 'collections' }                              // 逾期未收款 / 收款高风险
   /* 售后 SLA 那张表的样本集是 metrics 一边算耗时一边攒出来的,没法用一个
      谓词重算(要拿到每个项目在该步骤花了几天)。所以那几格直接把项目 id
@@ -54,7 +54,7 @@ export function matchFocus(p: Project, f: Focus): boolean {
       return mine && (f.active ? isActive(p) : true);
     }
     case 'decision': return !!p.update?.needDirector && p.update.dStatus === 'pending';
-    case 'stale': return staleInfo(p.update).cls !== 'stale-ok' && (p.owners || []).length > 0;
+    case 'stale': return f.ids ? f.ids.includes(p.id) : staleInfo(p.update).cls !== 'stale-ok' && (p.owners || []).length > 0;
     case 'collections': return p.commercialStatus === 'overdue' || p.paymentRisk?.level === 'high';
     case 'ids': return f.ids.includes(p.id);
   }

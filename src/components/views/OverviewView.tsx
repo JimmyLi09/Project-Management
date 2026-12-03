@@ -18,6 +18,7 @@ import { MatQuoteList, RiskBoard } from '../RiskBoard';
 import MonthNumbers from '../MonthNumbers';
 import { WaitingOnMe, WaitingOnOthers } from '../MyQueue';
 import { OverduePanel } from '../Overdue075';
+import { staleOf, useWeekly } from '../Weekly076';
 import { stageCounts } from '@/lib/overdue075';
 
 export default function OverviewView() {
@@ -65,6 +66,7 @@ export default function OverviewView() {
     return out.sort((a, b) => (a.due?.getTime() || 9e15) - (b.due?.getTime() || 9e15)).slice(0, 5);
   }, [projects, me, t0]);
 
+  const wk = useWeekly();   // REQ-076
   const directorItems = useMemo(() => {
     const items: { icon: string; color: string; title: string; detail: string; pid: string }[] = [];
     projects.forEach((p) => {
@@ -85,17 +87,18 @@ export default function OverviewView() {
           detail: `${p.name} — ${t(`最长逾期 ${od[0].days} 天`, `worst ${od[0].days}d late`)}`, pid: p.id,
         });
       }
-      const st = staleInfo(u, lang);
+      /* REQ-076:按「确认」算;不需要周报的项目不算 */
+      const st = staleOf(wk.byPid.get(p.id), Date.now(), t);
       if (st.cls === 'stale-bad' && (p.owners || []).length) {
         items.push({
           icon: 'clock', color: 'var(--warning)',
-          title: t(`周报${st.txt}`, `Weekly update ${st.txt}`),
+          title: t(`周报：${st.txt}`, `Weekly update: ${st.txt}`),
           detail: `${p.name} — ${t('负责', 'PM')} ${(p.owners || []).join(', ')}`, pid: p.id,
         });
       }
     });
     return items.slice(0, 5);
-  }, [projects, me, lang, t]);
+  }, [projects, me, lang, t, wk.byPid]);
 
   const loads = useMemo(() => teamLoads(projects, users, rulesFor).slice(0, 5), [projects, users, rulesFor]);
   const boardList = [...active].sort((a, b) => b.created - a.created).slice(0, 6);
