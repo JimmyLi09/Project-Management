@@ -11,7 +11,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useStore, useWho } from './store';
 import { useLang } from '@/lib/i18n';
-import { isFull } from '@/lib/permissions';
+import { canSeeWorkflow, isFull } from '@/lib/permissions';
 import {
   DEFAULT_QUEUE_RULES, canProxy, groupOf, myStep, nudgeLive, nudgedRecently, waitDays, workflowStep,
   type Nudge, type QueueRules, type StepKey, type WaitGroup, type WorkflowStep,
@@ -49,9 +49,15 @@ type T = (zh: string, en: string) => string;
 const daysText = (d: number | null, t: T) => (d == null ? '' : t(`等了 ${d} 天`, `waiting ${d} d`));
 const byDays = (a: { d: number | null }, b: { d: number | null }) => (a.d == null ? (b.d == null ? 0 : 1) : b.d == null ? -1 : b.d - a.d);
 function useOpenStep() {
-  const { setView } = useStore();
-  /* 打开项目,滚到「售后工作流」那一块(这一步的按钮都在那里) */
-  return (p: Project) => setView({ name: 'project', pid: p.id, tab: 'overview', pkg: 0, sub: 'wf' });
+  const { setView, me } = useStore();
+  /* 打开项目,跳到这一步的位置:PD / BD / Sales / Finance 的按钮都在概览的「售后工作流」;
+     PM 看不到那一块(canSeeWorkflow)—— 接受交接在概览顶上的「这个项目交接给你了」,提交完成包在排期页最下面 */
+  return (p: Project, s?: WorkflowStep | null) => {
+    const step = s === undefined ? workflowStep(p) : s;
+    if (canSeeWorkflow(me) || !step) return setView({ name: 'project', pid: p.id, tab: 'overview', pkg: 0, sub: 'wf' });
+    if (step.key === 'submit') return setView({ name: 'project', pid: p.id, tab: 'schedule', pkg: 0, sub: 'submit' });
+    return setView({ name: 'project', pid: p.id, tab: 'overview', pkg: 0, sub: step.key === 'accept' ? 'accept' : 'wf' });
+  };
 }
 const LateTag = ({ d, late, t }: { d: number | null; late: number; t: T }) =>
   d != null && d >= late ? <span className="badge" data-testid="queue-late" style={{ background: '#fde4e4', color: 'var(--danger)', fontWeight: 600 }}>{t(`超过 ${late} 天`, `over ${late} d`)}</span> : null;
@@ -85,7 +91,7 @@ export function WaitingOnMe({ limit = 8, hideEmpty = false }: { limit?: number; 
       {!rows.length && <div style={{ padding: '12px 22px', fontSize: 12.5, color: 'var(--text2)', borderTop: '1px solid var(--row-line)' }} data-testid="queue-me-empty">{t('现在没有等你处理的步骤 ✓', 'Nothing is waiting on you ✓')}</div>}
       {shown.map(({ p, s, d }) => (
         <div key={p.id} className="row-hover" data-testid={`queue-me-row-${p.id}`} data-step={s.key}
-          style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '11px 22px', borderTop: '1px solid var(--row-line)', cursor: 'pointer' }} onClick={() => open(p)}>
+          style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '11px 22px', borderTop: '1px solid var(--row-line)', cursor: 'pointer' }} onClick={() => open(p, s)}>
           <span className="badge" style={{ background: '#fbf0dc', color: '#a8690b', flexShrink: 0 }}>{lang === 'zh' ? s.label : s.labelEn}</span>
           <div style={{ minWidth: 0 }}>
             <Ell style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--navy900)' }}>{p.name}</Ell>
@@ -179,7 +185,7 @@ export function WaitingOnOthers() {
                   <button className="btn-line sm" data-testid={`nudge-btn-${p.id}`} disabled={sent || busy === `${p.id}:${s.key}`}
                     title={sent ? t('24 小时内只能提醒一次', 'One reminder per 24 hours') : t('在对方「我的待办」里加一条提醒（不发邮件）', 'Adds a reminder to their My Tasks (no email)')}
                     onClick={() => doNudge(p, s, name)}>{sent ? t('今天已提醒', 'Reminded today') : t('提醒', 'Remind')}</button>
-                  {canProxy(s) && <button className="btn-line sm" data-testid={`proxy-btn-${p.id}`} onClick={() => openStep(p)}>{t('代办', 'Do it')}</button>}
+                  {canProxy(s) && <button className="btn-line sm" data-testid={`proxy-btn-${p.id}`} onClick={() => openStep(p, s)}>{t('代办', 'Do it')}</button>}
                 </div>
               );
             })}
