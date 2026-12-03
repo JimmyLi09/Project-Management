@@ -46,7 +46,9 @@ export async function POST(req: NextRequest) {
     if (body.op === 'confirm') {
       ensureWeekly(now);
       const p = getProject(String(body.pid || ''));
-      if (!p || !visibleProjects(me, [p]).length) throw new WeeklyError('项目不存在 / Project not found', 404);
+      if (!p) throw new WeeklyError('项目不存在 / Project not found', 404);
+      /* 和项目接口一样:看不到的项目 403(不是 404) */
+      if (!visibleProjects(me, [p]).length) throw new WeeklyError('非你管理 / 参与的项目 / Not your project', 403);
       const expected = p.version || 0;
       const d = getDb();
       const r = d.transaction(() => {

@@ -161,7 +161,7 @@ export default function DirectorUpdateView() {
                 {wx?.status === 'confirmed' && (
                   <div style={{ fontSize: 11.5, color: 'var(--text2)', margin: '-4px 0 8px' }} data-testid="weekly-changed">{t('PM 改了：', 'PM changed: ')}{changedText(wx, lang, t)}</div>
                 )}
-                {wx?.status === 'none' && <div style={{ fontSize: 11.5, color: 'var(--text2)', margin: '-4px 0 8px' }}>{t('不在进行中（售前、还没接受交接、已提交完成包等审批、收尾、归档），不生成草稿、不算未更新', 'Not in production (presales, handover not accepted, completion submitted, closing or archived) — no draft, not counted as stale')}</div>}
+                {wx?.status === 'none' && <div style={{ fontSize: 11.5, color: 'var(--text2)', margin: '-4px 0 8px' }}>{t('不在进行中（售前、还没接受交接或老项目排期还没开工、已提交完成包等审批、收尾、归档），不生成草稿、不算未更新', 'Not in production (presales, handover not accepted or an older project not started yet, completion submitted, closing or archived) — no draft, not counted as stale')}</div>}
                 {showDraft && <div style={{ fontSize: 11.5, color: '#b85c1e', margin: '-4px 0 8px', fontWeight: 600 }} data-testid="weekly-draft-shown">{t('下面是系统草稿，未经 PM 确认', 'Below is the system draft — not confirmed by the PM')}</div>}
                 {wx?.canConfirm && wx.status !== 'confirmed' && (
                   <button className="btn-navy sm" style={{ marginBottom: 10 }} data-testid={`weekly-open-${p.id}`} onClick={() => setEdit(p.id)}>{t('确认本周周报', 'Confirm this week’s update')}</button>
