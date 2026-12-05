@@ -9,6 +9,7 @@
      修改费回收率 应收费的轮里客户已确认收费的比例(REQ-063 的算法,没动)。
      流程执行     交接会议按时开 + E1 / B / DC / E4 / E5 按时发出的比例(每一项见 processItems)。
      深圳组长评分 项目结束评分卡里各组组长的 3 题(1 – 5 分):一个项目几个组取平均,几个项目再取平均,÷ 5 × 100。
+                  REQ-077:全部业务都是第三方做的项目不需要(不计);制作一次通过率也只算深圳做的业务。
    某一项这期没有数据 = 不计,它的权重按比例分给其余几项(和 REQ-037 的加权总分一样的做法)。新人期的人不算质量分。
    项目算在负责 PM(owners)头上;手动归档的项目不算(开 Invoice 自动归档的照算),售前记录不算。 */
 import { isWorkingDay } from '@/features/schedule-planner/domain/duration';
@@ -23,6 +24,7 @@ import { roundsOf } from './revRounds';
 import { countCharged, emptyFee, handoverDay, recoverPct, roundMap, type FeeCount, type RevRules } from './revisions';
 import { isStageRow } from './scheduleSync';
 import type { Project, ServicePackage } from './types';
+import { allThird, isThird } from './maker077';
 
 export const SINCE_KEY_070 = 'req070Since';
 export interface MailTick { at: number; by: string }
@@ -202,7 +204,9 @@ export function computeQuality(inp: QInput): QRow[] {
   /* 上线日之前就该完成的确认节点不算(那时候还没有延期记录,分不出是不是客户 / 资料的原因) */
   for (const p of pool) perProject.set(p.id, { gates: gateItems(p, inp.today).filter((g) => inP(g.day, period) && (!inp.since070 || g.due >= inp.since070)), procs: processItems(p, ctx).filter((x) => inP(x.day, period)) });
   const cardsBy = new Map<string, SzCard[]>();
-  for (const c of inp.cards) if (inP(dayOf(c.at), period)) cardsBy.set(c.project, [...(cardsBy.get(c.project) || []), c]);
+  /* REQ-077:全部是第三方做的项目不需要深圳组长评分 —— 已经填了的不删,只是不计入(这一项没数据就不计,权重分给其余几项) */
+  const noSz = new Set(inp.projects.filter(allThird).map((p) => p.id));
+  for (const c of inp.cards) if (inP(dayOf(c.at), period) && !noSz.has(c.project)) cardsBy.set(c.project, [...(cardsBy.get(c.project) || []), c]);
 
   return inp.users.map((u) => {
     const mine = pool.filter((p) => owns(p, u.name));
@@ -278,6 +282,7 @@ export interface FirstPass { outs: number; clean: number; pct: number | null }
 export function firstPass(projects: Project[], from: string, to: string): FirstPass {
   let outs = 0, clean = 0;
   for (const p of projects.filter(counted)) for (const pk of p.packages || []) for (const r of roundsOf(pk)) {
+    if (isThird(pk)) continue;   // REQ-077:第三方做的业务不算进深圳的制作一次通过率
     if (r.status !== 'delivered' || !r.outAt) continue;
     const d = dayOf(r.outAt);
     if (d < from || d > to) continue;

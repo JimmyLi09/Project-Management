@@ -20,6 +20,7 @@ import type { JobRow, Project, ServicePackage } from '@/lib/types';
 import JobRecordExport from './JobRecordExport';
 import KbLinks from '../KbLinks';
 import { fieldGroupTerm } from '@/lib/terms';
+import { MakerChip } from '../Maker077';
 
 /* ===== REQ-049 · Job Record = 一张 4 栏表 / REQ-053 · 硬件回到登记表 =====
    软件业务(效果图、动画、沙盘、无人机…):4 栏表 Service Item / Detail / Quantity / Special Notes,和 Sales 报价表一致,
@@ -194,6 +195,8 @@ function JobTable({ p, canEd, groups }: { p: Project; canEd: boolean; groups: Re
                     {g.count > 1 && <span>× {g.count}</span>}
                     {g.svc && !g.inProject && <span style={{ fontWeight: 400, color: 'var(--text2)' }}>{t('（项目里已没有这项业务）', '(service no longer in the project)')}</span>}
                     <span style={{ fontWeight: 400, color: 'var(--text2)' }}>· {t(`${g.rows.length} 行`, `${g.rows.length} rows`)}</span>
+                    {/* REQ-077:制作方(同类业务有几份时各一个) */}
+                    {g.svc && g.inProject && p.packages.map((pk, pi) => (pk.svc === g.svc ? <MakerChip key={pi} p={p} pkgIdx={pi} suffix={g.count > 1} /> : null))}
                   </span>
                   {canEd && g.inProject && (
                     <button className="btn-line sm" style={{ padding: '2px 9px', whiteSpace: 'nowrap' }} data-testid={`job-add-${g.svc}`}
@@ -316,6 +319,7 @@ function HwCard({ p, pk, pkgIdx, canEd }: { p: Project; pk: ServicePackage; pkgI
           {pkgSuffix(p, pkgIdx) && <span style={{ color: 'var(--bronze)', marginLeft: 6 }}>{pkgSuffix(p, pkgIdx)}</span>}
           <span style={{ color: 'var(--text2)', fontWeight: 400 }}> · {t('资料', 'Record')}</span>
         </span>
+        <MakerChip p={p} pkgIdx={pkgIdx} />
         {incomplete && <span className="badge" style={{ background: '#fef3c7', color: '#92600a', fontSize: 10.5 }}><Icon name="alert" size={11} />{t('资料不完整', 'incomplete')}</span>}
         <div style={{ flex: 1 }} />
         {canAdmin(me) && (
