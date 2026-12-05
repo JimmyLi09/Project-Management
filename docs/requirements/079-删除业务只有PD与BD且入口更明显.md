@@ -2,7 +2,7 @@
 
 - **需求编号**：REQ-079
 - **所属系统**：Project-Management（项目协作台 · Job Record）
-- **状态**：已开发（`feat/req079-remove-service-pdbd`，叠在 REQ-077、078 上，待合并）
+- **状态**：已合并（`feat/req079-remove-service-pdbd`，PR #142，2026-12-05 合并到 main）
 - **创建日期**：2026-12-05
 - **优先级**：P2
 - **来源**：
