@@ -60,7 +60,7 @@ test('REQ-075 · 按期率:数字和算法不变(健康 = 正常的占比);说�
 test('REQ-075 验收 · 按 PM / 按项目分组:每行合计 = 总数;按逾期阶段数从多到少;展开按逾期天数排、受阻垫底', () => {
   const s1 = proj(['Skye'], [-10, -3, 20]), s2 = proj(['Skye', 'Ken'], [-1, 30]), k1 = proj(['Ken'], [-20, 30]), none = proj([], [-4, 30]);
   k1.packages[0].schedule[1].status = 'block';
-  const issues = [s1, s2, k1, none].flatMap(stageIssues);
+  const issues = [s1, s2, k1, none].flatMap((p) => stageIssues(p));
   const byPm = groupIssues(issues, 'pm'), byProj = groupIssues(issues, 'proj');
   const sum = (gs: typeof byPm) => gs.reduce((n, g) => n + g.over + g.block, 0);
   assert.equal(sum(byPm), issues.length);

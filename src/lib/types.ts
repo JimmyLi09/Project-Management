@@ -353,6 +353,9 @@ export interface ServicePackage {
   record?: ServiceRecord; // business "资料 record" — single source for Job Record & Registers
   noCategories?: boolean; // REQ-014(老数据):以前按服务包;REQ-044 起是 Project.noCategories
   label?: string;         // REQ-026: 同类业务有多份时的实例名(如「大堂 LED」);留空则按序号显示
+  /* REQ-077:谁来做 —— 深圳 / 第三方(新加业务时按「制作方默认」表填,上线时老数据按出厂表补),第三方公司名选填(≤ 60 字) */
+  maker?: 'sz' | 'third';
+  makerName?: string;
   /* REQ-038: PM 给这份业务选的积分档位。区间档(LED 3–7)再带上选定的分值。
      没选就按资料卡里的数自动落档;都判不出来就等 PM 选。 */
   pointTier?: { id: string; value?: number };

@@ -66,6 +66,7 @@ function roundLine(a: RoundAlert, lang: 'zh' | 'en', t: T) {
     : t(`${roundNo(a, t)}「${a.r.sample}」：★ ${a.r.key}（${st.zh}）`, `${roundNo(a, t)} “${a.r.sample}”: ★ ${a.r.key} (${st.en})`);
 }
 const meetName = (a: MeetingAlert, lang: 'zh' | 'en') => `${kindTag(a.s.kind)} ${lang === 'zh' ? a.s.zh : a.s.en}`.trim();
+/* REQ-078:M1 / M2 讲整个项目 —— 一个项目几条提醒合成一行时按业务去重(不再「沙盘模型、LED、LED」) */
 const svcsOf = (a: MeetingAlert, lang: 'zh' | 'en') => a.s.pkgs.map((x) => svcName(x.pk.svc, lang)).join(lang === 'zh' ? '、' : ', ');
 const whenOf = (a: MeetingAlert) => (a.start ? fmtDate(parseISO(a.start)) : '');
 /* 阶段名常常是一整句(「Angle stage:出 wireframe 草图,筛选 shortlist 角度」),提醒里只留前面一段 */
@@ -252,7 +253,7 @@ export function RiskBoard() {
             onClick={() => setView({ name: 'project', pid: g.p.id, tab: 'schedule', pkg: -1 })}>
             <span className="badge" style={{ flexShrink: 0, ...tone }}>{badge}</span>
             <div style={{ minWidth: 0, flex: 1 }}>
-              <Ell style={{ fontSize: 13, fontWeight: 600, color: 'var(--navy900)' }}>{g.p.name} · {[...new Set(g.items.map((a) => svcsOf(a, lang)))].join(lang === 'zh' ? '、' : ', ')}</Ell>
+              <Ell style={{ fontSize: 13, fontWeight: 600, color: 'var(--navy900)' }}>{g.p.name} · {[...new Set(g.items.flatMap((a) => a.s.pkgs.map((x) => svcName(x.pk.svc, lang))))].join(lang === 'zh' ? '、' : ', ')}</Ell>
               <div style={{ fontSize: 11.5, color: 'var(--text2)' }}>{sub}</div>
             </div>
             <span style={{ fontSize: 12, color: 'var(--info)', flexShrink: 0 }}>{t('去记录 →', 'Record →')}</span>

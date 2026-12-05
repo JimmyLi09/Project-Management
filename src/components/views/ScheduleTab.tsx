@@ -22,6 +22,7 @@ import FragmentBar from '../FragmentBar';
 import MeetingsPanel, { GateStrip } from './MeetingsPanel';
 import DelayPanel from './DelayPanel';
 import type { Project } from '@/lib/types';
+import { makerOf, makerText } from '@/lib/maker077';
 
 export default function ScheduleTab({ p, pkgIdx, onExport, onPkg }: {
   p: Project; pkgIdx: number; onExport: () => void; onPkg: (i: number) => void;
@@ -42,6 +43,8 @@ export default function ScheduleTab({ p, pkgIdx, onExport, onPkg }: {
             style={!all && i === pkgIdx ? { background: svcColor(pk.svc), borderColor: svcColor(pk.svc) } : undefined}
             onClick={() => onPkg(i)}>
             {svcName(pk.svc, lang)}{pkgSuffix(p, i) ? ' ' + pkgSuffix(p, i) : ''}
+            {/* REQ-077:制作方 */}
+            <span data-testid={`sched-maker-${i}`} data-maker={makerOf(pk)} title={makerText(pk, lang)} style={{ marginLeft: 6, fontSize: 11, opacity: 0.8, fontWeight: 500 }}>· {makerOf(pk) === 'third' ? t('第三方', 'third party') : t('深圳', 'Shenzhen')}</span>
           </button>
         ))}
         <div style={{ flex: 1 }} />

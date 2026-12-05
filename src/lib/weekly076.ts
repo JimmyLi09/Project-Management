@@ -138,7 +138,8 @@ export function buildDraft(p: Project, ctx: DraftCtx): Draft {
     const rm = roundMap(pk);
     roundsOf(pk).forEach((r) => { if (r.status === 'delivered' && r.outAt && now - r.outAt <= 7 * DAY) F.done.push([`${sz} 第 ${rm.get(r.id) || '?'} 轮已出图（${md(r.outAt)}），内部查出 ${r.errors ?? 0} 处错误`, `${se} round ${rm.get(r.id) || '?'} delivered (${md(r.outAt)}), ${r.errors ?? 0} internal error(s) found`]); });
   });
-  sessions.forEach((s) => { const dn = s.stored?.done; if (dn && now - dn.at <= 7 * DAY) F.done.push([`${s.zh} 已开（${md(dn.date || dn.at)}）`, `${s.en} held (${md(dn.date || dn.at)})`]); });
+  /* REQ-078:旧项目几条 M1 / M2 合成一张卡 —— 只写一行,取最近那一次记录 */
+  sessions.forEach((s) => { const dn = s.records?.length ? s.records[s.records.length - 1].done : s.stored?.done; if (dn && now - dn.at <= 7 * DAY) F.done.push([`${s.zh} 已开（${md(dn.date || dn.at)}）`, `${s.en} held (${md(dn.date || dn.at)})`]); });
   (p.checklist || []).forEach((g) => g.items.forEach((it) => {
     const all = [...(it.receipts || []), ...((it as { cells?: { receipts?: typeof it.receipts }[] }).cells || []).flatMap((c) => c.receipts || [])];
     const got = all.filter((rc) => rc.date && rc.date <= today && t0 - new Date(`${rc.date}T00:00:00`).getTime() < 7 * DAY && rc.status !== 'pending' && rc.status !== 'na');
@@ -164,7 +165,7 @@ export function buildDraft(p: Project, ctx: DraftCtx): Draft {
     .filter((a) => a.type === 'due' && a.start && a.start >= today && a.start <= in14)
     .forEach((a) => F.nextNodes.push([`${a.s.zh}：需在 ${md(a.start)} 前开（${a.stageZh} 之前）`, `${a.s.en}: before ${md(a.start)} (ahead of ${a.stageEn})`]));
   /* 风险 */
-  const issues = sortIssues(stageIssues(p));
+  const issues = sortIssues(stageIssues(p, { now }));   // 逾期天数按草稿生成的那一刻算(不是看草稿的这一刻)
   const over = issues.filter((x) => x.kind === 'over'), blocked = issues.filter((x) => x.kind === 'block');
   if (over.length) {
     const top = over.slice(0, 3).map((x) => [`${svc(x.pi)[0]} ${x.row.task}（逾期 ${x.days} 天）`, `${svc(x.pi)[1]} ${x.row.taskEn || x.row.task} (${x.days} d)`]);

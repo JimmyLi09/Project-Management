@@ -510,8 +510,11 @@ export const riskKey = (kind: RiskKind, pi: number, idx: number) => `${kind}:${p
 const dismissedSet = (p: Project) => new Set(p.dismissedRisks || []);
 export const isRiskDismissed = (p: Project, key: string) => (p.dismissedRisks || []).includes(key);
 
-export function overdueItems(p: Project): OverdueItem[] {
-  const t = todayMid();
+/* opts.now:按哪一刻算「今天」(默认现在;REQ-076 周报草稿按生成那一刻算,测试也能注入)。
+   用对象传,这样被 map / flatMap 直接当回调时传进来的下标不会被当成时间 */
+export function overdueItems(p: Project, opts?: { now?: number }): OverdueItem[] {
+  const now = typeof opts === 'object' && opts ? opts.now : undefined;
+  const t = typeof now !== 'number' ? todayMid() : (() => { const d = new Date(now); d.setHours(0, 0, 0, 0); return d; })();
   const dm = dismissedSet(p);
   const out: OverdueItem[] = [];
   p.packages.forEach((pk, pi) => {

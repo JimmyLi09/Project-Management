@@ -23,6 +23,7 @@ import { ensure069, markSince069, rename069 } from './teamTrain';
 import { ensure070, markSince070, migratePromo070, rename070 } from './kpi070store';
 import { ensure074, rename074 } from './nudges';
 import { ensure076, rename076 } from './weekly076';
+import { migrateMaker077, stampProjectMakers } from './maker077';
 import { APPROVE_058, apply058, LEGACY_058, MIG_058, plan058, report058, SYN_KEY as SYN_KEY_058 } from '@/lib/mig058';
 import { isApproach } from '@/lib/approach';
 import { applyMig054, approachFails, MIG054_DEFAULT_IDS, planMig054, report054 } from '@/lib/mig054';
@@ -139,6 +140,7 @@ function setupDb(db: Database.Database): Database.Database {
   setup064(db);
   setup065(db);
   setup070(db);
+  setup077(db);
   scheduleBackups(db);
   scheduleUsagePrune(db);
   return db;
@@ -332,6 +334,12 @@ function setup064(d: Database.Database) {
 function setup070(d: Database.Database) {
   try { markSince070(d, Date.now()); } catch (e) { console.warn('[REQ-070] 记上线时间失败:', e); }
   try { migratePromo070(d, DATA_DIR, Date.now()); } catch (e) { console.warn(e instanceof Error ? e.message : e); }
+}
+
+/* ===== REQ-077 上线:给已有项目每个业务按出厂默认表补上制作方(只做一次,先整库备份、写报告;见 server/maker077.ts)。
+   备份不成就不补(下次启动再试),不影响启动;没补上的业务读的时候按出厂值看,存项目时也会按默认表补上。 */
+function setup077(d: Database.Database) {
+  try { migrateMaker077(d, DATA_DIR, Date.now()); } catch (e) { console.warn(e instanceof Error ? e.message : e); }
 }
 
 /* ===== REQ-052 联系人角色改存键 =====
@@ -1391,7 +1399,10 @@ export function getProject(id: string): Project | undefined {
   p.version = row.version;
   return p;
 }
+/* REQ-077:存项目时,给还没有制作方的服务包(新建项目、加业务、复制、售前转正式…)按当时的「制作方默认」表补上 */
+const stampMakers077 = (p: Project) => { try { stampProjectMakers(getDb(), p); } catch (e) { console.warn('[REQ-077] 补制作方失败:', e); } };
 export function insertProject(p: Project) {
+  stampMakers077(p);
   const { updatedAt: _u, version: _v, ...data } = p;
   getDb()
     .prepare('INSERT INTO projects (id, data, created_at, updated_at, version) VALUES (?, ?, ?, ?, 1)')
@@ -1400,6 +1411,7 @@ export function insertProject(p: Project) {
 }
 export function saveProject(p: Project): number {
   const now = Date.now();
+  stampMakers077(p);
   const { updatedAt: _u, version: _v, ...data } = p;
   /* keep bumping version so the optimistic-lock counter stays meaningful even
      for the legacy (non-CAS) save path */
@@ -1415,6 +1427,7 @@ export function saveProject(p: Project): number {
    on a stale write (caller re-reads and asks the user to reconfirm). */
 export function saveProjectCAS(p: Project, expectedVersion: number): number | null {
   const now = Date.now();
+  stampMakers077(p);
   const { updatedAt: _u, version: _v, ...data } = p;
   const info = getDb()
     .prepare('UPDATE projects SET data = ?, updated_at = ?, version = version + 1 WHERE id = ? AND version = ?')

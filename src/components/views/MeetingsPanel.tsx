@@ -5,12 +5,14 @@
    记录后只读,PD / BD 可以改。会议没记录,对应的阶段不能标为「进行中 / 已完成」(PD / BD 可以破例开工,要写原因)。
    一次会议可以讲几个业务(默认按规则里的分组),项目里可以改哪几个业务一起开。
    模板(会议、议程)在「规则设置 · 交接会议」里由 PD / BD 维护;PM 在这里只做三件事:
-   点选议程、给本项目加一条、从可选会议库给本项目新增一次会议(新增的不卡阶段)。 */
+   点选议程、给本项目加一条、从可选会议库给本项目新增一次会议(新增的不卡阶段)。
+   REQ-078:M1、M2(和合并卡)整个项目一张,不能改业务;M2 只讲深圳做的业务;旧项目几条合成一张时每一次记录都列出来。
+   第三方做的业务单独一行说明(不需要 M2;M1 一起开;现场会照开)。 */
 import React, { useMemo, useState } from 'react';
 import { useStore, useWho } from '../store';
 import { useLang } from '@/lib/i18n';
 import {
-  GATE_KEYS, canAddMeeting, canEditMeeting, canRecordMeeting, gateEnforced, gateRowIdx, kindLabel, meetBizOf, meetingHeld, missingMeetings, planSessions, tplsOf,
+  GATE_KEYS, canAddMeeting, canEditMeeting, canRecordMeeting, gateEnforced, gateKinds, gateRowIdx, kindLabel, meetBizOf, meetingHeld, missingMeetings, planSessions, tplsOf,
   type GateKey, type Session,
 } from '@/lib/meetings';
 import { isStageRow } from '@/lib/scheduleSync';
@@ -21,11 +23,12 @@ import { svcColor, svcName } from '@/lib/templates';
 import { pkgSuffix } from '@/lib/project';
 import { localDay } from '@/lib/localDate';
 import type { Project } from '@/lib/types';
+import { isThird } from '@/lib/maker077';
 
 const pkName = (p: Project, pi: number, lang: 'zh' | 'en') => `${svcName(p.packages[pi].svc, lang)}${pkgSuffix(p, pi) ? ` ${pkgSuffix(p, pi)}` : ''}`;
 const kindTag = (k: string) => (k === 'M12' ? 'M1 + M2' : /^M[123]$/.test(k) ? k : '＋');
 /* 备注草稿的键:第一次动一张卡之后它的 key 会从 v:… 变成存下来的 id,所以按「种类 + 第一个业务」记 */
-const draftKey = (s: Session) => (s.lib || !s.pkgs.length ? s.key : `${s.kind}:${s.pkgs[0].pk.id}`);
+const draftKey = (s: Session) => (s.project ? `p:${s.kind}` : s.lib || !s.pkgs.length ? s.key : `${s.kind}:${s.pkgs[0].pk.id}`);
 
 export default function MeetingsPanel({ p }: { p: Project }) {
   const { me, meetingRules: rules, since064, dispatch, setToast } = useStore();
@@ -39,6 +42,7 @@ export default function MeetingsPanel({ p }: { p: Project }) {
   const left = sessions.filter((s) => !s.done && !s.lib).length;
   const firstOpen = sessions.find((s) => !s.done && !s.lib);
   const cur = open ?? (firstOpen ? draftKey(firstOpen) : '');
+  const third = p.packages.map((pk, pi) => ({ pk, pi })).filter(({ pk }) => isThird(pk));
 
   return (
     <div style={{ marginBottom: 16 }} data-testid="meetings">
@@ -65,6 +69,14 @@ export default function MeetingsPanel({ p }: { p: Project }) {
           </span>
         )}
       </div>
+      {/* REQ-078:第三方做的业务 —— 不需要 M2,M1 一起开;现场会(LED / 投影、中控)照开 */}
+      {third.length > 0 && (
+        <div className="panel" style={{ padding: '9px 18px', marginBottom: 10, fontSize: 12.5, background: '#faf8f4' }} data-testid="meet-third">
+          <span className="badge" style={{ background: '#f0ebf7', color: '#6b4e9e', marginRight: 8 }}>{t('第三方', 'Third party')}</span>
+          {third.map(({ pk, pi }) => `${pkName(p, pi, lang)}${pk.makerName ? `（${pk.makerName}）` : ''}`).join(lang === 'zh' ? '、' : ', ')}
+          <span style={{ color: 'var(--text2)', marginLeft: 8 }}>{t('不需要 M2；M1 一起开；现场会（LED / 投影、中控等的进场安装前）第三方也照开。', 'No M2 needed; included in M1; site meetings (before LED / projection / show-control installation) still apply to third parties.')}</span>
+        </div>
+      )}
       {sessions.map((s) => (
         <MeetingCard key={draftKey(s)} p={p} s={s} open={cur === draftKey(s)} onToggle={() => setOpen(cur === draftKey(s) ? '' : draftKey(s))} locked={locked} />
       ))}
@@ -83,7 +95,7 @@ function MeetingCard({ p, s, open, onToggle, locked }: { p: Project; s: Session;
   const [date, setDate] = useState(localDay());
   const [own, setOwn] = useState('');
   const [busy, setBusy] = useState(false);
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState<string | null>(null);   // 在改哪一次记录(会议 id)
   const [regroup, setRegroup] = useState(false);
   const all = s.agenda.every((a) => a.ticked);
   const L = (zh: string, en: string) => (lang === 'zh' ? zh : en || zh);
@@ -96,26 +108,30 @@ function MeetingCard({ p, s, open, onToggle, locked }: { p: Project; s: Session;
   };
   const ids = s.pkgs.map((x) => x.pk.id!);
   /* 这次会议还能并进来 / 分出去的业务:模板里有这种会议、还没开过的 */
-  const cand = p.packages.map((pk, pi) => ({ pk, pi })).filter(({ pk }) => !!pk.id && (s.lib
+  const cand = s.project ? [] : p.packages.map((pk, pi) => ({ pk, pi })).filter(({ pk }) => !!pk.id && (s.lib
     || (s.covers.every((k) => tplsOf(rules, pk.svc).some((x) => x.key === k)) && !s.covers.some((k) => meetingHeld(p, pk.id, k))
       && (!s.gates.includes('m3') || gateRowIdx(pk, 'm3', rules) >= 0))));
 
+  /* REQ-078:合成一张的卡,每一次记录都列出来(日期从早到晚) */
+  const recs = s.records && s.records.length ? s.records : d && s.stored ? [{ id: s.stored.id, done: d }] : [];
+  const e1 = s.e1 ?? s.stored?.e1;
   return (
-    <div className="panel clip" style={{ marginBottom: 10 }} data-testid="meet-card" data-kind={s.kind} data-done={s.done ? '1' : '0'}>
+    <div className="panel clip" style={{ marginBottom: 10 }} data-testid="meet-card" data-kind={s.kind} data-done={s.done ? '1' : '0'} data-project={s.project ? '1' : '0'} data-records={recs.length} data-pkgs={s.pkgs.map((x) => x.pk.svc).join('+')}>
       <div className="panel-head" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', cursor: 'pointer' }} onClick={onToggle}>
         <span className="badge" style={{ background: 'var(--navy900)', color: '#fff' }}>{kindTag(s.kind)}</span>
         <b style={{ fontSize: 13.5 }}>{L(s.zh, s.en)}</b>
+        {s.project && <span className="badge" data-testid="meet-scope" style={{ background: '#efece6', color: '#6b6558' }}>{s.kind === 'M2' ? t('深圳做的业务', 'Shenzhen-made services') : t('整个项目', 'Whole project')}</span>}
         {s.pkgs.map(({ pk, pi }) => (
           <span key={pk.id} className="badge" style={{ background: 'var(--hover-bg)', color: svcColor(pk.svc) }}>{pkName(p, pi, lang)}</span>
         ))}
         {s.lib && <span className="badge" style={{ background: 'var(--hover-bg)', color: 'var(--text2)' }}>{t('本项目新增 · 不卡阶段', 'Added for this project · no gate')}</span>}
         {d
-          ? <span className="badge" data-testid="meet-state" style={{ background: '#e6f2ec', color: '#0f6a48' }}>✓ {t('已开', 'Held')} · {d.date}</span>
+          ? <span className="badge" data-testid="meet-state" style={{ background: '#e6f2ec', color: '#0f6a48' }}>✓ {t('已开', 'Held')} · {d.date}{recs.length > 1 ? t(`（${recs.length} 次记录）`, ` (${recs.length} records)`) : ''}</span>
           : <span className="badge" data-testid="meet-state" style={{ background: '#fbf0dc', color: '#a8690b' }}>{t('未开', 'Not held')}</span>}
         {/* REQ-070:M1 开完后 E1 发没发,收起来也看得到 */}
         {d && s.stored && !s.lib && s.covers.includes('M1') && (
-          <span className="badge" data-testid="meet-e1" data-on={s.stored.e1 ? '1' : '0'} style={s.stored.e1 ? { background: '#e6f2ec', color: '#0f6a48' } : { background: '#fbf0dc', color: '#a8690b' }}>
-            {s.stored.e1 ? t('E1 已发 ✓', 'E1 sent ✓') : t('E1 还没勾「已发」', 'E1 not ticked as sent')}</span>
+          <span className="badge" data-testid="meet-e1" data-on={e1 ? '1' : '0'} style={e1 ? { background: '#e6f2ec', color: '#0f6a48' } : { background: '#fbf0dc', color: '#a8690b' }}>
+            {e1 ? t('E1 已发 ✓', 'E1 sent ✓') : t('E1 还没勾「已发」', 'E1 not ticked as sent')}</span>
         )}
         <div style={{ flex: 1 }} />
         <span style={{ fontSize: 11.5, color: 'var(--text2)' }}>{t('时间', 'When')}：{L(s.whenZh, s.whenEn)}</span>
@@ -188,14 +204,18 @@ function MeetingCard({ p, s, open, onToggle, locked }: { p: Project; s: Session;
             )}
           </Row>
           <Row label={t('要点', 'Key points')} top>
-            {d && !editing && (
-              <div>
-                <div style={{ whiteSpace: 'pre-wrap' }} data-testid="meet-note-text">{d.note}</div>
+            {recs.map((r, ri) => editing === r.id ? null : (
+              <div key={r.id} data-testid="meet-record-item" style={ri ? { borderTop: '1px dashed var(--row-line)', marginTop: 8, paddingTop: 8 } : undefined}>
+                {recs.length > 1 && <div style={{ fontSize: 11.5, fontWeight: 600, marginBottom: 2 }}>{t(`第 ${ri + 1} 次 · 会议日期 ${r.done.date}`, `Record ${ri + 1} · held ${r.done.date}`)}</div>}
+                <div style={{ whiteSpace: 'pre-wrap' }} data-testid="meet-note-text">{r.done.note}</div>
                 <div style={{ fontSize: 11, color: 'var(--text2)', marginTop: 3 }}>
-                  {t('记录人', 'Recorded by')} {who(d.by)} · {localDay(new Date(d.at))}{d.editedBy ? ` · ${t('改过', 'edited')} ${who(d.editedBy)}` : ''}
+                  {t('记录人', 'Recorded by')} {who(r.done.by)} · {localDay(new Date(r.done.at))}{r.done.editedBy ? ` · ${t('改过', 'edited')} ${who(r.done.editedBy)}` : ''}
+                  {recs.length > 1 && canPd && !editing && (
+                    <button className="btn-line sm" style={{ marginLeft: 8 }} data-testid="meet-edit-rec" onClick={() => { setNote(r.done.note); setDate(r.done.date); setEditing(r.id); }}>{t('改这一次', 'Edit this one')}</button>
+                  )}
                 </div>
               </div>
-            )}
+            ))}
             {((!d && can) || editing) && (
               <textarea className="in" style={{ width: '100%', minHeight: 56 }} value={note} data-testid="meet-note"
                 placeholder={t('这次会议定下来的要点、注意事项（会后发讨论组）', 'Key points and watch-outs agreed in the meeting (post them to the group chat afterwards)')}
@@ -206,7 +226,7 @@ function MeetingCard({ p, s, open, onToggle, locked }: { p: Project; s: Session;
           {/* REQ-070:M1 开完后发 E1 —— 发完勾「已发」 */}
           {d && s.stored && !s.lib && s.covers.includes('M1') && (
             <Row label={t('邮件', 'Email')}>
-              <MailTick mail="E1" tick={s.stored.e1} can={!locked && canRecordRev(me, p)} busy={busy}
+              <MailTick mail="E1" tick={e1} can={!locked && canRecordRev(me, p)} busy={busy}
                 onChange={(on) => run({ type: 'mailTick', mail: 'E1', meeting: s.stored!.id, on }, on ? t('已记下 E1 已发', 'E1 marked as sent') : t('已取消', 'Unticked'))} />
             </Row>
           )}
@@ -229,15 +249,15 @@ function MeetingCard({ p, s, open, onToggle, locked }: { p: Project; s: Session;
                   )}
                 </>
               )}
-              {d && canPd && !editing && (
-                <button className="btn-line sm" data-testid="meet-edit" onClick={() => { setNote(d.note); setDate(d.date); setEditing(true); }}>{t('改要点 / 日期', 'Edit key points / date')}</button>
+              {d && canPd && !editing && recs.length <= 1 && (
+                <button className="btn-line sm" data-testid="meet-edit" onClick={() => { setNote(d.note); setDate(d.date); setEditing(s.stored!.id); }}>{t('改要点 / 日期', 'Edit key points / date')}</button>
               )}
               {editing && d && (
                 <>
                   <input className="in sm" type="date" style={{ width: 148 }} value={date} onChange={(e) => setDate(e.target.value)} />
                   <button className="btn-navy sm" data-testid="meet-edit-save" disabled={busy || !note.trim()}
-                    onClick={async () => { if (await run({ type: 'meetEdit', id: s.stored!.id, note, date }, t('已保存', 'Saved'))) { setEditing(false); setNote(''); } }}>{t('保存', 'Save')}</button>
-                  <button className="btn-line sm" onClick={() => { setEditing(false); setNote(''); }}>{t('取消', 'Cancel')}</button>
+                    onClick={async () => { if (await run({ type: 'meetEdit', id: editing, note, date }, t('已保存', 'Saved'))) { setEditing(null); setNote(''); } }}>{t('保存', 'Save')}</button>
+                  <button className="btn-line sm" onClick={() => { setEditing(null); setNote(''); }}>{t('取消', 'Cancel')}</button>
                 </>
               )}
             </span>
@@ -271,7 +291,7 @@ export function GateStrip({ p, pkgIdx }: { p: Project; pkgIdx: number }) {
   const canPd = canEditMeeting(me);
   const stages = pk.schedule.map((r, i) => ({ r, i })).filter((x) => isStageRow(x.r));
   const gi = Object.fromEntries(GATE_KEYS.map((g) => [g, gateRowIdx(pk, g, rules)])) as Record<GateKey, number>;
-  const kindsOf = (g: GateKey) => tplsOf(rules, pk.svc).filter((x) => x.gate === g).map((x) => x.key);
+  const kindsOf = (g: GateKey) => gateKinds(pk, g, rules);   // REQ-078:第三方做的业务 m12 只要 M1,别的只要现场会
   const lab = (k: string) => kindLabel(rules, pk.svc, k, lang);   // M1 / M2 / M3,或自定义会议的名称
   const over = (g: GateKey) => (pk.gateOverrides || []).find((o) => o.gate === g);
   const held = (g: GateKey) => kindsOf(g).every((k) => meetingHeld(p, pk.id, k));
@@ -284,7 +304,7 @@ export function GateStrip({ p, pkgIdx }: { p: Project; pkgIdx: number }) {
   const parts: React.ReactNode[] = [];
   stages.forEach(({ r, i }, n) => {
     for (const g of GATE_KEYS) {
-      if (gi[g] !== i) continue;
+      if (gi[g] !== i || !kindsOf(g).length) continue;   // 这一道这个业务不用开会(第三方的非现场会)
       const ok = held(g), ov = over(g);
       parts.push(box(`g${g}`, <span data-testid={`gate-${g}`} data-ok={ok ? '1' : ov ? 'o' : '0'}>
         <b>{kindsOf(g).map(lab).join(' · ')}</b> {ok ? t('已开', 'held') : ov ? t('破例开工', 'overridden') : t('未开', 'not held')}
@@ -299,7 +319,7 @@ export function GateStrip({ p, pkgIdx }: { p: Project; pkgIdx: number }) {
     if (n < stages.length - 1) parts.push(<span key={`n${i}`} style={{ color: 'var(--text2)' }}>→</span>);
   });
   /* 现在能破例的:卡着、会议没开、还没破例过 */
-  const blocked = GATE_KEYS.filter((g) => enforced && gi[g] >= 0 && !held(g) && !over(g));
+  const blocked = GATE_KEYS.filter((g) => enforced && gi[g] >= 0 && kindsOf(g).length > 0 && !held(g) && !over(g));
 
   return (
     <div className="panel" style={{ padding: '10px 16px', marginBottom: 12 }} data-testid="gate-strip">
