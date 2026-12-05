@@ -48,6 +48,7 @@ import type { CalendarSchedule, CalendarStage, ChecklistItem, ChecklistStatus, D
 import { cleanReceipt, sortReceipts, syncFromLatest, syncToLatest } from '@/lib/receipts';
 import { applyProjField, projSourceOf } from '@/lib/records';
 import { logZh, type LogParams } from '@/lib/logmsg';
+import { MAKER_NAME_MAX, canSetMaker, makerOf } from '@/lib/maker077';
 
 /* Optional context the route supplies so we can rebuild from edited templates
    without importing the DB layer here (keeps this file client-safe for types). */
@@ -202,6 +203,7 @@ export type ProjectAction =
   | { type: 'setRecord'; pkg: number; patch: Record<string, string>; fix?: { key: string; from: string; to: string } | 'ignore' }
   | { type: 'addServicePackage'; svc: string; patch: Record<string, string>; asNew?: boolean; label?: string }
   | { type: 'removeServicePackage'; pkg: number }
+  | { type: 'setMaker'; pkg: number; maker: 'sz' | 'third'; name?: string }
   /* REQ-049 Job Record 4 栏表 */
   | { type: 'addJobRow'; svc: string; after?: string; values?: { item?: string; detail?: string; qty?: string; note?: string }; pk?: string }
   | { type: 'editJobRow'; id: string; field: 'item' | 'detail' | 'qty' | 'note' | 'svc'; value: string }
@@ -1166,6 +1168,20 @@ export function applyAction(u: Identity, p: Project, a: ProjectAction, ctx: Acti
       if (!pk) throw new ValidationError('无效的服务包');
       if (!pk.calendar) throw new ValidationError('还没有日历排期');
       pk.calendar.archives = (Array.isArray(a.archives) ? a.archives : []).slice(0, 30);
+      break;
+    }
+    /* REQ-077:改这个业务的制作方(深圳 / 第三方 + 公司名)。PD / BD、Sales、负责 PM、后备 PM;别人 403 */
+    case 'setMaker': {
+      if (!canSetMaker(u, p)) throw new PermissionError('只有 PD / BD、负责 PM、后备 PM、Sales 能改制作方 / Only PD / BD, the lead or backup PM, or Sales can change who makes a service');
+      const pk = p.packages[a.pkg];
+      if (!pk) throw new ValidationError('无效的业务 / Invalid service');
+      if (a.maker !== 'sz' && a.maker !== 'third') throw new ValidationError('制作方只能选深圳或第三方 / Choose Shenzhen or third party');
+      const name = a.maker === 'third' ? String(a.name ?? '').replace(/\s+/g, ' ').trim().slice(0, MAKER_NAME_MAX) : '';
+      const from = makerOf(pk), fromName = pk.makerName || '';
+      if (from === a.maker && fromName === name && pk.maker) break;
+      pk.maker = a.maker;
+      if (name) pk.makerName = name; else delete pk.makerName;
+      logIt(p, u.name, 'pkg.maker', { svc: pk.label ? `${pk.svc} · ${pk.label}` : pk.svc, mFrom: fromName ? `${from}|${fromName}` : from, mTo: name ? `${a.maker}|${name}` : a.maker });
       break;
     }
     case 'setPkgTier': {
