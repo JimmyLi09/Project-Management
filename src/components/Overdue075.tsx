@@ -32,7 +32,7 @@ export function OverduePanel({ active }: { active: Project[] }) {
   const [open, setOpen] = useState<string | null>(null);
   useEffect(() => { setByPick(readBy()); }, []);
   const by = full ? byPick : 'proj';
-  const issues = useMemo(() => (full ? active : active.filter((p) => pmSees(p, me.name))).flatMap(stageIssues), [active, full, me.name]);
+  const issues = useMemo(() => (full ? active : active.filter((p) => pmSees(p, me.name))).flatMap((p) => stageIssues(p)), [active, full, me.name]);
   const groups = useMemo(() => groupIssues(issues, by), [issues, by]);
   if (!full && !pm) return null;
   const pick = (v: 'pm' | 'proj') => { setByPick(v); setOpen(null); try { localStorage.setItem(BY_KEY, v); } catch { /* 本机存不了就算了 */ } };
