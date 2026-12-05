@@ -2,8 +2,8 @@
 
 import React, { useMemo, useState } from 'react';
 import { useStore, useWho } from '../store';
-import { canAdmin, canEditRecordIn } from '@/lib/permissions';
-import { canRemovePkg } from '@/lib/pkgRemove';
+import { canAdmin, canEditRecordIn, isFull } from '@/lib/permissions';
+import { canRemovePkg, removalPlan, PKG_REASON_MAX } from '@/lib/pkgRemove';
 import { SVC, svcName, svcColor } from '@/lib/templates';
 import { fmtDate, parseISO, pkgSuffix } from '@/lib/project';
 import { useLang } from '@/lib/i18n';
@@ -153,8 +153,9 @@ const COL_W = ['20%', '34%', '12%', 'auto'];
 const FIELDS: JobField[] = ['item', 'detail', 'qty', 'note'];
 
 function JobTable({ p, canEd, groups }: { p: Project; canEd: boolean; groups: ReturnType<typeof jobGroups> }) {
-  const { dispatch, setToast } = useStore();
+  const { dispatch, setToast, me } = useStore();
   const { lang, t } = useLang();
+  const [rmIdx, setRmIdx] = useState<number | null>(null);   // REQ-079:最后一行的 × → 删除业务确认框
   const head = JOB_HEAD_EN;
   const svcsInProject = groups.filter((g) => g.inProject).map((g) => g.svc);
 
@@ -169,8 +170,17 @@ function JobTable({ p, canEd, groups }: { p: Project; canEd: boolean; groups: Re
     if (await dispatch(p.id, { type: 'pasteJobRows', text })) setToast(t(`已从报价单追加 ${n} 行`, `${n} rows added from the quotation`));
   }
 
+  /* REQ-079:点某个业务最后一行的 × —— PD / BD 直接问要不要删整个业务;别人提示找 PD / BD */
   function remove(r: JobRow, inProject: boolean, count: number) {
-    if (inProject && count <= 1) { setToast(t('每个业务至少保留一行', 'Each service keeps at least one row')); return; }
+    if (inProject && count <= 1) {
+      const pis = p.packages.map((pk, i) => (pk.svc === r.svc ? i : -1)).filter((i) => i >= 0);
+      const rm = pis.length ? canRemovePkg(me, p, pis[0]) : { show: false, ok: false };
+      if (!rm.show) { setToast(t('这是这个业务的最后一行。删除业务请找 PD / BD', 'This is the last row of this service. Ask PD / BD to remove the service')); return; }
+      if (!rm.ok) { setToast(`⚠ ${rm.why}`); return; }
+      if (pis.length > 1) { setToast(t(`这项业务有 ${pis.length} 份：要删其中一份，点组标题上的「删除这个业务」`, `This service has ${pis.length} packages — use “Remove this service” on the group heading to remove one`)); return; }
+      setRmIdx(pis[0]);
+      return;
+    }
     dispatch(p.id, { type: 'removeJobRow', id: r.id });
   }
 
@@ -202,6 +212,9 @@ function JobTable({ p, canEd, groups }: { p: Project; canEd: boolean; groups: Re
                     <button className="btn-line sm" style={{ padding: '2px 9px', whiteSpace: 'nowrap' }} data-testid={`job-add-${g.svc}`}
                       onClick={() => dispatch(p.id, { type: 'addJobRow', svc: g.svc })}>＋ {t('加一行', 'Add row')}</button>
                   )}
+                  {/* REQ-079:组标题右边「删除这个业务」(只有 PD / BD 看得到;同类有几份时每份一个) */}
+                  {g.svc && g.inProject && p.packages.map((pk, pi) => (pk.svc === g.svc
+                    ? <RemovePkgButton key={pi} p={p} pkgIdx={pi} kind="group" suffix={g.count > 1} /> : null))}
                   </div>
                 </td>
               </tr>
@@ -233,6 +246,7 @@ function JobTable({ p, canEd, groups }: { p: Project; canEd: boolean; groups: Re
           ))}
         </tbody>
       </table>
+      {rmIdx !== null && p.packages[rmIdx] && <RemovePkgModal p={p} pkgIdx={rmIdx} onClose={() => setRmIdx(null)} />}
       <div style={{ padding: '8px 12px', fontSize: 11.5, color: 'var(--text2)', borderTop: '1px solid var(--row-line)' }}>
         {t('Quantity 是文字，可以写「2」「180s」「1 set」「5 spots」。从 Excel 复制报价单的几栏，直接在表上 Ctrl+V 就按行追加。',
           'Quantity is free text — "2", "180s", "1 set", "5 spots". Copy columns from the quotation in Excel and press Ctrl+V on the table to append them.')}
@@ -336,8 +350,8 @@ function HwCard({ p, pk, pkgIdx, canEd }: { p: Project; pk: ServicePackage; pkgI
         ) : (
           <span className="badge" style={{ background: 'var(--hover-bg)', color: sm[3] }}><span className="bdot" style={{ background: sm[3] }} />{lang === 'zh' ? sm[1] : sm[2]}</span>
         )}
-        {/* REQ-059:资料卡右上角「✕ 删除业务」(REQ-053 改成登记表卡时漏了,补回来) */}
-        <RemovePkgButton p={p} pkgIdx={pkgIdx} card />
+        {/* REQ-059:资料卡右上角删除业务(REQ-053 改成登记表卡时漏了,补回来);REQ-079:「删除这个业务」,只有 PD / BD */}
+        <RemovePkgButton p={p} pkgIdx={pkgIdx} kind="card" />
       </div>
 
       {fieldEdit && <FieldEditor svc={pk.svc} builtin={base.fields} current={fields} onClose={() => setFieldEdit(false)} />}
@@ -516,46 +530,88 @@ function PasteModal({ p, onClose }: { p: Project; onClose: () => void }) {
 }
 
 /* REQ-059:删业务的确认框多说一句 —— AV 数据按「项目 + 业务线」存,删业务不删它 */
-const AV_KEEP_ZH = 'AV 方案 / 成本里这条业务线的数据不删,重新加回这个业务就会回来。';
+const AV_KEEP_ZH = 'AV 方案 / 成本里这条业务线的数据不删，加回这个业务就有。';
 const AV_KEEP_EN = 'AV design / cost data for this line is kept — add the service back and it comes back.';
 
-/* ---------- REQ-059:删除一份业务的按钮(业务条上的 ×、资料卡右上角的「✕ 删除业务」共用) ----------
-   谁能删由 canRemovePkg 定(和后端同一个判断):看不到就不出;不能删就置灰,悬停说为什么。 */
-function RemovePkgButton({ p, pkgIdx, card }: { p: Project; pkgIdx: number; card?: boolean }) {
-  const { dispatch, me } = useStore();
-  const { lang, t } = useLang();
+/* ---------- REQ-079:删除一份业务的入口(只有 PD / BD) ----------
+   group:软件 4 栏表组标题右边;card:硬件登记表卡 / 资料卡标题右边;bar:「这个项目的业务」里的 ×。
+   谁能删由 canRemovePkg 定(和后端同一个判断):看不到就不出;不能删(只剩一个业务)就置灰,悬停说为什么。 */
+function RemovePkgButton({ p, pkgIdx, kind, suffix }: { p: Project; pkgIdx: number; kind: 'group' | 'card' | 'bar'; suffix?: boolean }) {
+  const { me } = useStore();
+  const { t } = useLang();
+  const [open, setOpen] = useState(false);
   const rm = canRemovePkg(me, p, pkgIdx);
   if (!rm.show) return null;
-  const testid = card ? `job-card-del-${pkgIdx}` : `job-pkg-del-${pkgIdx}`;
-  if (!rm.ok) {
-    return (
-      <span title={rm.why} style={card ? undefined : { marginLeft: 4 }}>
-        {card
-          ? <button className="btn-line sm" disabled aria-disabled="true" aria-label={rm.why} data-testid={testid}>✕ {t('删除业务', 'Remove')}</button>
-          : <button disabled aria-disabled="true" aria-label={rm.why} style={{ color: 'var(--text3, #b8b2a7)', fontWeight: 700, cursor: 'not-allowed' }} data-testid={testid}>×</button>}
-      </span>
-    );
+  const testid = kind === 'card' ? `job-card-del-${pkgIdx}` : kind === 'group' ? `job-group-del-${pkgIdx}` : `job-pkg-del-${pkgIdx}`;
+  const label = t('删除这个业务', 'Remove this service') + (suffix && pkgSuffix(p, pkgIdx) ? ' ' + pkgSuffix(p, pkgIdx) : '');
+  const btn = kind === 'bar'
+    ? <button title={rm.ok ? t('删除这个业务', 'Remove this service') : rm.why} aria-label={rm.ok ? undefined : rm.why} disabled={!rm.ok}
+        style={{ marginLeft: 4, color: rm.ok ? 'var(--danger)' : 'var(--text3, #b8b2a7)', fontWeight: 700, cursor: rm.ok ? 'pointer' : 'not-allowed' }}
+        onClick={() => setOpen(true)} data-testid={testid}>×</button>
+    : <button className="btn-line sm" title={rm.ok ? undefined : rm.why} aria-label={rm.ok ? undefined : rm.why} disabled={!rm.ok}
+        style={{ padding: '2px 9px', whiteSpace: 'nowrap', color: 'var(--danger)', borderColor: '#f0c9c4', ...(rm.ok ? {} : { opacity: 0.55, cursor: 'not-allowed' }) }}
+        onClick={(e) => { e.stopPropagation(); setOpen(true); }} data-testid={testid}>✕ {label}</button>;
+  return (
+    <>
+      {rm.ok ? btn : <span title={rm.why}>{btn}</span>}
+      {open && <RemovePkgModal p={p} pkgIdx={pkgIdx} onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
+/* REQ-079:删除业务确认框 —— 写明会一起处理什么;原因必填(后端同样要求) */
+function RemovePkgModal({ p, pkgIdx, onClose }: { p: Project; pkgIdx: number; onClose: () => void }) {
+  const { dispatch, setToast } = useStore();
+  const { lang, t } = useLang();
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const pk = p.packages[pkgIdx];
+  if (!pk) return null;
+  const name = svcName(pk.svc, lang) + (pkgSuffix(p, pkgIdx) ? ' ' + pkgSuffix(p, pkgIdx) : '');
+  const plan = removalPlan(p, pkgIdx);
+  const ok = !!reason.trim() && !busy;
+  async function go() {
+    if (!reason.trim()) return;
+    setBusy(true);
+    const r = await dispatch(p.id, { type: 'removeServicePackage', pkg: pkgIdx, reason: reason.trim() }, { onError: (m) => setToast(`⚠ ${m}`) });
+    setBusy(false);
+    if (r) { setToast(t(`已删除业务「${name}」`, `Removed “${name}”`)); onClose(); }
   }
-  async function remove() {
-    const pk = p.packages[pkgIdx];
-    const name = svcName(pk.svc, lang) + (pkgSuffix(p, pkgIdx) ? ' ' + pkgSuffix(p, pkgIdx) : '');
-    const sched = pk.schedule.length;
-    /* REQ-044: 信息清单是项目共用的 —— 删业务只去掉这个服务的标签;只属于它的项移到「已移除的项」(可恢复) */
-    const sameLeft = p.packages.some((x, j) => j !== pkgIdx && x.svc === pk.svc);
-    const own = sameLeft ? 0 : (p.checklist || []).reduce((n, g) => n + g.items.filter((it) => (it.svcs || []).length === 1 && it.svcs![0] === pk.svc).length, 0);
-    if (!confirm(t(
-      `删除业务「${name}」?\n它的 ${sched} 个排期阶段${card ? '和这张资料卡' : ''}会一起删掉,不能撤销。\n信息清单里只属于它的 ${own} 项移到「已移除的项」(可恢复),共用的项保留。\nJob Record 里这项业务的 4 栏行 / 额外项目留着(同类还有别的份就归到那一份,否则标「项目里已没有这项业务」),需要的话自己删。\n${AV_KEEP_ZH}`,
-      `Remove "${name}"? Its ${sched} schedule phases${card ? ' and this record card' : ''} go with it. This cannot be undone.\nIts ${own} checklist-only items move to “Removed” (restorable); shared items stay.\nIts Job Record rows stay (marked "service no longer in the project") — delete them yourself if needed.\n${AV_KEEP_EN}`))) return;
-    await dispatch(p.id, { type: 'removeServicePackage', pkg: pkgIdx });
-  }
-  return card
-    ? <button className="btn-line sm danger" title={t('删除这份业务', 'Remove this service')} onClick={remove} data-testid={testid}>✕ {t('删除业务', 'Remove')}</button>
-    : <button title={t('删除这份业务', 'Remove this service')} style={{ marginLeft: 4, color: 'var(--danger)', fontWeight: 700 }} onClick={remove} data-testid={testid}>×</button>;
+  const li: React.CSSProperties = { margin: '3px 0' };
+  return (
+    <div className="overlay" data-testid="pkg-rm-modal" onClick={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}>
+      <div className="modal" style={{ maxWidth: 520 }} onClick={(e) => e.stopPropagation()}>
+        <h2 style={{ margin: '0 0 10px', fontSize: 16 }}>{t(`删除业务「${name}」？`, `Remove “${name}”?`)}</h2>
+        <div style={{ fontSize: 13, lineHeight: 1.65, marginBottom: 14 }}>
+          <div style={{ color: 'var(--text2)' }}>{t('会一起处理：', 'This also:')}</div>
+          <ul style={{ margin: '4px 0 8px', paddingLeft: 20 }} data-testid="pkg-rm-what">
+            {plan.rows.length > 0 && <li style={li} data-testid="pkg-rm-rows" data-n={plan.rows.length}>{t(`Job Record 里这个业务的 ${plan.rows.length} 行一起删掉`, `deletes this service’s ${plan.rows.length} Job Record row(s)`)}</li>}
+            {plan.hw && <li style={li}>{t('Job Record 里这张登记表卡去掉；额外项目行留着', 'removes its Job Record register card; its extra rows stay')}</li>}
+            {!plan.hw && plan.sameLeft && <li style={li}>{t('Job Record 里这项业务的行留给同类的另一份', 'its Job Record rows stay with the other package of the same service')}</li>}
+            <li style={li}>{t(`它的排期（${plan.stages} 个阶段）一起删掉`, `deletes its schedule (${plan.stages} phase(s))`)}</li>
+            <li style={li}>{t(`信息清单里只属于它的 ${plan.own} 项移到「已移除的项」，可以恢复；共用的项保留`, `moves its ${plan.own} checklist-only item(s) to “Removed” (restorable); shared items stay`)}</li>
+            <li style={li}>{t(AV_KEEP_ZH, AV_KEEP_EN)}</li>
+            <li style={li}>{t('记进项目日志：谁、哪个业务、原因。删除后不能撤销。', 'Logged in the project log: who, which service and why. This cannot be undone.')}</li>
+          </ul>
+          <label style={{ display: 'block', fontWeight: 600, marginBottom: 4 }}>{t('原因（必填）', 'Reason (required)')}</label>
+          <textarea className="in" style={{ width: '100%', minHeight: 60 }} value={reason} maxLength={PKG_REASON_MAX} data-testid="pkg-rm-reason" autoFocus
+            placeholder={t('例如：客户取消动画', 'e.g. The client cancelled the animation')} onChange={(e) => setReason(e.target.value)} />
+          {!reason.trim() && <div style={{ fontSize: 11.5, color: 'var(--danger)', marginTop: 4 }} data-testid="pkg-rm-need">{t('写了原因才能删', 'Give a reason to remove it')}</div>}
+        </div>
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+          <button className="btn-line" onClick={onClose} disabled={busy} data-testid="pkg-rm-cancel">{t('取消', 'Cancel')}</button>
+          <button className="btn-navy" style={{ background: ok ? 'var(--danger)' : undefined, borderColor: ok ? 'var(--danger)' : undefined }} disabled={!ok} onClick={go} data-testid="pkg-rm-go">
+            {busy ? t('删除中…', 'Removing…') : t('删除', 'Remove')}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 /* ---------- 这个项目的业务:加 / 删(制作过程中范围变了) ---------- */
 function ServicesBar({ p, canEd }: { p: Project; canEd: boolean }) {
-  const { dispatch } = useStore();
+  const { dispatch, me } = useStore();
   const { lang, t } = useLang();
   const [svc, setSvc] = useState('');
   const [label, setLabel] = useState('');
@@ -569,10 +625,16 @@ function ServicesBar({ p, canEd }: { p: Project; canEd: boolean }) {
           <span key={i} className="badge" style={{ background: 'var(--hover-bg)', color: 'var(--text2)' }}>
             <span className="bdot" style={{ background: svcColor(pk.svc) }} />
             {svcName(pk.svc, lang)}{pkgSuffix(p, i) ? ' ' + pkgSuffix(p, i) : ''}
-            <RemovePkgButton p={p} pkgIdx={i} />
+            <RemovePkgButton p={p} pkgIdx={i} kind="bar" />
           </span>
         ))}
       </div>
+      {/* REQ-079:Sales / PM 看到一行说明 */}
+      {canEd && !isFull(me) && (
+        <div style={{ fontSize: 11.5, color: 'var(--text2)', marginTop: 8 }} data-testid="job-rm-note">
+          {t('删除业务只有 PD / BD 能做。项目要减少业务，请找 PD / BD。', 'Only PD / BD can remove a service. If the project drops a service, ask PD / BD.')}
+        </div>
+      )}
       {canEd && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 9, flexWrap: 'wrap', marginTop: 10, paddingTop: 10, borderTop: '1px dashed var(--row-line)' }}>
           <span style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--navy900)' }}>＋ {t('添加业务', 'Add service')}</span>
@@ -681,7 +743,7 @@ function RecordCard({ p, pk, pkgIdx, def: baseDef, canEd, register, legacy }: {
           </button>
         )}
         {/* REQ-026: 删除这一份业务。REQ-059:谁能删由 canRemovePkg 定(和后端同一个判断) */}
-        {!editing && !legacy && <RemovePkgButton p={p} pkgIdx={pkgIdx} card />}
+        {!editing && !legacy && <RemovePkgButton p={p} pkgIdx={pkgIdx} kind="card" />}
       </div>
 
       {fieldEdit && !editing && <FieldEditor svc={baseDef.svc} builtin={baseDef.fields} current={def.fields} onClose={() => setFieldEdit(false)} />}

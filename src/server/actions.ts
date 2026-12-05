@@ -4,7 +4,7 @@
 
 import type { Identity } from '@/lib/permissions';
 import type { GateCtx } from './assignGate';
-import { canRemovePkg, PKG_LAST_MSG, PKG_STARTED_MSG } from '@/lib/pkgRemove';
+import { canRemovePkg, PKG_LAST_MSG, PKG_PDBD_MSG, PKG_REASON_MAX, PKG_REASON_MSG, removalPlan } from '@/lib/pkgRemove';
 import {
   canAssign, canCommercial, canDecide, canEdit, canEditRecord, canEditFinance, canEditModule, canRowEdit, isFull, canMeta, canMarkInvoice, pmLocked,
   canEditRev, canQuoteRev, canRecordRev, canWaiveRev, backupEdits } from '@/lib/permissions';
@@ -202,7 +202,7 @@ export type ProjectAction =
   | { type: 'setDecision'; field: 'dDecision' | 'dStatus'; value: string }
   | { type: 'setRecord'; pkg: number; patch: Record<string, string>; fix?: { key: string; from: string; to: string } | 'ignore' }
   | { type: 'addServicePackage'; svc: string; patch: Record<string, string>; asNew?: boolean; label?: string }
-  | { type: 'removeServicePackage'; pkg: number }
+  | { type: 'removeServicePackage'; pkg: number; reason?: string }   // REQ-079:原因必填
   | { type: 'setMaker'; pkg: number; maker: 'sz' | 'third'; name?: string }
   /* REQ-049 Job Record 4 栏表 */
   | { type: 'addJobRow'; svc: string; after?: string; values?: { item?: string; detail?: string; qty?: string; note?: string }; pk?: string }
@@ -1775,11 +1775,13 @@ export function applyAction(u: Identity, p: Project, a: ProjectAction, ctx: Acti
     case 'removeServicePackage': {
       const pk = p.packages[a.pkg];
       if (!pk) throw new ValidationError('无效的服务包');
-      /* REQ-059:和前端同一个判断 —— Sales / PD / BD 照旧;项目 PM 只能删还没开工的业务 */
+      /* REQ-079:和前端同一个判断 —— 只有 PD / BD;原因必填 */
       const rm = canRemovePkg(u, p, a.pkg);
-      if (!rm.show) throw new PermissionError('仅 Sales / PD / BD 或项目 PM 可删除业务 / Only Sales / PD / BD or the project PM can remove a service');
-      if (rm.last) throw new ValidationError(PKG_LAST_MSG);
-      if (!rm.ok) throw new PermissionError(rm.why || PKG_STARTED_MSG);
+      if (!rm.show) throw new PermissionError(PKG_PDBD_MSG);
+      if (rm.last || !rm.ok) throw new ValidationError(rm.why || PKG_LAST_MSG);
+      const reason = String(a.reason ?? '').trim().slice(0, PKG_REASON_MAX);
+      if (!reason) throw new ValidationError(PKG_REASON_MSG);
+      const plan = removalPlan(p, a.pkg);   // 删之前算(同类还剩几份)
       const inst = instOf(p, a.pkg);
       const labels = labelsBeforeDrop(p, pk);   // REQ-050:删了之后就算不出「LED-2」了
       p.packages.splice(a.pkg, 1);
@@ -1794,7 +1796,9 @@ export function applyAction(u: Identity, p: Project, a: ProjectAction, ctx: Acti
       if (!p.packages.some((x) => x.svc === pk.svc)) {
         p.services = (p.services || []).filter((x) => x !== pk.svc);
       }
-      logIt(p, u.name, 'pkg.remove', { svc: pk.svc, label: pk.label ? ' · ' + pk.label : '' });
+      /* REQ-079:软件 4 栏表里这个业务的行一起删(同类还有别的份时留给那一份;硬件的额外项目行上面已经照旧处理) */
+      if (plan.rows.length) p.jobRecord = (p.jobRecord || []).filter((r) => !plan.rows.includes(r.id));
+      logIt(p, u.name, plan.rows.length ? 'pkg.removeWhyRows' : 'pkg.removeWhy', { svc: pk.svc, label: pk.label ? ' · ' + pk.label : '', reason, n: plan.rows.length });
       break;
     }
     case 'addCustomNode': {

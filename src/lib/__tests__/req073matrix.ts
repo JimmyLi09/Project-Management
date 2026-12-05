@@ -99,7 +99,7 @@ function payload(type: string, p: P): P {
     setItemSvcs: { item, svcs: ['cgi'] }, restoreClItem: { item }, attachShot: { item, data: 'data:image/png;base64,iVBORw0KGgo=' }, removeShot: { item, shotIdx: 0 },
     renameProject: { name: 'Matrix 2' }, setQuotationNo: { value: 'Q-1' }, setClient: { value: 'C2' },
     setPkgTier: { pkg: 0, id: 't1' }, addScopeItem: { pkg: 0 }, editScopeItem: { pkg: 0, idx: 0, field: 'item', value: 'x' }, removeScopeItem: { pkg: 0, idx: 0 },
-    setRecord: { pkg: 1, patch: { remark: 'r' } }, addServicePackage: { svc: 'tv', patch: {}, asNew: true }, removeServicePackage: { pkg: 1 },
+    setRecord: { pkg: 1, patch: { remark: 'r' } }, addServicePackage: { svc: 'tv', patch: {}, asNew: true }, removeServicePackage: { pkg: 1, reason: 'x' },   // REQ-079 起原因必填(升级前的代码不看这一位)
     addJobRow: { svc: 'cgi' }, editJobRow: { id: job, field: 'detail', value: 'd' }, removeJobRow: { id: job }, pasteJobRows: { text: 'CGI\tDetail\t1\tNote' },
     toggleInvoiced: {}, markInvoiced: { invoiceRef: 'INV-1', issuedDate: '2026-12-02' }, undoInvoice: { reason: 'r' }, editFinance: { field: 'financeNote', value: 'n' },
     setInvoiceStatus: { value: 'issued', reason: '' }, setPaymentStatus: { value: 'received' }, setPaymentRisk: { depositRequired: false, depositStatus: 'none', level: 'none' },

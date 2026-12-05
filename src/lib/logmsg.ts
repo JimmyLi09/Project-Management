@@ -258,6 +258,9 @@ export const LOG_MSG: Record<string, [string, string]> = {
   'pkg.add': ['新增业务 {svc}{label}', 'Service added: {svc}{label}'],
   'pkg.addRecord': ['新增登记记录 {svc}{label}', 'Register record added: {svc}{label}'],
   'pkg.remove': ['删除业务 {svc}{label}', 'Service removed: {svc}{label}'],
+  /* REQ-079:只有 PD / BD 删,原因必填;软件业务的 4 栏行一起删 */
+  'pkg.removeWhy': ['删除业务 {svc}{label}，原因：{reason}', 'Service removed: {svc}{label} — reason: {reason}'],
+  'pkg.removeWhyRows': ['删除业务 {svc}{label}，原因：{reason}（Job Record 一起删了 {n} 行）', 'Service removed: {svc}{label} — reason: {reason} ({n} Job Record row(s) deleted with it)'],
   'pkg.maker': ['{svc} 制作方:{mFrom} → {mTo}', '{svc} made by: {mFrom} → {mTo}'],   // REQ-077
   'record.update': ['更新资料 Record:{svc}', 'Record updated: {svc}'],
   'job.format': ['登记表管理:{svc} 的 Job Record 格式 {fmtFrom} → {fmtTo}', 'Register management: {svc} Job Record format {fmtFrom} → {fmtTo}'],
@@ -419,10 +422,12 @@ export const LOG_MSG: Record<string, [string, string]> = {
 
 const SLOT = /\{(\w+)\}/g;
 
+/* 可以是空的槽位:{label} 只是「 · 实例名」后缀,没有就什么都不写(以前空的也显示「—」,成了「删除业务 动画—」;只改显示,存的不动) */
+const OPTIONAL_SLOTS = new Set(['label']);
 export function fillTemplate(tpl: string, params: LogParams | undefined, lang: Lang): string {
   return tpl.replace(SLOT, (_, name: string) => {
     const raw = params?.[name];
-    if (raw == null || raw === '') return '—';
+    if (raw == null || raw === '') return OPTIONAL_SLOTS.has(name) ? '' : '—';
     const v = String(raw);
     const tr = TRANSLATED[name];
     return tr ? tr(v, lang) : v;
