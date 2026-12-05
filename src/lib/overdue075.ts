@@ -11,14 +11,14 @@ import { KB_BIZ, bizOfSvc, type KbBiz } from './bizMap';
 
 export interface StageIssue { p: Project; pi: number; idx: number; row: ScheduleRow; kind: 'over' | 'block'; days: number | null; svc: string }
 
-export function stageIssues(p: Project): StageIssue[] {
+export function stageIssues(p: Project, opts?: { now?: number }): StageIssue[] {
   const dm = new Set(p.dismissedRisks || []);
   const out: StageIssue[] = [];
   const blocked = new Set<string>();
   p.packages.forEach((pk, pi) => pk.schedule.forEach((r, i) => {
     if (r.status === 'block' && !dm.has(riskKey('bl', pi, i))) { blocked.add(`${pi}:${i}`); out.push({ p, pi, idx: i, row: r, kind: 'block', days: null, svc: pk.svc }); }
   }));
-  overdueItems(p).forEach((o) => { if (!blocked.has(`${o.pi}:${o.idx}`)) out.push({ p, pi: o.pi, idx: o.idx, row: o.row, kind: 'over', days: o.days, svc: p.packages[o.pi]?.svc || '' }); });
+  overdueItems(p, typeof opts === 'object' && opts ? opts : undefined).forEach((o) => { if (!blocked.has(`${o.pi}:${o.idx}`)) out.push({ p, pi: o.pi, idx: o.idx, row: o.row, kind: 'over', days: o.days, svc: p.packages[o.pi]?.svc || '' }); });
   return out;
 }
 

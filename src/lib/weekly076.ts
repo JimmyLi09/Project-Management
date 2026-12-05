@@ -164,7 +164,7 @@ export function buildDraft(p: Project, ctx: DraftCtx): Draft {
     .filter((a) => a.type === 'due' && a.start && a.start >= today && a.start <= in14)
     .forEach((a) => F.nextNodes.push([`${a.s.zh}：需在 ${md(a.start)} 前开（${a.stageZh} 之前）`, `${a.s.en}: before ${md(a.start)} (ahead of ${a.stageEn})`]));
   /* 风险 */
-  const issues = sortIssues(stageIssues(p));
+  const issues = sortIssues(stageIssues(p, { now }));   // 逾期天数按草稿生成的那一刻算(不是看草稿的这一刻)
   const over = issues.filter((x) => x.kind === 'over'), blocked = issues.filter((x) => x.kind === 'block');
   if (over.length) {
     const top = over.slice(0, 3).map((x) => [`${svc(x.pi)[0]} ${x.row.task}（逾期 ${x.days} 天）`, `${svc(x.pi)[1]} ${x.row.taskEn || x.row.task} (${x.days} d)`]);
