@@ -9,6 +9,10 @@
    - 卡在哪个阶段前:规则里按业务写「第几个阶段」;新建业务时把那一行的 id 记到服务包上(以后插入 / 删除阶段不会错位),
      PD / BD 可以在项目里改。
    - 老项目(上线日之前建的)只显示卡片、不拦;正在做的不强制补。
+   - REQ-078(JM 1205):M1、M2(和简单项目的 M1 + M2 合并卡)**整个项目各一张**,不再按业务分组;M1 讲所有业务,
+     M2 只讲深圳做的业务(REQ-077 的制作方),记录后整个项目都算开过 —— 后来加的业务也算。M3 和自定义会议照旧按分组。
+     第三方做的业务:m12 那一道只要 M1;其余会议只有模板标了「现场会 · 第三方也要开」(LED / 投影、中控的 M3 出厂打开)才要开、才卡。
+     旧项目已经存了几条 M1 / M2 的:**只在显示和判断时合成一张**(有一条记录了就算已开,每一次记录都列出来),存的记录一个字不改。
 
    这里只放纯函数(前后端、单元测试都用);谁能做什么的判断也在这里,server/actions.ts 和页面按钮用同一套。 */
 import type { Project, ServicePackage } from './types';
@@ -19,6 +23,7 @@ import { isApproach } from './approach';
 import { localDay } from './localDate';
 import { isWorkingDay } from '@/features/schedule-planner/domain/duration';
 import { addDays, type LocalDate } from '@/features/schedule-planner/domain/schedule';
+import { isThird } from './maker077';
 
 /* ---------- 规则(模板) ---------- */
 export type GateKey = 'm12' | 'm3';
@@ -35,6 +40,8 @@ export interface MeetingTpl {
   outZh: string; outEn: string;     // 会后
   agenda: AgendaTpl[];
   gate: TplGate;
+  /* REQ-078:现场会 —— 第三方做的业务也要开、也卡阶段(LED / 投影、中控的 M3 出厂打开;PD / BD 可改)。没有 = 第三方不用开 */
+  site?: boolean;
 }
 export type MeetBiz = Exclude<KbBiz, 'overview'>;
 export const MEET_BIZ: MeetBiz[] = ['persp', 'anim', 'model', 'digital', 'saleskit', 'led', 'control', 'other'];
@@ -106,14 +113,14 @@ const M3_KIT = m3('IT 开发前 细节会', 'Pre-development detail meeting', 'U
     ['客户前几轮反复提到的点', 'Points the client kept raising in earlier rounds'],
     ['测试设备、上线 / 上架时间', 'Test devices and go-live / store submission dates'],
   ]);
-const M3_SITE = m3('进场安装前 现场会', 'Pre-installation site meeting', '进场安装前', 'Before installation on site',
+const M3_SITE: MeetingTpl = { site: true, ...m3('进场安装前 现场会', 'Pre-installation site meeting', '进场安装前', 'Before installation on site',
   '负责 PM、现场工程师、Main Con、FW', 'Lead PM, site engineer, main contractor, FW', '现场条件清单发讨论组，之后才进场', 'Site-condition list posted to the group chat before going on site', [
     ['电源、网络、墙面 / 结构是否完成', 'Power, network and wall / structure ready'],
     ['进场时间、通道和现场联系人', 'Access time, route and site contact'],
     ['设备清单和到货时间', 'Equipment list and arrival dates'],
     ['安装和调试的分工、时间表', 'Who installs and commissions what, and when'],
     ['现场安全和成品保护', 'Site safety and protection of finished work'],
-  ]);
+  ]) };
 const M3_OTHER = m3('制作前 细节会', 'Pre-production detail meeting', '开始制作前', 'Before production starts',
   '负责 PM、相关组长和制作人员', 'Lead PM, the team leads and artists involved', '细节清单发讨论组，之后才开始', 'Detail list posted to the group chat before work starts', [
     ['交付内容和规格逐项确认', 'Confirm deliverables and specs one by one'],
@@ -148,9 +155,18 @@ export const DEFAULT_GATES: Record<string, { m12: number; m3: number }> = {
   saleskit: { m12: 2, m3: 4 },
   led: { m12: 2, m3: 4 },
   projector: { m12: 2, m3: 4 },
+  /* REQ-078(JM 1205 选「中控等也默认出现场会」):MAXHUB、TV、AV、弱电用的是通用 4 阶段模板,没有单独的「进场安装」,
+     现场会卡「制作 / 执行」(第 2 个阶段,和 M1 / M2 同一道)。只是出厂值;PD / BD 可以在规则设置里改 */
+  maxhub: { m12: 2, m3: 2 },
+  tv: { m12: 2, m3: 2 },
+  av: { m12: 2, m3: 2 },
+  elv: { m12: 2, m3: 2 },
 };
 export const FALLBACK_GATE = { m12: 2, m3: 0 };
-export const gateOfSvc = (rules: MeetingRules, svc: string) => rules.gates[svc] || FALLBACK_GATE;
+/* 存过的规则里没写到的业务(PD / BD 保存时还没有它)按出厂值;出厂也没有的按通用值 */
+export const gateOfSvc = (rules: MeetingRules, svc: string) => rules.gates[svc] || DEFAULT_GATES[svc] || FALLBACK_GATE;
+/* 现场会的出厂值:LED / 投影(含 MAXHUB、TV)、中控的 M3 */
+export const siteByDefault = (biz: string, key: string) => (biz === 'led' || biz === 'control') && key === 'M3';
 
 export const DEFAULT_MEETING_RULES: MeetingRules = {
   sets: {
@@ -177,7 +193,7 @@ export const tplsOf = (rules: MeetingRules, svc: string): MeetingTpl[] => rules.
 
 /* 落库前清洗(规则设置保存时用)。key 不能重复;M1 / M2 / M3 不能删;文字截断 */
 const str = (v: unknown, max: number) => String(v ?? '').trim().slice(0, max);
-function cleanTpl(raw: unknown, lib: boolean): MeetingTpl | null {
+function cleanTpl(raw: unknown, lib: boolean, biz = ''): MeetingTpl | null {
   const r = (raw || {}) as Partial<MeetingTpl>;
   const key = str(r.key, 40);
   const zh = str(r.zh, 80);
@@ -191,8 +207,10 @@ function cleanTpl(raw: unknown, lib: boolean): MeetingTpl | null {
     agenda.push({ id, zh: azh, en: str((a as AgendaTpl)?.en, 300) });
   }
   const gate: TplGate = lib ? '' : key === 'M1' || key === 'M2' ? 'm12' : key === 'M3' ? 'm3' : r.gate === 'm12' || r.gate === 'm3' ? r.gate : '';
+  /* REQ-078:「现场会 · 第三方也要开」。老规则里没有这一位的,按出厂值(LED / 投影、中控的 M3 = 是);只在和出厂不同或为「是」时写出来 */
+  const site = lib ? false : typeof r.site === 'boolean' ? r.site : siteByDefault(biz, key);
   return { key, zh, en: str(r.en, 120), whenZh: str(r.whenZh, 120), whenEn: str(r.whenEn, 200), whoZh: str(r.whoZh, 200), whoEn: str(r.whoEn, 300),
-    outZh: str(r.outZh, 200), outEn: str(r.outEn, 300), agenda, gate };
+    outZh: str(r.outZh, 200), outEn: str(r.outEn, 300), agenda, gate, ...(!lib && (site || siteByDefault(biz, key)) ? { site } : {}) };
 }
 export function validateMeetingRules(raw: unknown): { ok: true; rules: MeetingRules } | { ok: false; error: string } {
   const r = (raw || {}) as Partial<MeetingRules>;
@@ -201,7 +219,7 @@ export function validateMeetingRules(raw: unknown): { ok: true; rules: MeetingRu
     const src = (r.sets && Array.isArray(r.sets[b]) ? r.sets[b] : DEFAULT_MEETING_RULES.sets[b]) as unknown[];
     const out: MeetingTpl[] = [];
     for (const x of src.slice(0, 12)) {
-      const t = cleanTpl(x, false);
+      const t = cleanTpl(x, false, b);
       if (!t) return { ok: false, error: '会议模板要有名称 / A meeting template needs a name' };
       if (out.some((o) => o.key === t.key)) return { ok: false, error: `会议「${t.zh}」重复了 / Duplicate meeting` };
       if (!t.agenda.length) return { ok: false, error: `会议「${t.zh}」至少要有一条议程 / “${t.en || t.zh}” needs at least one agenda item` };
@@ -266,7 +284,15 @@ export interface Session {
   gates: GateKey[];                 // 这次会议卡哪些阶段(可选会议 = 空)
   covers: string[];                 // 记录后算哪几种会议开过了(M12 = M1 + M2)
   done: boolean;
+  /* REQ-078:M1 / M2 / M12 整个项目一张。merged = 合进这张卡的所有存过的会议(旧项目可能有几条);
+     records = 其中已记录的每一次(日期从早到晚);e1 = 任何一次勾过「E1 已发」 */
+  project?: boolean;
+  merged?: Meeting[];
+  records?: { id: string; done: NonNullable<Meeting['done']>; e1?: { at: number; by: string } }[];
+  e1?: { at: number; by: string };
 }
+/* 整个项目只开一次的会议种类 */
+export const PROJECT_KINDS = ['M1', 'M2', 'M12'];
 
 const uniq = <T,>(a: T[]) => [...new Set(a)];
 const norm = (s: string) => s.replace(/\s+/g, '').toLowerCase();
@@ -277,10 +303,10 @@ export const coversOf = (kind: string): string[] => (kind === 'M12' ? ['M1', 'M2
 export const mergeActive = (p: Project, rules: MeetingRules) => rules.mergeM1M2 && (p as { complexity?: string }).complexity === 'simple';
 
 /* 几个业务一起开时:名称 / 参加 / 会后取各业务模板的并集,议程按文字去重 */
-function mergedTpl(rules: MeetingRules, kind: string, pks: ServicePackage[]) {
+function mergedTpl(rules: MeetingRules, kind: string, pks: ServicePackage[], forKind?: (k: string) => ServicePackage[]) {
   const keys = coversOf(kind);
   const tpls: MeetingTpl[] = [];
-  for (const k of keys) for (const pk of pks) {
+  for (const k of keys) for (const pk of forKind ? forKind(k) : pks) {
     const t = tplsOf(rules, pk.svc).find((x) => x.key === k) || rules.library.find((x) => x.key === k);
     if (t) tpls.push(t);
   }
@@ -349,11 +375,41 @@ export function planSessions(p: Project, rules: MeetingRules): Session[] {
       whoZh: d?.whoZh || t.whoZh, whoEn: d?.whoEn || t.whoEn, outZh: d?.outZh || t.outZh, outEn: d?.outEn || t.outEn,
     };
   };
-  /* 标准的三次(以及 PD / BD 在模板里新增的种类):按种类排 */
-  const merge = mergeActive(p, rules);
   const kindsOf = (pk: ServicePackage) => tplsOf(rules, pk.svc).map((t) => t.key);
+
+  /* ---- REQ-078:M1 / M2 / M1 + M2 合并卡,整个项目各一张 ---- */
+  const all = pkgs.filter((x) => kindsOf(x.pk).includes('M1'));                          // M1:所有业务(深圳 + 第三方)
+  const sz = pkgs.filter((x) => !isThird(x.pk) && kindsOf(x.pk).includes('M2'));         // M2:只讲深圳做的业务
+  const st = (k: string) => stored.filter((m) => !m.lib && m.kind === k);
+  /* 一张卡:存过的几条(旧项目按业务分组时存下的)合成一张 —— 有一条记录了就算已开,日期取最早的,每一次记录都列出来;
+     都没记录 → 一张「未开」的卡,勾过的议程合在一起。存的记录一个字不改 */
+  const projectCard = (kind: string, ms: Meeting[], list: { pk: ServicePackage; pi: number }[], forKind: (k: string) => ServicePackage[]): Session => {
+    const t = mergedTpl(rules, kind, list.map((x) => x.pk), forKind);
+    const done = ms.filter((m) => m.done).sort((a, b) => a.done!.date.localeCompare(b.done!.date) || a.done!.at - b.done!.at);
+    const primary = done[0] || ms[0] || null;
+    const d = primary?.done;
+    const own = ms.flatMap((m) => m.own.map((o) => ({ id: o.id, zh: o.text, en: o.text, own: true })));
+    const agenda = d ? d.agenda.map((a) => ({ ...a, ticked: true }))
+      : [...t.agenda, ...own].map((a) => ({ ...a, ticked: ms.some((m) => m.ticks.includes(a.id)) }));
+    const e1 = done.map((m) => m.e1).find(Boolean);
+    return {
+      key: primary ? primary.id : `v:${kind}`, kind, stored: primary, lib: false, project: true, merged: ms,
+      records: done.map((m) => ({ id: m.id, done: m.done!, ...(m.e1 ? { e1: m.e1 } : {}) })), ...(e1 ? { e1 } : {}),
+      pkgs: list, agenda, done: !!d, covers: coversOf(kind), gates: t.gates,
+      zh: d?.zh || t.zh || kind, en: d?.en || t.en || kind, whenZh: t.whenZh, whenEn: t.whenEn,
+      whoZh: d?.whoZh || t.whoZh, whoEn: d?.whoEn || t.whoEn, outZh: d?.outZh || t.outZh, outEn: d?.outEn || t.outEn,
+    };
+  };
+  const forKind = (k: string) => (k === 'M2' ? sz : all).map((x) => x.pk);
+  /* 简单项目:M1 + M2 合成一张(全部是第三方时不用 M2,只剩 M1)。已经分开存过 M1 / M2 的,照分开的显示 */
+  const showM12 = st('M12').length > 0 || (mergeActive(p, rules) && sz.length > 0 && !st('M1').length && !st('M2').length);
+  if (showM12 && all.length) out.push(projectCard('M12', st('M12'), all, forKind));
+  if (all.length && (st('M1').length || !showM12)) out.push(projectCard('M1', st('M1'), all, forKind));
+  if ((sz.length && !showM12) || st('M2').length) out.push(projectCard('M2', st('M2'), sz, forKind));
+
+  /* ---- M3 和 PD / BD 在模板里新增的种类:照旧按分组,每组、每种会议各一张卡 ---- */
   const allKinds = uniq(pkgs.flatMap((x) => kindsOf(x.pk)));
-  const order = uniq(['M1', 'M12', 'M2', ...allKinds.filter((k) => !['M1', 'M2', 'M3'].includes(k)), 'M3', ...stored.filter((m) => !m.lib).map((m) => m.kind)]);
+  const order = uniq([...allKinds.filter((k) => !['M1', 'M2', 'M3'].includes(k)), 'M3', ...stored.filter((m) => !m.lib && !PROJECT_KINDS.includes(m.kind)).map((m) => m.kind)]);
   const covered = (pkId: string, k: string) => stored.some((m) => !m.lib && coversOf(m.kind).includes(k) && m.pkgs.includes(pkId));
   for (const kind of order) {
     for (const m of stored.filter((x) => !x.lib && x.kind === kind)) {
@@ -361,17 +417,13 @@ export function planSessions(p: Project, rules: MeetingRules): Session[] {
       if (!list.length && !m.done) continue;   // 讲的业务都删掉了、又没记录:不显示
       out.push(mk(kind, m, list, false));
     }
-    /* 还没存过的:按分组出卡。这个业务要不要开这种会议:模板里有、还没有存过的会议讲它;卡 M3 阶段的还要这个业务有 M3 阶段 */
+    /* 还没存过的:按分组出卡。这个业务要不要开这种会议:模板里有、还没有存过的会议讲它;卡 M3 阶段的还要这个业务有 M3 阶段;
+       第三方做的业务只开标了「现场会」的 */
     const need = (x: { pk: ServicePackage }) => {
       const id = x.pk.id!;
-      const has = (k: string) => kindsOf(x.pk).includes(k);
-      if (kind === 'M12') return merge && has('M1') && has('M2') && !covered(id, 'M1') && !covered(id, 'M2');
-      if (!has(kind) || covered(id, kind)) return false;
-      if (kind === 'M1' || kind === 'M2') {
-        const other = kind === 'M1' ? 'M2' : 'M1';
-        if (merge && has(other) && !covered(id, other)) return false;   // 两次都还没动过:走合并卡
-      }
+      if (!kindsOf(x.pk).includes(kind) || covered(id, kind)) return false;
       const tpl = tplsOf(rules, x.pk.svc).find((t) => t.key === kind);
+      if (isThird(x.pk) && !tpl?.site) return false;
       if (tpl?.gate === 'm3' && gateRowIdx(x.pk, 'm3', rules) < 0) return false;
       return true;
     };
@@ -388,11 +440,26 @@ export function planSessions(p: Project, rules: MeetingRules): Session[] {
   }
   return out;
 }
-export const findSession = (p: Project, rules: MeetingRules, key: string) => planSessions(p, rules).find((s) => s.key === key) || null;
+export function findSession(p: Project, rules: MeetingRules, key: string): Session | null {
+  const all = planSessions(p, rules);
+  const hit = all.find((s) => s.key === key);
+  if (hit) return hit;
+  /* REQ-078:升级前打开的页面还带着旧的 key(v:M1:<业务 id>)、或者别人刚勾了第一条(v:M1 已经存成一条)—— 都对到整个项目那一张 */
+  const old = /^v:(M1|M2|M12)(:|$)/.exec(key);
+  return old ? all.find((s) => s.project && s.kind === old[1]) || null : null;
+}
 
 /* 这个业务的某种会议开过了吗(记录过、且讲了这个业务) */
 export const meetingHeld = (p: Project, pkId: string | undefined, kind: string) =>
-  !!pkId && meetingsOf(p).some((m) => !m.lib && !!m.done && coversOf(m.kind).includes(kind) && m.pkgs.includes(pkId));
+  /* REQ-078:M1、M2 整个项目一次 —— 有一条记录了(讲哪几个业务都行,后来加的业务也算)就算全部业务开过 */
+  kind === 'M1' || kind === 'M2'
+    ? meetingsOf(p).some((m) => !m.lib && !!m.done && coversOf(m.kind).includes(kind))
+    : !!pkId && meetingsOf(p).some((m) => !m.lib && !!m.done && coversOf(m.kind).includes(kind) && m.pkgs.includes(pkId));
+/* 这个业务的某一道(m12 / m3)要开哪几种会。第三方做的业务:m12 只要 M1;别的只要标了「现场会」的(REQ-078) */
+export function gateKinds(pk: ServicePackage, g: GateKey, rules: MeetingRules): string[] {
+  const ts = tplsOf(rules, pk.svc).filter((t) => t.gate === g);
+  return (isThird(pk) ? ts.filter((t) => t.key === 'M1' || t.site) : ts).map((t) => t.key);
+}
 
 /* 上线日之后建的项目 / 加的业务才卡阶段;售前记录不卡 */
 export const gateEnforced = (p: Project, pk: ServicePackage, since: number) =>
@@ -407,7 +474,7 @@ export function missingMeetings(p: Project, pk: ServicePackage, rowIdx: number, 
     const gi = gateRowIdx(pk, g, rules);
     if (gi < 0 || rowIdx < gi) continue;
     if ((pk.gateOverrides || []).some((o) => o.gate === g)) continue;
-    const kinds = tplsOf(rules, pk.svc).filter((t) => t.gate === g).map((t) => t.key).filter((k) => !meetingHeld(p, pk.id, k));
+    const kinds = gateKinds(pk, g, rules).filter((k) => !meetingHeld(p, pk.id, k));
     if (kinds.length) out.push({ gate: g, kinds, zh: kinds.map((k) => kindLabel(rules, pk.svc, k, 'zh')), en: kinds.map((k) => kindLabel(rules, pk.svc, k, 'en')) });
   }
   return out;

@@ -97,7 +97,7 @@ test('REQ-064 · M3 卡在哪个阶段前(JM 1129):效果图 = 第 3 阶段(后�
     ['led', '绘图确认', '安装铁架'],
     ['projector', '绘图确认', '安装支架'],
     ['website', '制作', null],
-    ['av', '制作', null],
+    ['av', '制作', '制作'],   // REQ-078(JM 1205):中控(AV、弱电)、MAXHUB、TV 也默认出现场会,卡「制作 / 执行」
   ]);
   /* 新建业务时记的是行 id:前面插一个阶段也不会错位 */
   const pk = p.packages[0];
@@ -121,10 +121,11 @@ test('REQ-064 · 几个业务一起开(JM 1129):效果图 + 动画 + VR 一次,L
   const p = proj(['cgi', 'ani', 'vrar', 'led', 'website']);
   const s = planSessions(p, R);
   const show = (kind: string) => s.filter((x) => x.kind === kind).map((x) => x.pkgs.map((y) => y.pk.svc).join('+'));
-  assert.deepEqual(show('M1'), ['cgi+ani+vrar', 'led', 'website']);
-  assert.deepEqual(show('M2'), ['cgi+ani+vrar', 'led', 'website']);
-  assert.deepEqual(show('M3'), ['cgi+ani+vrar', 'led'], '网站(通用模板)不卡 M3,没有 M3 卡');
-  assert.deepEqual(s.map((x) => x.kind), ['M1', 'M1', 'M1', 'M2', 'M2', 'M2', 'M3', 'M3'], '顺序:M1 → M2 → M3');
+  /* REQ-078:M1 整个项目一张(所有业务);M2 整个项目一张、只讲深圳做的(LED、网站出厂是第三方);M3 照旧按分组 */
+  assert.deepEqual(show('M1'), ['cgi+ani+vrar+led+website']);
+  assert.deepEqual(show('M2'), ['cgi+ani+vrar']);
+  assert.deepEqual(show('M3'), ['cgi+ani+vrar', 'led'], '网站(通用模板)不卡 M3,没有 M3 卡;LED 是第三方,但它的 M3 是现场会,照开');
+  assert.deepEqual(s.map((x) => x.kind), ['M1', 'M2', 'M3', 'M3'], '顺序:M1 → M2 → M3');
   const m1 = s[0];
   assert.equal(m1.agenda.length, 6, '三个业务的 M1 议程一样,合起来还是 6 条');
   assert.equal(m1.zh, 'Sales → PM 交接会');
@@ -137,7 +138,8 @@ test('REQ-064 · 几个业务一起开(JM 1129):效果图 + 动画 + VR 一次,L
   assert.ok(each.ok);
   if (each.ok) {
     assert.deepEqual(each.rules.groups.length, MEET_BIZ.length, '没写到的各自一组');
-    assert.deepEqual(planSessions(p, each.rules).filter((x) => x.kind === 'M1').map((x) => x.pkgs.length), [1, 1, 1, 1, 1]);
+    assert.deepEqual(planSessions(p, each.rules).filter((x) => x.kind === 'M1').map((x) => x.pkgs.length), [5], 'REQ-078:分组只管 M3 和自定义会议,M1 还是整个项目一张');
+    assert.deepEqual(planSessions(p, each.rules).filter((x) => x.kind === 'M3').map((x) => x.pkgs.length), [1, 1, 1, 1]);
   }
   /* 效果图和模型一起开时,M3 两套议程合起来(文字相同的只留一条) */
   const q = proj(['cgi', 'scale']);
@@ -153,7 +155,7 @@ test('REQ-064 · 几个业务一起开(JM 1129):效果图 + 动画 + VR 一次,L
 test('REQ-064 · 议程逐项勾完并填了要点才能记录;记录后只读,PD / BD(含 FW)可以改;已记录的会议保留当时的议程', () => {
   const p = proj(['cgi']);
   let key = keyOf(p, 'M1', 'cgi');
-  assert.ok(key.startsWith('v:M1:'));
+  assert.equal(key, 'v:M1', 'REQ-078:M1 整个项目一张,还没动过的 key 不带业务');
   const items = findSession(p, R, key)!.agenda;
   applyAction(KEN, p, { type: 'meetTick', key, item: items[0].id, on: true }, CTX);
   key = keyOf(p, 'M1', 'cgi');
@@ -238,7 +240,8 @@ test('REQ-064 · 一次会议讲几个业务:记录一次,这几个业务都放�
   hold(SALLY, p, 'M1', 'cgi');
   hold(KEN, p, 'M2', 'ani');
   start(KEN, p, 0, 1); start(KEN, p, 1, 1); start(KEN, p, 2, 2);
-  assert.throws(() => start(KEN, p, 3, 2), err('ValidationError', /M1、M2/), 'LED 是另一次会议,还没开');
+  /* REQ-078:M1、M2 整个项目一次 —— 开过就全部业务放行;LED 出厂是第三方,本来只要 M1 */
+  start(KEN, p, 3, 2);
   /* VR 的 M3 单独开(时间差得远):从一起开的那张卡里拿出来 */
   const k3 = keyOf(p, 'M3', 'cgi');
   const ids = Object.fromEntries(p.packages.map((x) => [x.svc, x.id!]));

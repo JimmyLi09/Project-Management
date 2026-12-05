@@ -99,7 +99,8 @@ export function processItems(p: Project, c: ProcCtx): ProcItem[] {
     if (done) {
       const m1Due = s.covers.includes('M1') ? plusWorkingDays(handoverDay(p), c.meetingRules.m1Days) : '';
       out.push({ ...base, kind: 'meeting', ...name, day: done.date, due: m1Due, hit: !ov && (!m1Due || done.date <= m1Due) });
-      if (s.covers.includes('M1')) tickItem('E1', 'E1 启动邮件', 'E1 kick-off email', done.date, plusWorkingDays(done.date, c.q.e1Days), (s.stored as { e1?: MailTick } | null)?.e1);
+      /* REQ-078:整个项目一张的卡合了几条时,任何一条勾过「E1 已发」就算 */
+      if (s.covers.includes('M1')) tickItem('E1', 'E1 启动邮件', 'E1 kick-off email', done.date, plusWorkingDays(done.date, c.q.e1Days), s.e1 ?? (s.stored as { e1?: MailTick } | null)?.e1);
     } else if (ov) {
       out.push({ ...base, kind: 'meeting', ...name, day: dayOf(ov.at), due: '', hit: false });
     }
