@@ -2134,6 +2134,8 @@ export function applyAction(u: Identity, p: Project, a: ProjectAction, ctx: Acti
       const { s, m } = meetOf(p, ctx, a.key, u);
       if (!s.agenda.some((x) => x.id === a.item)) throw new ValidationError('这条议程已经不在了,请刷新 / This agenda item no longer exists — refresh');
       m.ticks = a.on ? [...new Set([...m.ticks, a.item])] : m.ticks.filter((x) => x !== a.item);
+      /* REQ-078:整个项目一张的卡可能合了几条旧的(都没记录):取消勾选要从每一条里去掉 */
+      if (!a.on) for (const o of s.merged || []) if (o !== m && !o.done) o.ticks = o.ticks.filter((x) => x !== a.item);
       break;   // 勾议程不记日志(太碎),记录会议时记一条
     }
     case 'meetAddAgenda': {
@@ -2154,13 +2156,15 @@ export function applyAction(u: Identity, p: Project, a: ProjectAction, ctx: Acti
     }
     case 'meetRecord': {
       const { s, m } = meetOf(p, ctx, a.key, u);
-      const left = s.agenda.filter((x) => !m.ticks.includes(x.id));
+      /* 勾没勾按这张卡看(REQ-078:旧项目几条合成一张时,勾选是合在一起的) */
+      const left = s.agenda.filter((x) => !x.ticked && !m.ticks.includes(x.id));
       if (left.length) throw new ValidationError(`议程还有 ${left.length} 条没勾 / ${left.length} agenda item(s) not ticked yet`);
       const note = String(a.note ?? '').trim().slice(0, 4000);
       if (!note) throw new ValidationError('请写这次会议的要点 / Write the key points of the meeting');
       const date = String(a.date ?? '').trim() || localDay();
       if (!validDay(date)) throw new ValidationError('日期格式不对(要 YYYY-MM-DD) / Date must be YYYY-MM-DD');
       m.ticks = s.agenda.map((x) => x.id);
+      if (s.project) m.pkgs = s.pkgs.map((x) => x.pk.id!);   // REQ-078:整个项目一次 —— 记下开会时讲的是哪些业务
       m.done = { at: Date.now(), by: u.name, date, note, zh: s.zh, en: s.en, whoZh: s.whoZh, whoEn: s.whoEn, outZh: s.outZh, outEn: s.outEn,
         agenda: s.agenda.map((x) => ({ id: x.id, zh: x.zh, en: x.en, ...(x.own ? { own: true } : {}) })) };
       logIt(p, u.name, 'meet.record', { zh: s.zh, en: s.en, date });
@@ -2201,6 +2205,8 @@ export function applyAction(u: Identity, p: Project, a: ProjectAction, ctx: Acti
     }
     case 'meetSetPkgs': {
       const { s, m } = meetOf(p, ctx, a.key, u);
+      /* REQ-078:M1、M2 整个项目一次,不分业务 */
+      if (s.project) throw new ValidationError('M1、M2 整个项目只开一次,不用选业务 / M1 and M2 are held once for the whole project — no services to pick');
       const ids = p.packages.map((x) => x.id).filter((x): x is string => !!x);
       const pkgs = [...new Set((Array.isArray(a.pkgs) ? a.pkgs : []).map(String))].filter((x) => ids.includes(x));
       if (!pkgs.length) throw new ValidationError('至少选一个业务 / Pick at least one service');
