@@ -90,6 +90,9 @@ const MAT_HOW: Record<string, [string, string]> = {
 const CPLX: Record<string, [string, string]> = { simple: ['简单', 'Simple'], standard: ['标准', 'Standard'], complex: ['复杂', 'Complex'] };
 const enumTerm = (map: Record<string, [string, string]>, v: string, lang: Lang) =>
   (map[v] ? map[v][lang === 'zh' ? 0 : 1] : v);
+/* REQ-077 制作方:存的是「sz」或「third|公司名」 */
+const MAKER: Record<string, [string, string]> = { sz: ['深圳', 'Shenzhen'], third: ['第三方', 'third party'] };
+const makerTerm = (v: string, lang: Lang) => { const [m, ...n] = v.split('|'); const name = n.join('|'); return enumTerm(MAKER, m, lang) + (name ? ` · ${name}` : ''); };
 
 const JUDGE_KIND: Record<string, [string, string]> = {
   drawing: ['施工图', 'drawing'], drawing_screenshot: ['施工图截图', 'drawing screenshot'], site_photo: ['现场照片', 'site photo'],
@@ -112,6 +115,8 @@ const TRANSLATED: Record<string, (v: string, lang: Lang) => string> = {
   dReason: (v, l) => enumTerm(DELAY_REASON, v, l),   // REQ-066
   matHow: (v, l) => enumTerm(MAT_HOW, v, l),
   cplx: (v, l) => enumTerm(CPLX, v, l),   // REQ-067
+  mFrom: makerTerm,   // REQ-077
+  mTo: makerTerm,
   status: (v, l) => enumTerm(SCHED_STATUS, v, l),
   from: (v, l) => enumTerm(SCHED_STATUS, v, l),
   to: (v, l) => enumTerm(SCHED_STATUS, v, l),
@@ -253,6 +258,7 @@ export const LOG_MSG: Record<string, [string, string]> = {
   'pkg.add': ['新增业务 {svc}{label}', 'Service added: {svc}{label}'],
   'pkg.addRecord': ['新增登记记录 {svc}{label}', 'Register record added: {svc}{label}'],
   'pkg.remove': ['删除业务 {svc}{label}', 'Service removed: {svc}{label}'],
+  'pkg.maker': ['{svc} 制作方:{mFrom} → {mTo}', '{svc} made by: {mFrom} → {mTo}'],   // REQ-077
   'record.update': ['更新资料 Record:{svc}', 'Record updated: {svc}'],
   'job.format': ['登记表管理:{svc} 的 Job Record 格式 {fmtFrom} → {fmtTo}', 'Register management: {svc} Job Record format {fmtFrom} → {fmtTo}'],
   'record.dimFix': ['登记表尺寸自检:{svc}「{dimField}」{dimFrom} → {dimTo}', 'Register size check: {svc} “{dimField}” {dimFrom} → {dimTo}'],
@@ -381,6 +387,7 @@ export const LOG_MSG: Record<string, [string, string]> = {
   'round.back': ['{svc} 第 {n} 轮:撤回一步', '{svc} round {n}: stepped back one status'],
   'round.rules': ['改了修改记录的规则(截止时间 / 意见来源 / 重点标注)', 'Changed the revision rules (cut-off times / comment sources / major-change options)'],
   'weekly.rules': ['改了「周报与进展」的规则(生成时间 / PD 看到未确认 / 几天没有进展)', 'Changed the weekly-update rules (generation time / unconfirmed from / days without progress)'],
+  'maker.rules': ['改了「制作方默认」表(每个业务新建时默认深圳还是第三方)', 'Changed the maker defaults (whether each service defaults to Shenzhen or a third party)'],   // REQ-077
   'queue.rules': ['改了「等我处理」的规则(等几天标红)', 'Changed the “Waiting on me” rule (days before marking red)'],
   'team.rules': ['改了项目成员的规则(「复杂」的参考定义 / 复杂项目上限)', 'Changed the project-team rules (complex-project definition / complex-project limit)'],
   /* REQ-064 交接会议(名称中英各存一份:{zh} / {en}) */

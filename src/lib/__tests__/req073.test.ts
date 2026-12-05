@@ -185,7 +185,7 @@ test('REQ-073 · 权限矩阵对照:所有角色 × 所有项目动作,升级前
     setServerPermSource: T.setServerPermSource, setPermSource: T.setPermSource, defaultPermTable: T.defaultPermTable } as never);
   /* 对照的是同一套:升级前的动作一个不少(ACTION_MODULE 全部 + 只给 PD / BD 的那几个)、每个角色 × 身份 × 状态 × 表设置都在。
      后来的需求新加的动作(REQ-076 的 contactClient)升级前没有,不在这张对照里 —— 由它们自己的测试管 */
-  const ADDED_LATER = ['contactClient'];
+  const ADDED_LATER = ['contactClient', 'setMaker'];   // REQ-076 已联系客户、REQ-077 改制作方
   for (const a of before.actions) assert.ok(after.actions.includes(a), a);
   assert.deepEqual(after.actions.filter((a: string) => !before.actions.includes(a)), ADDED_LATER);
   assert.deepEqual(Object.keys(after.rows).sort(), Object.keys(before.rows).sort());

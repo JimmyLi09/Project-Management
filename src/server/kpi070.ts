@@ -28,6 +28,7 @@ import { getMeetingRules, since064 } from './meetingRules';
 import { getTpRules } from './teamTrain';
 import { getSwitches, saveSwitches, since070, since070Day, type Switches } from './kpi070store';
 import { getConfig, getProbation, levelsOf, trainUsers } from './trainStore';
+import { allThird } from '@/lib/maker077';
 
 type Db = Database.Database;
 export class KqError extends Error { constructor(msg: string, public status = 400) { super(msg); } }
@@ -189,6 +190,8 @@ export function act070(d: Db, me: Identity, b: Body, now: number): unknown {
       let grp = '';
       if (kind === 'pm') grp = me.name;
       if (kind === 'sz') {
+        /* REQ-077:全部业务都是第三方做的项目不需要深圳组长评分 */
+        if (allThird(p)) throw bad('这个项目全部是第三方做的，不需要深圳组长评分', 'Every service on this project is made by a third party — no Shenzhen team-lead scores needed');
         grp = s(b.grp, 40);
         if (!getTpRules(d).groups.some((g) => g.id === grp)) throw bad('请选是哪个组的组长打的分', 'Choose which team lead gave these scores');
       }
@@ -288,7 +291,7 @@ export function todos070(d: Db, me: Identity, now: number): Todo070[] {
       if (!cardOpen(p) || closingAt(p) < since || (p.archived && p.archiveReason !== 'invoiced')) continue;
       if (me.role === 'pm' && (p.owners || []).includes(me.name) && !has(p.id, 'pm', me.name)) out.push({ type: 'card.pm', pid: p.id, project: p.name });
       if (admin && !has(p.id, 'jm')) out.push({ type: 'card.jm', pid: p.id, project: p.name });
-      if (admin && !has(p.id, 'sz')) out.push({ type: 'card.sz', pid: p.id, project: p.name });
+      if (admin && !has(p.id, 'sz') && !allThird(p)) out.push({ type: 'card.sz', pid: p.id, project: p.name });   // REQ-077:全部第三方的不催
     }
   }
   if (me.role === 'sales') {

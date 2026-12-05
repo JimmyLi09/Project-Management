@@ -15,6 +15,7 @@ import { CARD_DEFS, projectSz, type CardKind } from '@/lib/quality';
 import type { Project } from '@/lib/types';
 import type { Card } from '@/server/kpi070';
 import { Score5, kqPost } from './Kpi070';
+import { allThird } from '@/lib/maker077';
 
 interface Data { open: boolean; admin: boolean; owner: boolean; groups: { id: string; zh: string; en: string }[]; cards: Card[]; owners: string[] }
 const sub: React.CSSProperties = { fontSize: 11.5, color: 'var(--text2)' };
@@ -71,7 +72,9 @@ export default function ScoreCards070({ p }: { p: Project }) {
   const gname = (id: string) => { const g = d.groups.find((x) => x.id === id); return g ? (lang === 'zh' ? g.zh : g.en) : id; };
   const left = d.groups.filter((g) => !sz.some((c) => c.grp === g.id));
   const box: React.CSSProperties = { border: '1px solid var(--border)', borderRadius: 10, padding: '12px 14px' };
-  const todo = (d.owner && !mine ? 1 : 0) + (d.admin && !jm ? 1 : 0) + (d.admin && !sz.length ? 1 : 0);
+  /* REQ-077:全部业务都是第三方做的项目不需要深圳组长评分(不显示这一块、不催、不计分) */
+  const noSz = allThird(p);
+  const todo = (d.owner && !mine ? 1 : 0) + (d.admin && !jm ? 1 : 0) + (d.admin && !sz.length && !noSz ? 1 : 0);
   return (
     <div className="panel clip" data-testid="scorecards" data-todo={todo} style={{ marginBottom: 20, borderColor: todo ? '#f0d9a8' : 'var(--border)' }}>
       <div className="panel-head" style={{ justifyContent: 'flex-start', gap: 10, flexWrap: 'wrap', background: todo ? '#fbf3e6' : undefined }}>
@@ -99,7 +102,12 @@ export default function ScoreCards070({ p }: { p: Project }) {
             <CardForm key={jm?.updatedAt || jm?.at || 0} kind="jm" pid={p.id} card={jm} onSaved={load} />
           </div>
         )}
-        {d.admin && (
+        {d.admin && noSz && (
+          <div style={{ ...box, color: 'var(--text2)', fontSize: 12.5 }} data-testid="sc-sz-none">
+            {t('深圳组长评分：这个项目全部业务都是第三方做的，不需要（不计入质量分，这一项的权重分给其余几项）。', 'Shenzhen team-lead scores: every service on this project is made by a third party, so none are needed (not counted; its weight goes to the other parts).')}
+          </div>
+        )}
+        {d.admin && !noSz && (
           <div style={box} data-testid="sc-sz" data-avg={avg === null ? '' : Math.round(avg * 100) / 100}>
             <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--navy900)' }}>{t('深圳组长评分', 'Shenzhen team-lead scores')}
               {avg !== null && <span className="badge" data-testid="sc-sz-avg" style={{ background: '#e6f2ec', color: '#0f6a48', marginLeft: 8 }}>{t(`${sz.length} 个组 · 平均 ${Math.round(avg * 100) / 100} / 5`, `${sz.length} group(s) · average ${Math.round(avg * 100) / 100} / 5`)}</span>}</div>

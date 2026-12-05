@@ -13,6 +13,7 @@ import { addDays, type LocalDate } from '@/features/schedule-planner/domain/sche
 import { localDay } from './localDate';
 import { roundsOf } from './revRounds';
 import type { Project } from './types';
+import { isThird } from './maker077';
 
 type Lang = 'zh' | 'en';
 export type Block = 'sz' | 'sg';
@@ -170,7 +171,8 @@ export function quarterMetrics(projects: Project[], quarter: string, extra: Part
   const months = new Set(monthsOfQuarter(quarter));
   let outs = 0, errors = 0, pmErr = 0;
   for (const p of projects) for (const pk of p.packages || []) for (const r of roundsOf(pk)) {
-    if (r.status === 'delivered' && r.outAt && months.has(localDay(new Date(r.outAt)).slice(0, 7))) { outs++; errors += r.errors || 0; }
+    /* REQ-077:内部查出错误数只算深圳做的业务;PM 交代有误照旧全算 */
+    if (!isThird(pk) && r.status === 'delivered' && r.outAt && months.has(localDay(new Date(r.outAt)).slice(0, 7))) { outs++; errors += r.errors || 0; }
     if ((r.causes || []).includes('pm') && months.has(String(r.date || '').slice(0, 7))) pmErr++;
   }
   return { errors: outs ? Math.round((errors / outs) * 10) / 10 : null, pmErr, firstPass: extra.firstPass ?? null, quality: extra.quality ?? null };

@@ -10,6 +10,7 @@
 import type { Project, ServicePackage } from './types';
 import { revsOf, roundMap, type LateComment, type RevCause, type RevPart, type RevRules, type RevSource, type Revision, type RoundStatus } from './revisions';
 import { localDay } from './localDate';
+import { isThird } from './maker077';
 
 export const CAUSES: { key: RevCause; zh: string; en: string; client: boolean; fg: string; bg: string }[] = [
   { key: 'client', zh: '客户意见', en: 'Client comments', client: true, fg: '#2c5aa0', bg: '#e8eff9' },
@@ -177,12 +178,12 @@ export function roundAlerts(projects: Project[], now: number): RoundAlert[] {
 export const roundTodos = (alerts: RoundAlert[], me: { name: string }) => alerts.filter((a) => a.type === 'unsent' && (a.p.owners || []).includes(me.name));
 
 /* 总览的两个数(按月):
-   · 内部查出错误数 = 这个月出图的轮,平均每次查出几处;
+   · 内部查出错误数 = 这个月出图的轮,平均每次查出几处(REQ-077:只算深圳做的业务,第三方的不算);
    · 截止后插进来的修改 = 这个月有几次「已发客户确认之后又来的意见,被记到下一轮」。 */
 export function monthStats(projects: Project[], month: string) {
   let outs = 0, errors = 0, late = 0;
   for (const p of projects) for (const pk of p.packages || []) for (const r of roundsOf(pk)) {
-    if (r.status === 'delivered' && r.outAt && localDay(new Date(r.outAt)).slice(0, 7) === month) { outs++; errors += r.errors || 0; }
+    if (!isThird(pk) && r.status === 'delivered' && r.outAt && localDay(new Date(r.outAt)).slice(0, 7) === month) { outs++; errors += r.errors || 0; }
     for (const l of r.late || []) if (localDay(new Date(l.at)).slice(0, 7) === month) late++;
   }
   return { outs, errors, avgErrors: outs ? Math.round((errors / outs) * 10) / 10 : null, late };
