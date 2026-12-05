@@ -116,7 +116,7 @@ function MeetingCard({ p, s, open, onToggle, locked }: { p: Project; s: Session;
   const recs = s.records && s.records.length ? s.records : d && s.stored ? [{ id: s.stored.id, done: d }] : [];
   const e1 = s.e1 ?? s.stored?.e1;
   return (
-    <div className="panel clip" style={{ marginBottom: 10 }} data-testid="meet-card" data-kind={s.kind} data-done={s.done ? '1' : '0'} data-project={s.project ? '1' : '0'} data-records={recs.length}>
+    <div className="panel clip" style={{ marginBottom: 10 }} data-testid="meet-card" data-kind={s.kind} data-done={s.done ? '1' : '0'} data-project={s.project ? '1' : '0'} data-records={recs.length} data-pkgs={s.pkgs.map((x) => x.pk.svc).join('+')}>
       <div className="panel-head" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', cursor: 'pointer' }} onClick={onToggle}>
         <span className="badge" style={{ background: 'var(--navy900)', color: '#fff' }}>{kindTag(s.kind)}</span>
         <b style={{ fontSize: 13.5 }}>{L(s.zh, s.en)}</b>

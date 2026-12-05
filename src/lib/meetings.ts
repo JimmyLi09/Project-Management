@@ -444,8 +444,8 @@ export function findSession(p: Project, rules: MeetingRules, key: string): Sessi
   const all = planSessions(p, rules);
   const hit = all.find((s) => s.key === key);
   if (hit) return hit;
-  /* REQ-078:升级前打开的页面还带着旧的 key(v:M1:<业务 id>)—— 对到整个项目那一张 */
-  const old = /^v:(M1|M2|M12):/.exec(key);
+  /* REQ-078:升级前打开的页面还带着旧的 key(v:M1:<业务 id>)、或者别人刚勾了第一条(v:M1 已经存成一条)—— 都对到整个项目那一张 */
+  const old = /^v:(M1|M2|M12)(:|$)/.exec(key);
   return old ? all.find((s) => s.project && s.kind === old[1]) || null : null;
 }
 

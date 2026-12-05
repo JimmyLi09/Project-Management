@@ -181,6 +181,11 @@ test('REQ-078 验收 · 065-11A Carmen Street VR 那样的旧项目:两张 M1 �
   assert.equal(JSON.stringify(p.meetings), before, '只在显示和判断时合并,存的一个字不改');
   assert.equal(p.meetings.length, 4);
   for (const svc of ['cgi', 'ani', 'vrar', 'brochure']) assert.deepEqual(miss(p, svc, 'm12'), [], svc);
+  /* 周报草稿「本周完成」:合成一张的 M1 只写一行(取最近那一次),M2 一行 */
+  const dr = buildDraft(p, { now: new Date('2026-12-06T10:00:00').getTime(), meetingRules: R, since064: SINCE, revRules: DEFAULT_REV_RULES, rules: DEFAULT_WEEKLY_RULES });
+  const done = dr.zh.done.split('\n');
+  assert.deepEqual([done.filter((l) => l.includes('Sales → PM 交接会')).length, done.filter((l) => l.includes('PM → 深圳 启动会')).length], [1, 1], done.join(' | '));
+  assert.ok(done.find((l) => l.includes('Sales → PM 交接会'))!.includes('12'), done.join(' | '));
   /* PD 改其中一次记录 */
   applyAction(PD as never, p, { type: 'meetEdit', id: 'm1a', note: '效果图组的交接(补充)' } as never, CTX as never);
   assert.equal(planSessions(p, R).find((x) => x.kind === 'M1')!.records![1].done.note, '效果图组的交接(补充)');
@@ -200,6 +205,8 @@ test('REQ-078 · 旧项目几条 M1 都没记录:合成一张「未开」的卡,
   assert.ok(!p.meetings!.some((m) => m.ticks.includes('M1-3')));
   /* 旧页面上的 key(v:M1:<业务 id>)也认 */
   assert.equal(findSession(p, R, `v:M1:${ids[1]}`)!.key, 'x1');
+  assert.equal(findSession(p, R, 'v:M1')!.key, 'x1', '页面上还是 v:M1(别人刚勾了第一条)也对到同一张');
+  assert.equal(findSession(p, R, 'v:M3'), null);
   for (const a of planSessions(p, R).find((x) => x.kind === 'M1')!.agenda) applyAction(KEN as never, p, { type: 'meetTick', key: 'x1', item: a.id, on: true } as never, CTX as never);
   applyAction(KEN as never, p, { type: 'meetRecord', key: 'x1', date: '2026-12-02', note: '合并后开了一次' } as never, CTX as never);
   assert.equal(p.meetings!.length, 2, '另一条旧的留着');

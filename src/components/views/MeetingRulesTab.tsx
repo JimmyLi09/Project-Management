@@ -171,7 +171,7 @@ export default function MeetingRulesTab() {
           ))}
         </div>
         <div style={{ fontSize: 12, color: 'var(--text2)', marginTop: 10 }} data-testid="mr-groups-text">
-          {draft.groups.map((g, i) => `${t(`第 ${i + 1} 组`, `Group ${i + 1}`)}：${g.map((b) => bizName(b, lang)).join(lang === 'zh' ? '、' : ', ')}`).join('　|　')}
+          {draft.groups.map((g, i) => `${t(`第 ${i + 1} 组：`, `Group ${i + 1}: `)}${g.map((b) => bizName(b, lang)).join(lang === 'zh' ? '、' : ', ')}`).join(lang === 'zh' ? '　|　' : '  |  ')}
         </div>
       </div>
 
