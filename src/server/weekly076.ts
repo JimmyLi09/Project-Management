@@ -55,12 +55,19 @@ export function generateWeek(d: Db, projects: Project[], ctx: Omit<DraftCtx, 'ru
   const wk = weekOf(ctx.now, rules);
   const ins = d.prepare('INSERT OR IGNORE INTO weekly_drafts (project_id, week, pm, draft, generated_at) VALUES (?, ?, ?, ?, ?)');
   const have = new Set((d.prepare('SELECT project_id FROM weekly_drafts WHERE week = ?').all(wk.key) as { project_id: string }[]).map((r) => r.project_id));
+  const s076 = since076(d);
   let made = 0;
   d.transaction(() => {
     for (const p of projects) {
       if (have.has(p.id) || !needsWeekly(p)) continue;
-      const draft = buildDraft(p, { ...ctx, rules, since076: since076(d) });
-      made += ins.run(p.id, wk.key, leadOf(p), JSON.stringify(draft), ctx.now).changes;
+      /* 每个项目单独 try:一个项目出错只记日志(写项目名)、跳过它,别的项目照常生成 ——
+         以前一个项目抛错,整个事务回滚,所有项目都没有草稿。出错的项目下次(5 分钟后)再试 */
+      try {
+        const draft = buildDraft(p, { ...ctx, rules, since076: s076 });
+        made += ins.run(p.id, wk.key, leadOf(p), JSON.stringify(draft), ctx.now).changes;
+      } catch (e) {
+        console.warn(`[REQ-076] 生成周报草稿失败:项目「${p.name}」(${p.id}),这个项目跳过,别的项目照常生成:`, e);
+      }
     }
   })();
   return { week: wk.key, made };

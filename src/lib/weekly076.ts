@@ -141,7 +141,8 @@ export function buildDraft(p: Project, ctx: DraftCtx): Draft {
   /* REQ-078:旧项目几条 M1 / M2 合成一张卡 —— 只写一行,取最近那一次记录 */
   sessions.forEach((s) => { const dn = s.records?.length ? s.records[s.records.length - 1].done : s.stored?.done; if (dn && now - dn.at <= 7 * DAY) F.done.push([`${s.zh} 已开（${md(dn.date || dn.at)}）`, `${s.en} held (${md(dn.date || dn.at)})`]); });
   (p.checklist || []).forEach((g) => g.items.forEach((it) => {
-    const all = [...(it.receipts || []), ...((it as { cells?: { receipts?: typeof it.receipts }[] }).cells || []).flatMap((c) => c.receipts || [])];
+    /* REQ-050 的分格:cells 是「格 key → 一格」的对象,不是数组(以前当数组用,有分格的项目一生成草稿就抛错) */
+    const all = [...(it.receipts || []), ...Object.values(it.cells || {}).flatMap((c) => c.receipts || [])];
     const got = all.filter((rc) => rc.date && rc.date <= today && t0 - new Date(`${rc.date}T00:00:00`).getTime() < 7 * DAY && rc.status !== 'pending' && rc.status !== 'na');
     if (got.length) { const d = got.map((x) => x.date).sort().pop()!; F.done.push([`收到资料：${it.zh}（${md(d)}）`, `Material received: ${it.en || it.zh} (${md(d)})`]); }
   }));

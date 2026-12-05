@@ -167,6 +167,49 @@ test('REQ-076 验收 · 草稿 6 栏和数据对得上:上周 Angle 完成、开
   for (const f of WEEKLY_FIELDS) { assert.ok(CJK.test(FIELD_LABEL[f][0]) && !CJK.test(FIELD_LABEL[f][1])); assert.ok(CJK.test(FIELD_SRC[f][0]) && !CJK.test(FIELD_SRC[f][1])); }
 });
 
+/* 紧急小修(fix/req076-cells):REQ-050 的分格 cells 是「格 key → 一格」的对象,不是数组。
+   以前当数组用(.flatMap),有分格的项目一生成草稿就抛 TypeError,generateWeek 整个事务回滚,上线以来一份草稿都没有 */
+test('REQ-076 小修 · 信息清单项分了格(cells 是对象,里面有收料记录)时生成草稿不报错,格里的收料写进「本周完成」', () => {
+  const now = at(2026, 12, 7, 8, 0);
+  const p = proj();
+  const pk = p.packages[0];
+  const it = (p.checklist || []).flatMap((g) => g.items)[0];
+  it.receipts = [];
+  it.cells = {
+    [pk.id!]: { status: 'received', date: '', remark: '', receipts: [{ id: 'rc1', date: '2026-12-04', fileName: 'plan-a.pdf', from: '', via: 'Email', path: '', status: 'received', remark: '' }] },
+    'cgi:2': { status: 'pending', date: '', remark: '' },
+  } as never;
+  let dr: ReturnType<typeof buildDraft> | undefined;
+  assert.doesNotThrow(() => { dr = buildDraft(p, { ...ctx(now), rules: DEFAULT_WEEKLY_RULES }); });
+  assert.match(dr!.zh.done, new RegExp(`收到资料：${esc(it.zh)}（12/4）`));
+  assert.match(dr!.en.done, new RegExp(`Material received: ${esc(it.en || it.zh)} \\(12/4\\)`));
+  /* 整周生成:这个项目照样有草稿,收料在里面 */
+  const d = db();
+  assert.deepEqual(generateWeek(d, [p], ctx(MON0700)), { week: '2026-12-07', made: 1 });
+  assert.match(S.rowDraft(draftOf(d, p.id, '2026-12-07')!).zh.done, /收到资料/);
+});
+
+test('REQ-076 小修 · 一个项目生成草稿出错:只记日志(写项目名),别的项目照常生成;修好以后下次补上', () => {
+  const d = db();
+  const good = proj(), bad = proj({ name: '坏数据项目' });
+  const items = bad.checklist![0].items;
+  (bad.checklist![0] as { items: unknown }).items = null;   // 让这个项目的 buildDraft 抛错
+  const warns: string[] = [];
+  const w = console.warn;
+  console.warn = (...a: unknown[]) => { warns.push(a.map(String).join(' ')); };
+  try {
+    assert.deepEqual(generateWeek(d, [bad, good], ctx(MON0700)), { week: '2026-12-07', made: 1 });
+  } finally { console.warn = w; }
+  assert.ok(draftOf(d, good.id, '2026-12-07'), '别的项目照常生成');
+  assert.equal(draftOf(d, bad.id, '2026-12-07'), undefined);
+  const mine = warns.filter((x) => x.includes('[REQ-076]'));
+  assert.equal(mine.length, 1, warns.join(' | '));
+  assert.match(mine[0], new RegExp(`生成周报草稿失败:项目「坏数据项目」\\(${esc(bad.id)}\\)`));
+  bad.checklist![0].items = items;
+  assert.deepEqual(generateWeek(d, [bad, good], ctx(MON0700 + 5 * 60000)), { week: '2026-12-07', made: 1 }, '5 分钟后再看一次:补上');
+  assert.ok(draftOf(d, bad.id, '2026-12-07'));
+});
+
 test('REQ-076 验收 · PM 改「等客户的」一栏 → 只算这 1 栏;确认后写进 p.update(by / at),PD 看到「PM 已确认」和「等客户的」;Sales、别的 PM 403', () => {
   const d = db();
   markSince076(d, MON0700 - DAY);
