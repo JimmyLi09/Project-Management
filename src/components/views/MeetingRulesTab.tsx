@@ -13,7 +13,7 @@ import { useLang } from '@/lib/i18n';
 import { SVC, svcColor, svcName } from '@/lib/templates';
 import { bizName } from '@/lib/bizMap';
 import {
-  DEFAULT_MEETING_RULES, FALLBACK_GATE, MEET_BIZ,
+  DEFAULT_GATES, DEFAULT_MEETING_RULES, FALLBACK_GATE, MEET_BIZ,
   type MeetingRules, type MeetingTpl, type TplGate,
 } from '@/lib/meetings';
 import { Icon } from '../ui';
@@ -95,7 +95,7 @@ export default function MeetingRulesTab() {
     setToast(t('M1、M2 已套用到所有业务（还没保存）', 'M1 and M2 copied to every business (not saved yet)'));
   }
 
-  const gateVal = (svc: string) => draft.gates[svc] || FALLBACK_GATE;
+  const gateVal = (svc: string) => draft.gates[svc] || DEFAULT_GATES[svc] || FALLBACK_GATE;   // REQ-078:存过的规则里没有的业务按出厂值
   const setGate = (svc: string, g: 'm12' | 'm3', v: number) => patch({ gates: { ...draft.gates, [svc]: { ...gateVal(svc), [g]: v } } });
   const stageLabel = (svc: string, n: number) => {
     const s = stages[svc]?.[n - 1];
@@ -157,8 +157,8 @@ export default function MeetingRulesTab() {
       <div className="panel" style={{ padding: '14px 18px' }}>
         <div className="panel-title" style={{ fontSize: 14 }}>{t('哪些业务一起开会', 'Businesses that share a meeting')}</div>
         <div style={{ fontSize: 11.5, color: 'var(--text2)', margin: '4px 0 10px' }}>
-          {t('同一组的业务，一个项目里默认开一次会就算都开了（比如效果图、动画、VR 讲的是一样的东西）。项目里 PM 还可以按情况改。',
-             'Businesses in the same group share one meeting per project by default (e.g. CGI, animation and VR cover the same things). The PM can still regroup inside a project.')}
+          {t('只用于 M3 和自定义会议：同一组的业务，一个项目里默认开一次会就算都开了（比如效果图、动画、VR 讲的是一样的东西），项目里 PM 还可以按情况改。M1、M2 不分组，整个项目各开一次（M2 只讲深圳做的业务）。',
+             'Only for M3 and custom meetings: businesses in the same group share one meeting per project by default (e.g. CGI, animation and VR cover the same things), and the PM can still regroup inside a project. M1 and M2 are not grouped — one each for the whole project (M2 covers the Shenzhen-made services only).')}
         </div>
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
           {MEET_BIZ.map((b) => (
@@ -196,7 +196,7 @@ export default function MeetingRulesTab() {
                 <td style={cell}>
                   <span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: 2, background: svcColor(svc), marginRight: 7 }} />
                   <b>{svcName(svc, lang)}</b>
-                  {!draft.gates[svc] && <span style={{ color: 'var(--text2)', marginLeft: 6, fontSize: 11 }}>{t('（通用默认）', '(generic default)')}</span>}
+                  {!draft.gates[svc] && <span style={{ color: 'var(--text2)', marginLeft: 6, fontSize: 11 }}>{DEFAULT_GATES[svc] ? t('（出厂默认）', '(factory default)') : t('（通用默认）', '(generic default)')}</span>}
                 </td>
                 {(['m12', 'm3'] as const).map((g) => (
                   <td key={g} style={cell}>
@@ -285,6 +285,7 @@ function TplEditor({ tpl, fixed, lib, disabled, onChange, onRemove }: {
         {fixed && <span className="badge" style={{ background: 'var(--navy900)', color: '#fff' }}>{tpl.key}</span>}
         <b style={{ fontSize: 13.5 }}>{t(tpl.zh, tpl.en || tpl.zh)}</b>
         <span style={{ fontSize: 11.5, color: 'var(--text2)' }}>{t(`${tpl.agenda.length} 条议程`, `${tpl.agenda.length} agenda items`)} · {gateText(tpl.gate)}</span>
+        {!lib && tpl.site && <span className="badge" data-testid="mr-tpl-site-badge" style={{ background: '#f0ebf7', color: '#6b4e9e' }}>{t('现场会 · 第三方也要开', 'Site meeting · third parties too')}</span>}
         <div style={{ flex: 1 }} />
         {!fixed && !disabled && (
           <button className="btn-line sm danger" data-testid="mr-tpl-del" onClick={(e) => { e.stopPropagation(); onRemove(); }}>{t('删除', 'Delete')}</button>
@@ -306,6 +307,13 @@ function TplEditor({ tpl, fixed, lib, disabled, onChange, onRemove }: {
                 <option value="m3">{gateText('m3')}</option>
               </select>
             </div>
+          )}
+          {/* REQ-078:第三方做的业务要不要开这次会(M1 一律要开,M2 一律不开,所以这两个不给选) */}
+          {!lib && tpl.key !== 'M1' && tpl.key !== 'M2' && (
+            <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 12.5 }}>
+              <input type="checkbox" disabled={disabled} data-testid="mr-tpl-site" checked={!!tpl.site} onChange={(e) => onChange({ site: e.target.checked })} />
+              {t('现场会 · 第三方做的业务也要开、也卡阶段（不勾 = 第三方做的业务不用开）', 'Site meeting — third-party services must hold it too and it gates their stage (unticked = third parties skip it)')}
+            </label>
           )}
           <div style={{ fontSize: 12, fontWeight: 600, marginTop: 6 }}>{t('议程（开会时逐条勾，全部勾完才能记录）', 'Agenda (ticked one by one in the meeting; all must be ticked to record it)')}</div>
           {tpl.agenda.map((a, ai) => (

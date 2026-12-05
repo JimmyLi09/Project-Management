@@ -66,8 +66,8 @@ export function MakerModal({ p, pkgIdx, onClose }: { p: Project; pkgIdx: number;
             placeholder={t('第三方公司名（选填）', 'Third-party company (optional)')} onChange={(e) => setName(e.target.value)} />
         )}
         <div style={{ fontSize: 12, color: 'var(--text2)', marginBottom: 14, lineHeight: 1.6 }}>
-          {t('改成第三方：这个业务不算进深圳的数（内部查出错误数、制作一次通过率）；项目全部是第三方时不需要深圳组长评分。修改轮数、收费、积分、PM 的其他 KPI 不变。',
-            'Third party: this service no longer counts towards the Shenzhen numbers (internal errors, first-pass rate); a project that is all third party needs no Shenzhen team-lead scores. Revision rounds, fees, points and the PM’s other KPIs are unchanged.')}
+          {t('改成第三方：交接会议不需要 M2（M1 照开，LED / 投影、中控的现场会照开）；这个业务不算进深圳的数（内部查出错误数、制作一次通过率）；项目全部是第三方时不需要深圳组长评分。修改轮数、收费、积分、PM 的其他 KPI 不变。',
+            'Third party: no M2 handover meeting (M1 and the LED / projection / show-control site meeting still apply); this service no longer counts towards the Shenzhen numbers (internal errors, first-pass rate); a project that is all third party needs no Shenzhen team-lead scores. Revision rounds, fees, points and the PM’s other KPIs are unchanged.')}
         </div>
         <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
           <button className="btn-line" onClick={onClose} disabled={busy}>{t('取消', 'Cancel')}</button>
