@@ -77,7 +77,7 @@ test('REQ-053 硬件:没有 4 栏行也行;额外项目按份加 / 粘贴 / 删�
   assert.deepEqual(q.jobRecord!.map((r) => r.svc), ['cgi'], '加硬件业务不加 4 栏行');
   /* 删掉一份:它的额外项目留着,归到同类第一份 */
   act(p, { type: 'addJobRow', svc: 'led', pk: led2.id, values: { item: 'Maintenance', detail: '', qty: '1 yr', note: '' } });
-  act(p, { type: 'removeServicePackage', pkg: 3 });
+  act(p, { type: 'removeServicePackage', pkg: 3, reason: '客户减了一份' });
   const kept = p.jobRecord!.find((r) => r.item === 'Maintenance')!;
   assert.equal(kept.pk, undefined);
   assert.equal(jobRowPkg(p, kept), p.packages[0]);

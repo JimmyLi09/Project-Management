@@ -26,7 +26,7 @@ export const EDITABLE_ROLES: PermRole[] = ['sales', 'pm', 'member', 'finance'];
 
 export const PERM_MODULES: { key: PermModule; zh: string; en: string; noteZh: string; noteEn: string }[] = [
   { key: 'projects', zh: '项目列表', en: 'Projects', noteZh: '新建 / 删除 / 复制项目、改项目名和客户、风险与汇报。至少只读，否则别的页面都打不开', noteEn: 'Create / delete / copy projects, rename, client, risks and updates. At least read — every other page needs it' },
-  { key: 'record', zh: '项目档案 / Job Record', en: 'Project record / Job Record', noteZh: '项目详情的 Job Record、「项目档案」页、加 / 删业务', noteEn: 'Job Record tab, the Project record page, add / remove a service' },
+  { key: 'record', zh: '项目档案 / Job Record', en: 'Project record / Job Record', noteZh: '项目详情的 Job Record、「项目档案」页、加业务（删业务只有 PD / BD，REQ-079）', noteEn: 'Job Record tab, the Project record page, add a service (only PD / BD can remove one)' },
   { key: 'checklist', zh: '信息清单', en: 'Checklist', noteZh: '信息清单与收料记录', noteEn: 'Information checklist and receipts' },
   { key: 'schedule', zh: '排期', en: 'Schedule', noteZh: '排期、日历、提交完工；不可见时「我的待办」也没有他的排期任务', noteEn: 'Schedule, calendar, completion; when hidden, My Tasks has no schedule items either' },
   { key: 'finance', zh: '财务 / 开票', en: 'Finance / invoicing', noteZh: '收款看板、开票 / 收款状态（只有 Finance 能改开票信息，这条细则不变）', noteEn: 'Collections, invoice / payment status (only Finance edits invoice details — unchanged)' },

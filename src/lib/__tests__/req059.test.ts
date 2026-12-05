@@ -7,7 +7,7 @@ import { getBuiltinTemplate } from '../templates.ts';
 import { roleKeyOf, CONTACT_ROLES, roleBilingual } from '../contactRoles.ts';
 import { DEFAULT_HW_SVCS, formatOf, isHw, setServerJobFormatSource } from '../jobFormat.ts';
 import { ensureJobRows } from '../jobRecord.ts';
-import { canRemovePkg, pkgStarted, PKG_LAST_MSG, PKG_STARTED_MSG } from '../pkgRemove.ts';
+import { canRemovePkg, pkgStarted, PKG_LAST_MSG, PKG_PDBD_MSG } from '../pkgRemove.ts';
 import type { Project } from '../types.ts';
 
 /* 服务器在新加坡 / 马来西亚 = UTC+8 */
@@ -86,16 +86,15 @@ test('REQ-059 §3 · 3D VR/720 默认是软件 · 4 栏:新项目有一行 4 栏
   assert.equal((q.packages[0].record as Record<string, string>).clientContact, 'Derek Low', '登记表字段原样保留');
 });
 
-test('REQ-059 §4 · 谁能删业务:Sales / PD / BD 照旧;项目 PM 只能删没开工的;其他角色看不到', () => {
+/* REQ-079 起取代 §4:删业务只有 PD / BD(Sales、项目 PM 删没开工的业务都不行了);pkgStarted 照旧 */
+test('REQ-059 §4(REQ-079 取代)· 谁能删业务:只有 PD / BD;Sales、项目 PM(业务没开工也一样)和其他角色看不到', () => {
   const p = mk(['cgi', 'av']);
   const av = p.packages.findIndex((x) => x.svc === 'av');
-  for (const u of [PD, BD, SALES]) assert.deepEqual(canRemovePkg(u, p, av), { show: true, ok: true });
-  assert.deepEqual(canRemovePkg(JM, p, av), { show: true, ok: true }, 'JM 是项目 PM,AV 还没开工');
-  for (const u of [KELLY, DYLAN, ACC, VIEW]) assert.equal(canRemovePkg(u, p, av).show, false, '不是这个项目的 PM / 工程师 / 财务 / 只读:看不到');
-  /* 排期有「进行中」→ 已开工 */
+  for (const u of [PD, BD]) assert.deepEqual(canRemovePkg(u, p, av), { show: true, ok: true });
+  for (const u of [SALES, JM, KELLY, DYLAN, ACC, VIEW]) assert.deepEqual(canRemovePkg(u, p, av), { show: false, ok: false, why: PKG_PDBD_MSG });
+  /* 排期有「进行中」→ 已开工(判断照旧,PD 照样能删) */
   const cgi = p.packages.findIndex((x) => x.svc === 'cgi');
   p.packages[cgi].schedule[0].status = 'wip';
-  assert.deepEqual(canRemovePkg(JM, p, cgi), { show: true, ok: false, why: PKG_STARTED_MSG });
   assert.deepEqual(canRemovePkg(PD, p, cgi), { show: true, ok: true }, 'PD 照旧能删');
   p.packages[cgi].schedule[0].status = 'done';
   assert.equal(pkgStarted(p, cgi), true, '已完成也算');
@@ -121,19 +120,17 @@ test('REQ-059 §4 · 已开工看清单:只属于它的项收到 / 确认 / 有�
   assert.equal(pkgStarted(p, ci), false, '不适用不算');
 });
 
-test('REQ-059 §4 · 后端:PM 删已开工的业务 403(同一句话);没开工的能删;只剩一份谁都删不了;收尾 / 已关闭只读', () => {
+test('REQ-059 §4(REQ-079 取代)· 后端:PM 删没开工的业务也 403;PD 写了原因能删;只剩一份谁都删不了;已关闭只读', () => {
   const p = mk(['cgi', 'av']);
-  const cgi = p.packages.findIndex((x) => x.svc === 'cgi');
-  p.packages[cgi].schedule[0].status = 'wip';
-  assert.throws(() => act(JM, p, { type: 'removeServicePackage', pkg: cgi }), (e: Error) => e instanceof PermissionError && e.message === PKG_STARTED_MSG);
-  assert.throws(() => act(DYLAN, p, { type: 'removeServicePackage', pkg: cgi }), PermissionError, '工程师不能删');
-  act(JM, p, { type: 'removeServicePackage', pkg: p.packages.findIndex((x) => x.svc === 'av') });
+  const av = () => p.packages.findIndex((x) => x.svc === 'av');
+  assert.throws(() => act(JM, p, { type: 'removeServicePackage', pkg: av(), reason: '客户取消' }), (e: Error) => e instanceof PermissionError && e.message === PKG_PDBD_MSG);
+  assert.throws(() => act(DYLAN, p, { type: 'removeServicePackage', pkg: av(), reason: '客户取消' }), PermissionError, '工程师不能删');
+  act(PD, p, { type: 'removeServicePackage', pkg: av(), reason: '客户取消 AV' });
   assert.deepEqual(p.packages.map((x) => x.svc), ['cgi']);
   assert.ok(p.log.some((l) => /pkg\.remove|删除业务/.test(JSON.stringify(l))), '写了日志');
   assert.deepEqual(canRemovePkg(PD, p, 0), { show: true, ok: false, why: PKG_LAST_MSG, last: true });
-  assert.deepEqual(canRemovePkg(JM, p, 0).why, PKG_LAST_MSG);
-  assert.throws(() => act(PD, p, { type: 'removeServicePackage', pkg: 0 }), (e: Error) => e instanceof ValidationError && e.message === PKG_LAST_MSG);
-  /* REQ-057:进了开票 / 收尾,PM 端只读 —— 按钮都不出 */
+  assert.throws(() => act(PD, p, { type: 'removeServicePackage', pkg: 0, reason: 'x' }), (e: Error) => e instanceof ValidationError && e.message === PKG_LAST_MSG);
+  /* REQ-057:进了开票 / 收尾,PD 不受影响 */
   const q = mk(['cgi', 'av']);
   q.invoiced = true;
   assert.equal(canRemovePkg(JM, q, 1).show, false);

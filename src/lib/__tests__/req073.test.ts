@@ -101,10 +101,10 @@ test('REQ-073 · 范围外的照旧不给 Sales(接口 403):积分档、信息�
   ];
   for (const [what, a] of denied) assert.throws(() => act(SALLY, p, a), isPerm, what);
   assert.equal(p.packages[0].pointTier, undefined);
-  /* 删业务本来就给 Sales(REQ-026 / 051),不变 */
+  /* 删业务原来也给 Sales(REQ-026 / 051);REQ-079 起只有 PD / BD */
   const n = p.packages.length;
-  act(SALLY, p, { type: 'removeServicePackage', pkg: 2 });
-  assert.equal(p.packages.length, n - 1);
+  assert.throws(() => act(SALLY, p, { type: 'removeServicePackage', pkg: 2, reason: '客户取消' }), isPerm, '删业务(REQ-079)');
+  assert.equal(p.packages.length, n);
 });
 
 test('REQ-073 · 同源的 3 栏:项目名、交付日、客户联系人 —— Sales 在 Job Record / 项目档案里也能改(JM 1202 定),各自照旧过那一块的权限表', () => {
@@ -179,7 +179,7 @@ test('REQ-073 · Sales 以外的角色,Job Record 的业务规则一个字不变
   }
 });
 
-test('REQ-073 · 权限矩阵对照:所有角色 × 所有项目动作,升级前后允许 / 拒绝只差 3 类 —— Sales 的 9 个 Job Record 动作放开;如实显示收紧的 4 格只影响被指派到项目上的 Sales / Finance 账号', () => {
+test('REQ-073 · 权限矩阵对照:所有角色 × 所有项目动作,升级前后允许 / 拒绝只差 4 类 —— Sales 的 9 个 Job Record 动作放开;如实显示收紧的 4 格只影响被指派到项目上的 Sales / Finance 账号;REQ-079 删业务只给 PD / BD', () => {
   const before = JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'req073-matrix-before.json'), 'utf8'));
   const after = permMatrix({ applyAction, PermissionError, ValidationError, newProject, ACTION_MODULE: T.ACTION_MODULE,
     setServerPermSource: T.setServerPermSource, setPermSource: T.setPermSource, defaultPermTable: T.defaultPermTable } as never);
@@ -193,7 +193,7 @@ test('REQ-073 · 权限矩阵对照:所有角色 × 所有项目动作,升级前
   assert.equal(Object.keys(after.rows).length, 2 * STATES.length * ROLES.length * RELATIONS.length);
   const diffs = permDiffs(before, after).filter((d) => !ADDED_LATER.includes(d.action));
   const deny = (c: string) => c === 'p' || c === 'b';
-  const count: Record<string, number> = { job9: 0, salesChecklist: 0, financeCapped: 0 };
+  const count: Record<string, number> = { job9: 0, salesChecklist: 0, financeCapped: 0, req079: 0 };
   const other: string[] = [];
   for (const d of diffs) {
     const [variant, st, role, rel] = d.row.split('|');
@@ -206,13 +206,21 @@ test('REQ-073 · 权限矩阵对照:所有角色 × 所有项目动作,升级前
       count.job9++;
     } else if (role === 'sales' && mod === 'checklist' && !deny(d.before) && deny(d.after)) count.salesChecklist++;
     else if (role === 'finance' && ['record', 'checklist', 'schedule'].includes(mod) && !deny(d.before) && deny(d.after)) count.financeCapped++;
+    else if (d.action === 'removeServicePackage' && (role === 'sales' || role === 'pm') && !deny(d.before) && deny(d.after)) {
+      /* ④ REQ-079:删业务只有 PD / BD —— Sales、项目 PM(原来能删没开工的)不能删了 */
+      assert.equal(variant, 'default');
+      if (role === 'pm') assert.equal(rel, 'owner', d.row);
+      count.req079++;
+      continue;
+    }
     else { other.push(`${d.row} ${d.action} ${d.before}->${d.after}`); continue; }
     assert.equal(variant, 'default', '「可调的格子全部只读」那套设置下什么都没变');
     /* 收紧的只是被指派到项目上的人;这个角色自己(不在项目上)一格都没变 */
     if (!(role === 'sales' && JOB9.includes(d.action))) assert.ok(['owner', 'engineer', 'assist', 'perm', 'backup'].includes(rel), `${d.row} ${d.action}`);
   }
-  assert.deepEqual(other, [], '除了这 3 类,不能有别的格变了');
-  assert.deepEqual(count, { job9: 9 * 4 * 4, salesChecklist: 320, financeCapped: 952 });
+  assert.deepEqual(other, [], '除了这 4 类,不能有别的格变了');
+  /* req079:Sales 8 种身份 × 4 种状态(已关闭的售前记录本来就只读)+ 项目 PM 3 种状态(开票 / 收尾时 PM 本来就只读) */
+  assert.deepEqual(count, { job9: 9 * 4 * 4, salesChecklist: 320, financeCapped: 952, req079: 8 * 4 + 3 });
   /* 「可调的格子全部只读」那套设置下,Sales 照旧一个都改不了 */
   for (const a of JOB9) for (const st of STATES) for (const rel of RELATIONS) assert.ok(deny(after.rows[`allRead|${st}|sales|${rel}`][after.actions.indexOf(a)]), `${a} ${st} ${rel}`);
   reset();

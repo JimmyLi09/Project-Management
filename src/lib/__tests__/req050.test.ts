@@ -169,14 +169,14 @@ test('REQ-050 验收:再加一块 LED → 规格项多一格 LED-3、不新增�
   assert.equal(find(p, '项目地址').cells, undefined, '项目级仍是一条');
   const k2 = p.packages[1].id!;
   act(p, { type: 'setClStatus', item: size.id, cell: k2, value: 'received' });
-  act(p, { type: 'removeServicePackage', pkg: 1 });
+  act(p, { type: 'removeServicePackage', pkg: 1, reason: '客户减了一块' });
   const after = find(p, '屏幕尺寸');
   assert.equal(Object.keys(after.cells!).length, 2, '只少那一格');
   assert.ok(!after.cells![k2]);
   assert.equal(after.history![0].cell, 'LED-2', '有内容的那一格进修改记录,标明是哪一份');
   assert.equal(after.history![0].data!.status, 'received');
   assert.deepEqual(Object.keys(after.cells!).map((k) => pkgLabel(p, p.packages.find((x) => x.id === k)!)), ['LED-1', 'LED-2'], '标签跟着服务包走(原来的 LED-3 现在是 LED-2)');
-  act(p, { type: 'removeServicePackage', pkg: 1 });
+  act(p, { type: 'removeServicePackage', pkg: 1, reason: '客户减了一块' });
   assert.equal(find(p, '屏幕尺寸').cells, undefined, '只剩一份:收回成一条');
 });
 

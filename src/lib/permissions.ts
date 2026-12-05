@@ -46,7 +46,7 @@ export const canCommercial = (u: Identity, _p?: Project) => isFull(u) || u.role 
    现在:Sales 和 PD / BD 一样,不看是不是自己的项目,9 个动作都能做 ——
      setRecord(登记表 / 档案字段)、addScopeItem / editScopeItem / removeScopeItem(服务内容)、
      addJobRow / editJobRow / removeJobRow / pasteJobRows(4 栏表)、addServicePackage(加业务)。
-   不变的:积分档(setPkgTier)、信息清单、排期、财务照旧不给 Sales;删业务(removeServicePackage)本来就给 Sales,规则不动;
+   不变的:积分档(setPkgTier)、信息清单、排期、财务照旧不给 Sales;删业务(removeServicePackage)REQ-079 起只有 PD / BD(lib/pkgRemove.ts);
    PM / Engineer 的规则一个字没改(他们走的还是 canEdit);已关闭的售前记录谁都只读;权限表「项目档案 / Job Record」这一格照旧管得住
    (PD / BD 把 Sales 收到「只读」,这 9 个动作就又不能做了)。 */
 export const canEditRecord = (u: Identity, p: Project) => canEdit(u, p) || (u.role === 'sales' && !isClosedApproach(p));
