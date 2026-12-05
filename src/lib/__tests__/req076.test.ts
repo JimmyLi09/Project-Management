@@ -157,7 +157,7 @@ test('REQ-076 验收 · 草稿 6 栏和数据对得上:上周 Angle 完成、开
   assert.match(z.done, /M2 .*已开（12\/2）|已开（12\/2）/);
   assert.match(z.done, /第 1 轮已出图（12\/3），内部查出 0 处错误/);
   assert.match(z.nextNodes, new RegExp(`${esc(rows[2].task)}：12/10 – 12/18`));
-  assert.match(z.risks, new RegExp(`逾期未更新的阶段 1 个：.*${esc(rows[1].task)}（逾期 5 天）`));   // 逾期天数沿用 overdueItems(工作日):11/28 → 12/7 = 5 个工作日
+  assert.match(z.risks, new RegExp(`逾期未更新的阶段 1 个：.*${esc(rows[1].task)}（逾期 9 天）`));   // 逾期天数和 overdueItems 一样按日历天、按生成那一刻算:11/28 → 12/7 = 9 天
   assert.match(z.risks, /景观平面 v2 收到新版本，还没选处理方式（12\/2）/);
   assert.match(z.clientPending, /第 2 轮意见：已发客户确认（12\/4），客户未回复/);
   assert.match(z.clientPending, new RegExp(`资料未收到 1 项：${esc(items[1].zh)}（约定 11/30）`));
