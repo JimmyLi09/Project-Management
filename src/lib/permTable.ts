@@ -140,7 +140,7 @@ export const ACTION_MODULE: Record<string, PermModule> = {
   renameProject: 'projects', setQuotationNo: 'projects', setClient: 'projects',
   // 项目档案 / Job Record
   setPkgTier: 'record', addScopeItem: 'record', editScopeItem: 'record', removeScopeItem: 'record', setRecord: 'record',
-  addServicePackage: 'record', removeServicePackage: 'record',
+  addServicePackage: 'record', removeServicePackage: 'record', setMaker: 'record',   // REQ-077
   addJobRow: 'record', editJobRow: 'record', removeJobRow: 'record', pasteJobRows: 'record',
   // 财务 / 开票
   toggleInvoiced: 'finance', markInvoiced: 'finance', undoInvoice: 'finance', editFinance: 'finance', setInvoiceStatus: 'finance',
