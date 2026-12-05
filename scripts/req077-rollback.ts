@@ -69,6 +69,8 @@ async function main() {
     migration: mig ? JSON.parse(mig.value) : null,
     projects: projects.map((p) => ({ id: p.id, name: p.name, packages: p.pkgs.map((k) => ({ id: k.id, svc: k.svc, label: k.label || '', maker: k.maker, makerName: k.makerName })) })),
   }, null, 2), 'utf8');
+  /* 报告里的第三方清单要在去掉字段之前取(p.pkgs 和要改的是同一批对象) */
+  const thirdRows = projects.flatMap((p) => p.pkgs.filter((k) => k.maker === 'third').map((k) => `| ${cell(p.name)} | ${cell(k.svc)}${k.label ? ` · ${cell(k.label)}` : ''} | ${cell(k.makerName || '—')} |`));
   const upd = d.prepare('UPDATE projects SET data = ? WHERE id = ?');
   d.transaction(() => {
     for (const p of projects) {
@@ -85,7 +87,7 @@ async function main() {
     '退回旧代码以后:平台又把所有业务都当深圳做(内部查出错误数、制作一次通过率、深圳组长评分全部都算)。',
     '重新上线 REQ-077 时会按出厂默认表重新补标;之前手工改过的(下表)需要的话再改一次。', '',
     '## 第三方的业务(回退前)', '',
-    nThird ? '| 项目 | 业务 | 公司名 |\n|---|---|---|\n' + projects.flatMap((p) => p.pkgs.filter((k) => k.maker === 'third').map((k) => `| ${cell(p.name)} | ${cell(k.svc)}${k.label ? ` · ${cell(k.label)}` : ''} | ${cell(k.makerName || '—')} |`)).join('\n') : '(没有)', '',
+    thirdRows.length ? '| 项目 | 业务 | 公司名 |\n|---|---|---|\n' + thirdRows.join('\n') : '(没有)', '',
   ].join('\n'), 'utf8');
   console.log('');
   console.log(`已回退。回退前备份:${backup}`);
