@@ -1,0 +1,94 @@
+<!doctype html><html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>每周带教 · 平台原型</title>
+<style>
+:root{--navy:#15203a;--mut:#6b6558;--line:#e2ddd2;--bg:#f6f4ef;--card:#fff;--blue:#2c5aa0;--green:#2f7a5b;--amber:#b85c1e;--red:#b91c1c}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#1f2430;font:13.5px/1.5 -apple-system,"Segoe UI","Microsoft YaHei","PingFang SC",Arial,sans-serif}
+.app{display:grid;grid-template-columns:170px 1fr;min-height:100vh}.side{background:#fff;border-right:1px solid var(--line);padding:14px 10px}.logo{font-weight:800;letter-spacing:1px;color:var(--navy);margin:0 6px 14px}.logo small{display:block;font-size:9px;font-weight:400;color:var(--mut);letter-spacing:.5px}
+.nav{padding:7px 10px;border-radius:8px;color:#4a4538;font-size:13px}.nav.on{background:var(--navy);color:#fff}.main{padding:16px 22px 40px;min-width:0}
+.top{display:flex;align-items:center;gap:10px;flex-wrap:wrap}h1{font-size:19px;margin:0;color:var(--navy)}.sub,.en{color:var(--mut);font-size:12px}.sp{flex:1}
+.tabs{display:flex;gap:18px;border-bottom:1px solid var(--line);margin:12px 0;flex-wrap:wrap}.tab{padding:7px 0;cursor:pointer;color:var(--mut);white-space:nowrap}.tab.on{color:var(--navy);font-weight:700;border-bottom:2px solid var(--navy)}
+.new{font-size:10px;font-weight:700;color:#c2410c;background:#fff3e8;border-radius:4px;padding:0 5px;margin-left:5px}.note{background:#fff8ec;border:1px dashed #e6bd94;border-radius:10px;padding:9px 12px;margin-bottom:12px;font-size:12.5px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:13px;margin-bottom:12px}.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.chip{padding:4px 12px;border-radius:999px;border:1px solid var(--line);background:#fff;cursor:pointer}.chip.on{background:var(--blue);color:#fff;border-color:var(--blue)}
+.btn{font:inherit;border:1px solid var(--navy);background:var(--navy);color:#fff;border-radius:8px;padding:5px 12px;cursor:pointer}.btn.l{background:#fff;color:var(--navy)}.btn.s{padding:2px 9px}.btn:disabled{opacity:.4;cursor:default}
+input,select,textarea{font:inherit;border:1px solid var(--line);border-radius:8px;padding:5px 8px;background:#fff}input[type=number]{width:58px}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:12px}.g4{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.kp{border:1px solid var(--line);border-radius:10px;padding:10px;background:#fff}.kp .v{font-size:22px;font-weight:700}
+table{border-collapse:collapse;width:100%}th,td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:middle}th{color:var(--mut);font-size:12px;font-weight:600}
+.lv{display:inline-block;min-width:30px;height:24px;border-radius:6px;text-align:center;line-height:24px;color:#fff;font-weight:700;font-size:12px;padding:0 6px;user-select:none}.l0{background:#e9e5dc;color:#9a9486}.l1{background:#e0a84a}.l2{background:#5a8ac0}.l3{background:#2f7a5b}
+.tg{display:inline-block;border-radius:999px;font-size:11.5px;font-weight:600;padding:1px 9px;cursor:pointer}.m0{background:#eeebe4;color:#9a9486}.m1{background:#fdf1e6;color:#b85c1e}.m2{background:#e8eff9;color:#2c5aa0}.m3{background:#e6f2ec;color:#2f7a5b}.m4{background:#15203a;color:#fff}
+.ok{color:var(--green)}.no{color:var(--red)}.sc{border-left:4px solid var(--amber);padding:8px 12px;background:#fffaf3;border-radius:6px;margin-bottom:8px}
+#toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--navy);color:#fff;padding:8px 16px;border-radius:8px;display:none;z-index:9}
+@media(max-width:900px){.app{grid-template-columns:1fr}.side{display:none}.g2,.g4{grid-template-columns:1fr}}
+</style></head><body><div class="app">
+<div class="side"><div class="logo">AUDAX<small>PROJECT PLATFORM</small></div>
+${0}<div class="nav">总览</div><div class="nav">项目</div><div class="nav">团队负载</div><div class="nav">我的待办</div><div class="nav">知识库</div><div class="nav on">新人培训</div><div class="nav">团队培训规划</div><div class="nav">KPI 看板</div><div class="nav">规则设置</div></div>
+<div class="main"><div class="top"><h1>新人培训</h1><span class="sub">原型 v1 · 2026-12-09 · 把「每周带教」并进平台 · 人名和数字是示意</span><span class="sp"></span><span class="sub">当前角色</span><select id="role" onchange="role=this.value;if(role==='new'&&!['me','list'].includes(tab))tab='me';render()"><option value="pd">JM · 带教人（PD）</option><option value="fw">FW（权限同 PD）</option><option value="new">Alice · 新人</option></select></div>
+<div class="tabs" id="tabs"></div><div id="page"></div></div></div><div id="toast"></div>
+<script>
+document.querySelector('.side').innerHTML=document.querySelector('.side').innerHTML.replace('${0}','');
+const N='<span class="new">新</span>',C='<span class="new">改</span>';
+const BIZ=['效果图','动画','实体模型','VR · 720','Sales Kit','LED · 投影','中控'];
+const ACT=['读懂资料，列出缺项','写交代单给深圳','排期，并和深圳确认','把各方意见汇总成清单','向客户专业地解释','客户提新要求时给两个方案','设计变更：当天发邮件、改日期','发出前自查，并标明 WIP / 待确认 / Final'];
+const LV=['未做过','看过','指导下做','独立做'],ML=['未学','了解','可协助','可独立','可带教'];
+const SC=[['客户说「更高级一点」，没有具体意见','先问清：指材质、灯光还是配景？请对方给 1–2 张参考图。','A 出两个方向的小样请对方选；B 对方给参考图后再改。'],['意见截止并确认后，又来新意见','说明这一轮已按确认的清单在做，新意见会完整记录。','A 记入下一轮；B 必须插入的话，交付日期顺延 X 天。'],['已经第 3 轮，客户还要继续改','说明合同含 2 轮，第 3 轮已提醒，第 4 轮起收费。','A 这一轮把意见一次收齐；B 由 Sales 出调整报价后继续。'],['设计变更了，但客户说日期不能动','说明新版影响哪个阶段、需要多做几天。','A 调整日期；B 保持日期，请对方今天确认优先做哪些。'],['发的是 progress，客户当成成品挑细节','说明这一版是确认方向（角度 / 氛围），细节在下一阶段。','A 这次只确认方向；B 细节意见一并记下，下阶段处理。'],['客户要求提前几天交','先不答应。对照排期和深圳确认后，当天书面答复。','A 先交重点的 2–3 张；B 全部按原日期。']];
+const P={Alice:{lvl:'Project Coordinator · 新人期第 6 周',wk:[[4,6,4,2,3,1],[9,10,1,3,1,2],[7,7,1,4,1,2],[8,8,0,4,1,3]],nx:'发出去的文件名和邮件标题都标明 WIP / For confirmation / Final',tally:[4,1,1],m:[2,1,1,1,0,0,0],g:{0:[3,3,2,3,3,2,3,3],1:[2,1,1,1,1,0,1,1]}},
+ 'Kai Sheng':{lvl:'Project Coordinator · 新人期第 6 周',wk:[[2,5,6,0,4,0],[3,6,5,1,3,1],[4,6,5,1,3,1],[5,7,5,2,2,2]],nx:'客户提新要求时，先给两个方案再回复',tally:[2,2,2],m:[1,1,2,0,0,1,0],g:{2:[3,2,2,2,1,1,2,2]}},
+ 'Kian Lim':{lvl:'Senior PM · 只带新接的业务',wk:[[5,6,2,3,1,2],[6,6,1,4,0,3]],nx:'中控项目：先锁设备清单再做 UI',tally:[3,0,0],m:[4,3,3,2,2,3,1],g:{6:[2,2,1,2,2,2,2,2]}}};
+const WK=['11/16','11/23','11/30','12/07'];
+let role='pd',tab='list',who='Alice',cell=null,drill=null;
+const $=s=>document.querySelector(s),isPD=()=>role!=='new';
+function toast(t){const e=$('#toast');e.textContent=t;e.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>e.style.display='none',2400)}
+function render(){
+ const T=isPD()?[['list','改动清单'],['week','每周带教'+N],['matrix','能力矩阵'+C],['cards','情境卡'+N],['me','我的培训'+C],['ov','总览 · 待办'+C]]:[['list','改动清单'],['me','我的培训'+C]];
+ $('#tabs').innerHTML=T.map(t=>`<span class="tab ${tab===t[0]?'on':''}" onclick="tab='${t[0]}';render()">${t[1]}</span>`).join('')+'<span class="tab" style="cursor:default;opacity:.5">待我评估</span><span class="tab" style="cursor:default;opacity:.5">路径与评分表</span><span class="tab" style="cursor:default;opacity:.5">6 个月课程</span>';
+ ({list,week,matrix,cards,me,ov})[tab]();
+}
+const pick=()=>`<div class="row" style="margin-bottom:10px">${Object.keys(P).map(p=>`<span class="chip ${who===p?'on':''}" onclick="who='${p}';render()">${p}</span>`).join('')}<span class="sub">${P[who].lvl}</span></div>`;
+function line(v,max,color,target,low){const W=380,H=104,n=v.length,x=i=>26+(n===1?(W-44)/2:i*(W-44)/(n-1)),y=q=>H-16-(Math.min(q,max)/max)*(H-34);
+ return `<svg viewBox="0 0 ${W} ${H}" width="100%"><line x1="26" y1="${H-16}" x2="${W-12}" y2="${H-16}" stroke="#e2ddd2"/><line x1="26" y1="${y(target)}" x2="${W-12}" y2="${y(target)}" stroke="#2f7a5b" stroke-dasharray="4 3"/><text x="${W-12}" y="${y(target)-3}" font-size="9" fill="#2f7a5b" text-anchor="end">目标 ${low?'≤':'≥'} ${target}</text><polyline fill="none" stroke="${color}" stroke-width="2.5" points="${v.map((q,i)=>x(i)+','+y(q)).join(' ')}"/>${v.map((q,i)=>`<circle cx="${x(i)}" cy="${y(q)}" r="3.5" fill="${color}"/><text x="${x(i)}" y="${y(q)-7}" font-size="10" text-anchor="middle">${Math.round(q)}</text><text x="${x(i)}" y="${H-4}" font-size="9" text-anchor="middle" fill="#9a9486">${WK[WK.length-n+i]}</text>`).join('')}</svg>`}
+const ser=p=>{const w=P[p].wk;return {rb:w.map(x=>x[1]?x[0]/x[1]*100:0),iv:w.map(x=>x[2]),cl:w.map(x=>(x[3]+x[4])?x[3]/(x[3]+x[4])*100:0),sc:w.map(x=>x[5])}};
+const ready=p=>{const l=P[p].wk.slice(-3);return l.length===3&&l.every(x=>x[1]&&x[0]/x[1]>=.9&&x[2]<=1&&x[5]>=2)};
+function charts(p){const s=ser(p);return `<div class="g2"><div class="kp"><b>复述准确率 %</b>${line(s.rb,100,'#2c5aa0',90)}</div><div class="kp"><b>带教人插手次数</b> <span class="sub">越低越好</span>${line(s.iv,6,'#b91c1c',1,1)}</div><div class="kp"><b>客户面前自己处理 %</b>${line(s.cl,100,'#2f7a5b',70)}</div><div class="kp"><b>情境题得分 0 – 3</b>${line(s.sc,3,'#b85c1e',2)}</div></div>`}
+function list(){$('#page').innerHTML=`<div class="note"><b>这份原型做什么</b>：把现在用单独文件记的「带教记录板」并进平台的「新人培训」。平台原来只有阶段性的结论（过没过关、每个业务一个等级），这次加上<b>每周的依据</b>。两边各管一件事，不重复填。右上角可以切换角色看带教人和新人各自看到什么。</div>
+<div class="card"><table><tr><th style="width:17%">位置</th><th style="width:25%">现在</th><th>改成</th><th style="width:21%">解决什么</th></tr>
+<tr><td><b>新人培训 · 每周带教</b>${N}</td><td>没有；带教情况只在带教人脑子里</td><td>每人每周 4 个数 + 「下周只改一件事」；平时可以随手点一下计数，周末自动带进表单；4 条趋势线和目标线</td><td>不知道新人接受到哪里</td></tr>
+<tr><td><b>新人培训 · 能力矩阵</b>${C}</td><td>每个业务一个等级，凭判断改</td><td>点格子展开 8 个动作，各自 0 – 3 级；达到条件时系统<b>建议</b>升级，带教人点「采纳」才改</td><td>升级有依据可查</td></tr>
+<tr><td><b>新人培训 · 情境卡</b>${N}</td><td>没有</td><td>客户面前常见情况的卡片库：怎么解释 + 两个方案。每周抽一题打分；带教人可以新增</td><td>解释不专业、没有方案</td></tr>
+<tr><td><b>新人培训 · 我的培训</b>${C}</td><td>只看到自己的关卡</td><td>新人看到自己的 4 条线、本周要改的一件事、自己的 8 个动作；看不到别人的</td><td>本人知道差在哪</td></tr>
+<tr><td><b>总览 · 我的待办</b>${C}</td><td>—</td><td>每周五给带教人一条待办「填本周带教记录」；连续 3 周达标时提示「可以放手」</td><td>不靠记性</td></tr></table>
+<div class="sub" style="margin-top:8px">· 不改的：关 0 – 3、小测验、评分表、出关考核、能力矩阵的 5 个等级。<br>· 权限：带教记录只有带教人、PD / BD（含 FW）和本人能看；本人只读。<br>· 「连续 3 周：复述 ≥ 90%、插手 ≤ 1、情境题 ≥ 2」和「8 个动作里 6 个到独立做」这两条标准放在规则设置里，可以改。</div></div>`}
+function week(){const p=P[who],t=p.tally,r=ready(who);
+ $('#page').innerHTML=`<div class="note"><b>新增页</b>：带教人每周用 5 分钟。上半部分是平时随手记（手机上也能点），下半部分是周末的记录和趋势。</div>${pick()}
+ <div class="card"><div class="row"><b>平时随手记</b>${N}<span class="sub">本周 12/07 – 12/13 · 交代完让他复述三件事：做到什么程度、发给谁、要对方回什么</span></div>
+  <div class="g4" style="margin-top:8px"><div class="kp"><div class="sub">复述对了</div><div class="row"><span class="v">${t[0]}</span><span class="sp"></span><button class="btn s" onclick="P[who].tally[0]++;render()">＋1</button></div></div>
+  <div class="kp"><div class="sub">复述错了</div><div class="row"><span class="v">${t[1]}</span><span class="sp"></span><button class="btn s" onclick="P[who].tally[1]++;render()">＋1</button></div></div>
+  <div class="kp"><div class="sub">我插手了</div><div class="row"><span class="v">${t[2]}</span><span class="sp"></span><button class="btn s" onclick="P[who].tally[2]++;render()">＋1</button></div></div>
+  <div class="kp"><div class="sub">上周定的「只改一件事」</div><div style="font-size:12.5px">${p.nx}</div></div></div></div>
+ <div class="card"><div class="row"><b>本周记录</b><span class="sub">前三项从上面自动带入，可以改</span></div>
+  <div class="row" style="margin-top:8px">复述 <input type="number" id="a" value="${t[0]}"> / <input type="number" id="b" value="${t[0]+t[1]}"> &nbsp; 插手 <input type="number" id="c" value="${t[2]}"> &nbsp; 客户面前：自己处理 <input type="number" id="d" value="2"> / 我接手 <input type="number" id="e" value="1"> &nbsp; 情境题 <select id="f"><option>0</option><option>1</option><option selected>2</option><option>3</option></select> <button class="btn l s" onclick="tab='cards';render()">去抽一题</button></div>
+  <div class="row" style="margin-top:8px"><input id="g" style="flex:1" placeholder="下周只改一件事"><button class="btn" onclick="saveWk()">保存本周</button></div></div>
+ <div class="card"><div class="row"><b>能不能放手？</b><span class="sp"></span><b class="${r?'ok':'no'}">${r?'✓ 连续 3 周达标':P[who].wk.length<3?'记录不足 3 周':'还没到：看哪条线没过目标线'}</b>${r?`<button class="btn s" onclick="tab='matrix';render()">去能力矩阵升级 →</button>`:''}</div><div class="sub">连续 3 周：复述 ≥ 90%、插手 ≤ 1 次、情境题 ≥ 2 分</div></div>${charts(who)}`}
+function saveWk(){const v=id=>+$('#'+id).value||0,p=P[who];p.wk.push([v('a'),v('b'),v('c'),v('d'),v('e'),+$('#f').value]);if(p.wk.length>4)p.wk.shift();if($('#g').value.trim())p.nx=$('#g').value.trim();p.tally=[0,0,0];toast('已保存。随手记清零，下周重新计');render()}
+function sug(p,j){const g=P[p].g[j];if(!g)return null;const n3=g.filter(x=>x===3).length,mn=Math.min(...g);return n3>=6&&mn>=2?3:mn>=2?2:g.every(x=>x>=1)?1:null}
+function matrix(){
+ let h=`<div class="note"><b>改动</b>：每个格子后面多了 8 个动作的明细。点一个格子展开；动作等级由带教人点；满足条件时出现「建议升到…」，点「采纳」才真正改等级。</div>
+ <div class="card"><table><tr><th>成员</th>${BIZ.map(b=>`<th>${b}</th>`).join('')}</tr>${Object.keys(P).map(p=>`<tr><td><b>${p}</b><div class="sub">${P[p].lvl.split(' · ')[0]}</div></td>${BIZ.map((b,j)=>{const m=P[p].m[j],s=sug(p,j);return `<td><span class="tg m${m}" onclick="drill=['${p}',${j}];render()">${ML[m]}</span>${s!=null&&s>m?`<div class="sub ok">↑ 建议 ${ML[s]}</div>`:P[p].g[j]?'<div class="sub">有明细</div>':''}</td>`}).join('')}</tr>`).join('')}</table></div>`;
+ if(drill){const [p,j]=drill,g=P[p].g[j]=P[p].g[j]||ACT.map(()=>0),s=sug(p,j),m=P[p].m[j];
+  h+=`<div class="card"><div class="row"><b>${p} · ${BIZ[j]}</b>${N}<span class="tg m${m}">${ML[m]}</span><span class="sp"></span>${s!=null&&s>m?`<b class="ok">8 个动作里 ${g.filter(x=>x===3).length} 个到「独立做」，其余不低于「指导下做」→ 建议升到「${ML[s]}」</b><button class="btn s" onclick="P['${p}'].m[${j}]=${s};toast('已升级，记入评估记录');render()">采纳</button>`:'<span class="sub">还没到升级条件</span>'}</div>
+  <table style="margin-top:8px"><tr><th>能独立做的动作</th><th style="width:330px">等级（点一下切换）</th></tr>${ACT.map((a,i)=>`<tr><td>${a}</td><td>${LV.map((l,k)=>`<span class="lv l${k}" style="cursor:pointer;opacity:${g[i]===k?1:.28};margin-right:4px" onclick="P['${p}'].g[${j}][${i}]=${k};render()">${k} ${l}</span>`).join('')}</td></tr>`).join('')}</table>
+  <div class="sub" style="margin-top:6px">规则（可在规则设置里改）：8 个动作都 ≥ 1 → 了解；都 ≥ 2 → 可协助；6 个到 3 且其余 ≥ 2 → 可独立。「可带教」仍由 PD / BD 指定。小测验和带教人签核照旧。</div></div>`}
+ $('#page').innerHTML=h}
+function cards(){$('#page').innerHTML=`<div class="note"><b>新增页</b>：客户面前最常见的情况，每张卡是「怎么解释 + 两个方案」。每周一对一抽一题，新人先答，带教人打分。卡片由带教人维护，项目复盘时可以新增。</div>
+ <div class="card"><div class="row"><b>本周抽题</b><button class="btn s" onclick="cell=Math.floor(Math.random()*SC.length);render()">抽一题</button>${cell!=null?`<span><b>${SC[cell][0]}</b></span><span class="sp"></span><span class="sub">打分</span>${[0,1,2,3].map(k=>`<button class="btn l s" onclick="toast('已记 ${k} 分，带进本周记录');tab='week';render()">${k}</button>`).join('')}`:''}</div><div class="sub" style="margin-top:6px">0 答不出 · 1 有解释没方案 · 2 有解释和一个方案 · 3 解释专业且给两个方案</div></div>
+ ${SC.map((s,i)=>`<div class="sc"><b>${i+1}. ${s[0]}</b><div><span class="sub">怎么解释</span> ${s[1]}</div><div><span class="sub">两个方案</span> ${s[2]}</div></div>`).join('')}<div class="row"><button class="btn l" onclick="toast('新增一张卡：情况、怎么解释、两个方案、来自哪个项目')">＋ 新增情境卡</button><span class="sub">共 ${SC.length} 张（原型只放了一部分）</span></div>`}
+function me(){const p=isPD()?who:'Alice',d=P[p],j=+Object.keys(d.g)[0];
+ $('#page').innerHTML=`<div class="note"><b>改动</b>：新人在「我的培训」里多看到三样：自己的 4 条线、本周要改的一件事、自己的动作明细。只能看自己的，不能改。${isPD()?'（现在是带教人视角预览；右上角切到 Alice 看新人实际看到的）':''}</div>${isPD()?pick():''}
+ <div class="card" style="border-left:4px solid var(--amber)"><b>这周只改一件事</b>${N}<div style="font-size:15px;margin-top:4px">${d.nx}</div><div class="sub">由带教人在上周一对一时定</div></div>
+ ${charts(p)}<div class="card" style="margin-top:12px"><b>${BIZ[j]} · 我的 8 个动作</b>${N}<table style="margin-top:6px">${ACT.map((a,i)=>`<tr><td>${a}</td><td style="width:120px"><span class="lv l${d.g[j][i]}">${d.g[j][i]} ${LV[d.g[j][i]]}</span></td></tr>`).join('')}</table></div>
+ <div class="card"><b>关卡进度</b> <span class="sub">原有内容，不变</span><div class="row" style="margin-top:6px"><span class="tg m3">关 0 ✓</span><span class="tg m3">关 1 ✓</span><span class="tg m2">关 2 · 3 / 7 个业务</span><span class="tg m1">关 3 · 进行中</span><span class="tg m0">出关考核</span></div></div>`}
+function ov(){$('#page').innerHTML=`<div class="note"><b>改动</b>：总览和待办里多三种提醒，让记录这件事不靠记性。</div>
+ <div class="card"><b>我的待办</b><table style="margin-top:6px"><tr><td><span class="tg m4">周五</span></td><td>填本周带教记录：Alice、Kai Sheng、Kian Lim${N}<div class="sub">每周五出现；三个人都保存后消失</div></td><td style="width:90px"><a style="cursor:pointer;color:var(--blue)" onclick="tab='week';render()">去填 →</a></td></tr>
+ <tr><td><span class="tg m3">可以放手</span></td><td>Alice · 效果图：连续 3 周达标，8 个动作里 6 个到「独立做」${N}<div class="sub">提示带教人去能力矩阵确认升级；不自动升</div></td><td><a style="cursor:pointer;color:var(--blue)" onclick="tab='matrix';drill=['Alice',0];render()">去看 →</a></td></tr>
+ <tr><td><span class="tg m1">没进步</span></td><td>Kai Sheng：「插手次数」连续 3 周没有下降${N}<div class="sub">任何一条线连续 3 周不动，提醒带教人换个带法</div></td><td><a style="cursor:pointer;color:var(--blue)" onclick="who='Kai Sheng';tab='week';render()">去看 →</a></td></tr></table></div>
+ <div class="card"><b>和其他页面的关系</b><div class="sub" style="margin-top:4px">· 「下周只改一件事」累积起来，带进 KPI 的每月一对一，作为当月改进项的来源。<br>· 第 12 周出关考核前，评审（JM、FW）可以打开这个人的 4 条线作参考。<br>· 团队培训规划里新加坡 PM 团队的「进展」一栏，引用这里的趋势，不另外填。</div></div>`}
+render();
+</script></body></html>
