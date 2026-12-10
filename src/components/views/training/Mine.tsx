@@ -9,7 +9,7 @@ import { useLang } from '@/lib/i18n';
 import { useStore } from '../../store';
 import Markdown from '../../Markdown';
 import KbReader from '../../KbReader';
-import { TRAIN_BIZ, bizLabel, stageNo, type PersonView, type StageView, type StepView } from '@/lib/train';
+import { INDEPENDENT, TRAIN_BIZ, bizLabel, stageNo, type Course, type PersonView, type StageView, type StepView } from '@/lib/train';
 import { biSplit } from '@/lib/train068';
 import { NoviceBoard } from './Exit068';
 import { MyCoach } from '../../Coach080';
@@ -297,6 +297,77 @@ export function PersonHeader({ v }: { v: PersonView }) {
   );
 }
 
+/* REQ-083:原来 PM 在「能力矩阵」里看自己那一行(各业务到了哪一级),矩阵只给 PD / BD 以后挪到这里,只读。
+   还在新人期的人,下面的关卡里本来就列着每个业务的级别,不重复显示。 */
+function MyLevels({ levels }: { levels: Record<string, number> }) {
+  const { lang, t } = useLang();
+  return (
+    <div className="panel" style={{ padding: '12px 16px' }} data-testid="my-levels">
+      <div style={{ display: 'flex', gap: 8, alignItems: 'baseline', flexWrap: 'wrap', marginBottom: 8 }}>
+        <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--navy900)' }}>{t('我的业务级别', 'My service levels')}</span>
+        <span style={{ fontSize: 11.5, color: 'var(--text2)' }}>{t('只读', 'Read-only')}</span>
+      </div>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        {TRAIN_BIZ.map((bz) => (
+          <span key={bz.key} data-testid="my-level" data-biz={bz.key} style={{ display: 'inline-flex', gap: 6, alignItems: 'center', padding: '5px 10px', border: '1px solid var(--border)', borderRadius: 8, fontSize: 12.5 }}>
+            <span className="bdot" style={{ background: bz.color }} />{lang === 'zh' ? bz.zh : bz.en}<LvBadge v={levels[bz.key] || 0} small />
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/* REQ-083:「6 个月课程」页签只给 PD / BD 以后,被排进名单的人在这里看自己的 —— 哪门课、每一课到没到、考核结果。只读。
+   接口只发自己参加的课和自己的记录(名单里还有谁、别人到没到都不发)。 */
+function MyCourses({ b }: { b: Bundle }) {
+  const { lang, t } = useLang();
+  const me = b.me.name;
+  const mine = b.config.courses.filter((c) => c.participants.includes(me));
+  if (!mine.length) return null;
+  const att = (c: string, l: string) => b.courses.attend.find((a) => a.course === c && a.lesson === l && a.user === me)?.status || '';
+  const exam = (c: Course): [string, string, string] => {
+    if (c.exam === 'auto') return (b.courses.autoLevels[c.id]?.[me] || 0) >= INDEPENDENT ? ['passed', `✓ ${t('已完成', 'Done')}`, '#0f6a48'] : ['pending', t('实体模型到「可独立」就算完成(还没到)', 'Done when Scale models reach “Independent” (not yet)'), 'var(--text2)'];
+    if (c.exam === 'none') return ['none', t('没有考核', 'No assessment'), 'var(--text2)'];
+    const rows = b.courses.exams.filter((r) => r.user === me && r.key === `course.${c.id}.exam`);
+    if (rows.some((r) => r.status === 'passed')) return ['passed', `✓ ${t('考核通过', 'Assessment passed')}`, '#0f6a48'];
+    return rows.length ? ['failed', t('考核未通过', 'Assessment not passed'), '#98342b'] : ['pending', t('待考核', 'Assessment pending'), 'var(--text2)'];
+  };
+  return (
+    <div className="panel clip" data-testid="my-courses">
+      <div className="panel-head" style={{ flexWrap: 'wrap', gap: 8, justifyContent: 'flex-start' }}>
+        <span className="panel-title">{t('我参加的课程', 'My courses')}</span>
+        <span style={{ fontSize: 11.5, color: 'var(--text2)' }}>{t('6 个月课程 · 只读;点名和考核由 PD / BD 录', '6-month courses · read-only; attendance and assessments are recorded by PD / BD')}</span>
+      </div>
+      {mine.map((c) => {
+        const [res, text, color] = exam(c);
+        return (
+          <div key={c.id} data-testid="my-course" data-id={c.id} style={{ padding: '10px 16px', borderTop: '1px solid var(--row-line)' }}>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'baseline', flexWrap: 'wrap' }}>
+              <b style={{ fontSize: 13, color: 'var(--navy900)' }}>{c.code} · {lang === 'zh' ? c.zh : c.en || c.zh}</b>
+              <div style={{ flex: 1 }} />
+              <span data-testid="my-course-exam" data-result={res} style={{ fontSize: 12.5, fontWeight: 600, color }}>{text}</span>
+            </div>
+            {c.lessons.length > 0 && (
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
+                {c.lessons.map((l) => {
+                  const s = att(c.id, l.id);
+                  return (
+                    <span key={l.id} className="badge" data-testid="my-lesson" data-lesson={l.id} data-status={s || 'none'}
+                      style={{ background: s === 'present' ? '#e6f2ec' : s === 'absent' ? '#fdecea' : 'var(--hover-bg)', color: s === 'present' ? '#0f6a48' : s === 'absent' ? '#98342b' : 'var(--text2)' }}>
+                      {lang === 'zh' ? l.zh : l.en || l.zh} · {s === 'present' ? `✓ ${t('出席', 'Present')}` : s === 'absent' ? t('缺课,待补', 'Absent, make-up due') : t('还没点名', 'Not marked yet')}
+                    </span>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 export default function MyTraining({ b, onData, legacy }: { b: Bundle; onData: (b: Bundle) => void; legacy: React.ReactNode }) {
   const { lang, t } = useLang();
   const v = b.mine;
@@ -309,6 +380,7 @@ export default function MyTraining({ b, onData, legacy }: { b: Bundle; onData: (
       <MyCoach />
       {/* REQ-081:自己的动作明细(只读;没填过的不显示) */}
       <MyActs />
+      {b.myLevels && !v?.novice && <MyLevels levels={b.myLevels} />}
       {v ? (
         <>
           <PersonHeader v={v} />
@@ -333,6 +405,7 @@ export default function MyTraining({ b, onData, legacy }: { b: Bundle; onData: (
           {t('你现在不在新人期,也没有加开的业务路径。PD / BD 开始新人期、或带教人开下一级路径后,这里会出现你的关卡。', 'You are not in the induction and have no extra service tracks. Your stages appear here once PD / BD start your induction or your mentor opens a track.')}
         </div>
       )}
+      <MyCourses b={b} />
       <div className="panel clip">
         <div className="panel-head"><span className="panel-title">{t('其他培训', 'Other training')}</span><span style={{ fontSize: 11.5, color: 'var(--text2)' }}>{t('以前的培训路径,功能不变', 'Earlier training paths, unchanged')}</span></div>
         <div style={{ padding: 14 }}>{legacy}</div>

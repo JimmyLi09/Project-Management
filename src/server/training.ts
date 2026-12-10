@@ -9,9 +9,10 @@ import {
   upsertTrainingProgress, type TrainingPathRow, type TrainingProgressRow,
 } from './db';
 import {
-  BOOL_OPTIONS, grade, type QuestionKind, type QuizQuestion,
+  BOOL_OPTIONS, grade, isAssigned, type QuestionKind, type QuizQuestion,
   type TrainingPath, type TrainingProgress, type TrainingStep,
 } from '@/lib/training';
+import { canEditPath, canEditTraining, type Identity } from '@/lib/permissions';
 
 const jparse = <T,>(s: string, d: T): T => { try { return JSON.parse(s) as T; } catch { return d; } };
 const KINDS = new Set<QuestionKind>(['single', 'multi', 'bool']);
@@ -148,6 +149,48 @@ export function savePath(id: string, inp: PathInput, by: string): TrainingPath {
   };
   updateTrainingPath(row);
   return rowToPath(row);
+}
+
+/* ===== REQ-083:旧培训路径的管理只有 PD / BD(含 FW) =====
+   以前:列表把所有路径发给所有人(界面上再按「指派给谁」筛),带教人看得到自己带的人的进度,
+   Senior PM / PM Director 能取带答案的全量、能改题目。
+   现在:不是 PD / BD 的人只拿到指派给自己的路径(指派名单只留自己)和自己的进度;取全量、保存一律 403。
+   返回里原来的 mentees(带的人,给「学员进度」筛人用)没人用了,去掉了;maint 只剩 'full' / 'none'。
+   「我的培训 → 其他培训」里自己做步骤、做小测的那两条接口(progress / quiz)没有动。 */
+export class LegacyError extends Error {
+  status: number;
+  constructor(message: string, status = 403) { super(message); this.status = status; }
+}
+const NO_PATH = '培训路径不存在 / No such training path';
+const PD_ONLY = '只有 PD / BD 可以管理培训路径和题目 / Only PD / BD can manage training paths and their questions';
+
+export function listFor(user: Identity) {
+  const admin = canEditTraining(user);
+  const sees = (n: string) => admin || n === user.name;
+  const paths = allPaths().map(stripAnswers);
+  return {
+    paths: admin ? paths : paths.filter((p) => isAssigned(p, user)).map((p) => ({ ...p, assignees: p.assignees.filter((n) => n === user.name) })),
+    progress: allProgress().filter((p) => sees(p.user)),
+    attempts: attemptsOf().filter((a) => sees(a.user)),
+    admin,
+    maint: (admin ? 'full' : 'none') as 'full' | 'none',
+  };
+}
+
+/* 带正确答案的全量,只给编辑器用 —— 答案唯一的出口 */
+export function pathForEditor(user: Identity, id: string): { path: TrainingPath; quizOnly: false } {
+  const path = onePath(id);
+  if (!path) throw new LegacyError(NO_PATH, 404);
+  if (!canEditPath(user, path.adminOnly)) throw new LegacyError(PD_ONLY, 403);
+  return { path, quizOnly: false };
+}
+
+export function savePathAs(user: Identity, id: string, body: PathInput): TrainingPath {
+  const cur = onePath(id);
+  if (!cur) throw new LegacyError(NO_PATH, 404);
+  /* 现状和改后的状态都要有权限(原来就有的检查,留着) */
+  if (!canEditPath(user, cur.adminOnly) || !canEditPath(user, !!body.adminOnly)) throw new LegacyError(PD_ONLY, 403);
+  try { return savePath(id, body, user.name); } catch (e) { throw new LegacyError((e as Error).message, 400); }
 }
 
 const blank = (pathId: string, user: string): TrainingProgressRow =>

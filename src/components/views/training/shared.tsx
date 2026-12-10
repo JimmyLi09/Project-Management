@@ -30,6 +30,8 @@ export interface Bundle {
   quizInfo: QuizInfo;
   warn: { noquiz: string[]; empty: string[] };
   mine: PersonView | null;
+  /* REQ-083:自己 7 个业务的级别(只读)。原来 PM 在能力矩阵里看自己那一行,矩阵收回后放在「我的培训」;PD / BD 是 null(他们看矩阵) */
+  myLevels: Record<string, number> | null;
   myProjects: Record<'shadow' | 'assist' | 'owner', { id: string; name: string; bizs: string[] }[]>;
   people: PersonView[];
   queue: QueueItem[];

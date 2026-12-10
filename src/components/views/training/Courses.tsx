@@ -2,8 +2,10 @@
 
 /* ===== REQ-062 · 6 个月课程(技能线) =====
    和新人主线并行,不锁。学员名单 PD / BD 每门课手动选(JM 1112 确认)。
-   讲师(PD / BD 或带教人)课后点名:出席 ✓;缺课显示「待补」,补上了再点成出席。
-   考核:带教人给「通过 / 未通过」和评语(M5、M6 用讲解评分表),在「待我评估」里做;M4 = 实体模型到「可独立」。 */
+   课后点名:出席 ✓;缺课显示「待补」,补上了再点成出席。
+   考核:给「通过 / 未通过」和评语(M5、M6 用讲解评分表),在「待我评估」里做;M4 = 实体模型到「可独立」。
+   REQ-083:这一页只有 PD / BD(含 FW)—— 点名和录考核原来带教人也能做,收回了;
+   被排进名单的人在「我的培训 → 我参加的课程」里看自己的(只读,见 Mine.tsx 的 MyCourses)。 */
 import React, { useState } from 'react';
 import { useLang } from '@/lib/i18n';
 import { useGone, useStore } from '../../store';
@@ -15,7 +17,7 @@ export default function Courses({ b, onData }: { b: Bundle; onData: (b: Bundle) 
   const { lang, t } = useLang();
   const { setToast, users } = useStore();
   const admin = b.me.admin;
-  const lecturer = admin || b.me.eligible;
+  const lecturer = admin;
   const [editing, setEditing] = useState<string | null>(null);
   const [pick, setPick] = useState<string[]>([]);
   const run = async (body: Record<string, unknown>) => {
