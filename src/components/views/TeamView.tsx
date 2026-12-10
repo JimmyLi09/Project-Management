@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
-import { useStore } from '../store';
+import { useGone, useStore } from '../store';
+import { isGoneKey } from '@/lib/gone088';
 import { teamLoads } from '@/lib/alloc';
 import { projPoints, projStage } from '@/lib/project';
 import { canAssign } from '@/lib/permissions';
@@ -13,7 +14,13 @@ export default function TeamView() {
   const { projects, users, openProject, me, rulesFor } = useStore();
   const { t } = useLang();
   const [transferFrom, setTransferFrom] = useState<string | null>(null);
-  const loads = useMemo(() => teamLoads(projects, users, rulesFor), [projects, users, rulesFor]);
+  /* REQ-088: 名单以前会把项目数据里出现过的名字都算进来,已删除的账号也各占一张卡(还写着「可指派」)。
+     现在不列他们;他们名下还没转交掉的工作(取消归档的老项目、没做完的任务)合成最下面一张「已删除的账号」,没有就不出。
+     团队人数、平均负载只算真的账号。 */
+  const { gone, label: goneText } = useGone();
+  const allLoads = useMemo(() => teamLoads(projects, users, rulesFor, gone), [projects, users, rulesFor, gone]);
+  const loads = allLoads.filter((l) => !isGoneKey(l.name));
+  const left = allLoads.find((l) => isGoneKey(l.name));
   const pms = loads.filter((l) => l.isPM);
   const prod = loads.filter((l) => !l.isPM);
 
@@ -57,7 +64,7 @@ export default function TeamView() {
               const busy = loadPct >= 85;
               const loadLabel = overCap ? t('超载', 'Overloaded') : busy ? t('较满', 'Busy') : loadPct >= 70 ? t('较满', 'Busy') : t('可用', 'Available');
               return (
-                <div key={m.name} className="panel" style={{ padding: 20, ...(overCap ? { boxShadow: 'inset 0 0 0 1.5px #e7a19b' } : {}) }}>
+                <div key={m.name} className="panel" data-testid="team-card" data-name={m.name} style={{ padding: 20, ...(overCap ? { boxShadow: 'inset 0 0 0 1.5px #e7a19b' } : {}) }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 13, marginBottom: 16 }}>
                     <Avatar name={m.name} size={42} />
                     <div style={{ flex: 1, minWidth: 0 }}>
@@ -108,6 +115,25 @@ export default function TeamView() {
           </div>
         </div>
       ))}
+      {left && (
+        <div style={{ marginBottom: 26 }} data-testid="team-gone">
+          <div className="section-label">{goneText}</div>
+          <div className="panel" style={{ padding: 20 }}>
+            <div style={{ fontSize: 12.5, color: 'var(--text2)', marginBottom: 12 }}>
+              {t('这些项目的负责人或没做完的任务还挂在已经删除的账号名下，请到项目里改给别人。', 'These projects still have a lead or open tasks under deleted accounts. Open each project and reassign them.')}
+            </div>
+            <div style={{ display: 'flex', gap: 22, marginBottom: 14 }}>
+              <div><div className="tnum" style={{ fontSize: 20, fontWeight: 600, color: 'var(--navy900)' }} data-testid="team-gone-projects">{left.activeProjects.length}</div><div style={{ fontSize: 11, color: 'var(--text2)' }}>{t('进行中项目', 'Active projects')}</div></div>
+              <div><div className="tnum" style={{ fontSize: 20, fontWeight: 600, color: 'var(--navy900)' }} data-testid="team-gone-tasks">{left.openTasks}</div><div style={{ fontSize: 11, color: 'var(--text2)' }}>{t('未完成任务', 'Open tasks')}</div></div>
+            </div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+              {left.activeProjects.map((p) => (
+                <span key={p.id} className="svc-chip" style={{ cursor: 'pointer', padding: '4px 9px', fontSize: 11.5 }} onClick={() => openProject(p.id)}>{p.name}</span>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
       {transferFrom && <TransferModal from={transferFrom} onClose={() => setTransferFrom(null)} />}
     </>
   );

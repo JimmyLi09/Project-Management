@@ -6,7 +6,8 @@
    考核:带教人给「通过 / 未通过」和评语(M5、M6 用讲解评分表),在「待我评估」里做;M4 = 实体模型到「可独立」。 */
 import React, { useState } from 'react';
 import { useLang } from '@/lib/i18n';
-import { useStore } from '../../store';
+import { useGone, useStore } from '../../store';
+import { liveOnly } from '@/lib/gone088';
 import { INDEPENDENT, type Course } from '@/lib/train';
 import { card, td, th, trainAct, type Bundle } from './shared';
 
@@ -28,7 +29,10 @@ export default function Courses({ b, onData }: { b: Bundle; onData: (b: Bundle) 
     if (rows.some((r) => r.status === 'passed')) return 'passed';
     return rows.length ? 'failed' : '';
   };
-  const visibleRows = (c: Course) => c.participants.filter((n) => lecturer || n === b.me.name || b.me.mentees.includes(n));
+  /* REQ-088: 账号已删除的学员不再列在名单里(点名、考核的记录还在库里;存着的名单不改) */
+  const { gone } = useGone();
+  const listed = (c: Course) => liveOnly(c.participants, gone);
+  const visibleRows = (c: Course) => listed(c).filter((n) => lecturer || n === b.me.name || b.me.mentees.includes(n));
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -45,7 +49,7 @@ export default function Courses({ b, onData }: { b: Bundle; onData: (b: Bundle) 
                 {c.exam === 'pass' ? t(' + 考核(通过 / 未通过)', ' + assessment (pass / fail)') : c.exam === 'rubric' ? t(' + 考核(讲解评分表)', ' + assessment (presentation rubric)') : c.exam === 'auto' ? t('不单独打分:实体模型到「可独立」就算完成', 'No separate score: done when Scale models reach “Independent”') : ''}
               </span>
               <div style={{ flex: 1 }} />
-              {admin && editing !== c.id && <button className="btn-line sm" data-testid="course-people" onClick={() => { setEditing(c.id); setPick(c.participants); }}>{t('学员名单', 'Participants')} ({c.participants.length})</button>}
+              {admin && editing !== c.id && <button className="btn-line sm" data-testid="course-people" onClick={() => { setEditing(c.id); setPick(c.participants); }}>{t('学员名单', 'Participants')} ({listed(c).length})</button>}
             </div>
             {editing === c.id && (
               <div style={{ padding: '10px 16px', display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', background: '#fbf3e6' }}>

@@ -1,16 +1,14 @@
 'use client';
 
 import React, { useMemo } from 'react';
-import { useStore } from '../store';
+import { useGone, useStore } from '../store';
 import { allOverdue, overdueItems, projPoints, projStage } from '@/lib/project';
 import { workflowMetrics } from '@/lib/metrics';
 import { STAGES } from '@/lib/templates';
 import { useLang } from '@/lib/i18n';
 import { Avatar, Drill } from '../ui';
-import { isUnassignedName, UNASSIGNED_PM, type Focus } from '@/lib/focus';
-
-/* 「(未指派)」那一行在 byPM 里用这个内部标记当 key,渲染时再换成译文 */
-const UNASSIGNED = UNASSIGNED_PM;
+import { isUnassignedName, type Focus } from '@/lib/focus';
+import { GONE_LABEL, isGoneKey, pmStats, type PmStat } from '@/lib/gone088';
 
 const idsFocus = (ids: string[], label: string, labelEn: string): Focus => ({ kind: 'ids', ids, label, labelEn });
 
@@ -24,23 +22,11 @@ export default function StatsView() {
   const live = useMemo(() => projects.filter((p) => !p.archived), [projects]);
   const pct = (r: number | null) => (r == null ? '—' : `${Math.round(r * 100)}%`);
   const rateColor = (r: number | null) => (r == null ? 'var(--text2)' : r >= 0.9 ? 'var(--success)' : r >= 0.7 ? 'var(--warning)' : 'var(--danger)');
-  const byPM: Record<string, { count: number; pts: number; active: number }> = {};
-  let totalPts = 0;
-  live.forEach((p) => {
-    const pts = projPoints(p, rulesFor(p.created));   // REQ-038
-    totalPts += pts;
-    /* 0922 变更单:「(未指派)」这一行点开也得过滤得出来,所以存内部标记而不是
-       译好的文字 —— 文字会跟着语言变,当 key 用迟早对不上。 */
-    const owners = p.owners && p.owners.length ? p.owners : [UNASSIGNED];
-    owners.forEach((n) => {
-      byPM[n] = byPM[n] || { count: 0, pts: 0, active: 0 };
-      byPM[n].count++;
-      byPM[n].pts += pts;
-      const st = projStage(p);
-      if (st !== 'invoice' && st !== 'complete') byPM[n].active++;
-    });
-  });
-  const rows = Object.entries(byPM).sort((a, b) => b[1].pts - a[1].pts);
+  /* 按负责人:「(未指派)」那一行用内部标记当 key,渲染时再换成译文(0922 变更单 —— 文字会跟着语言变,当 key 用迟早对不上)。
+     REQ-088:已删除的账号不单独成行,并成一行「已删除的账号」(放最后),各列合计和原来一样;没有这类数据就没有这一行。 */
+  const { gone } = useGone();
+  const rows = useMemo(() => pmStats(live, (p) => projPoints(p, rulesFor(p.created)), gone), [live, rulesFor, gone]);
+  const totalPts = useMemo(() => live.reduce((a, p) => a + projPoints(p, rulesFor(p.created)), 0), [live, rulesFor]);   // REQ-038
   const byStage = STAGES.map((s) => [s[0], lang === 'zh' ? s[1] : s[2], live.filter((p) => projStage(p) === s[0]).length] as const);
   const activeCount = live.filter((p) => { const st = projStage(p); return st !== 'invoice' && st !== 'complete'; }).length;
   /* 逾期阶段数是「条」,点开看的是「个项目」—— 两个数不一样,所以下钻的可点性
@@ -53,8 +39,11 @@ export default function StatsView() {
   const zhOf = (s: { zh: string }) => s.zh;
   const enOf = (s: { en: string }) => s.en;
   const seeList = t('查看这些项目', 'See these projects');
-  const pmFocus = (name: string, active?: boolean): Focus => ({ kind: 'pm', name, active });
-  const pmName = (n: string) => (isUnassignedName(n) ? t('(未指派)', '(unassigned)') : n);
+  /* 「已删除的账号」那一行点开 = 这几个人名下的项目(按 id 列,不按名字) */
+  const pmFocus = (r: PmStat, active?: boolean): Focus => (isGoneKey(r.key)
+    ? idsFocus(active ? r.activeIds : r.ids, GONE_LABEL[0] + (active ? ' · 进行中' : ''), GONE_LABEL[1] + (active ? ' · active' : ''))
+    : { kind: 'pm', name: r.key, active });
+  const pmName = (n: string) => (isUnassignedName(n) ? t('(未指派)', '(unassigned)') : isGoneKey(n) ? t(GONE_LABEL[0], GONE_LABEL[1]) : n);
 
   const cell: React.CSSProperties = { padding: '12px 22px', borderTop: '1px solid var(--row-line)', fontSize: 13 };
   const th: React.CSSProperties = { padding: '12px 22px', fontSize: 11, fontWeight: 700, letterSpacing: '.04em', textTransform: 'uppercase', color: 'var(--text2)', background: 'var(--hover-bg)', textAlign: 'left' };
@@ -82,24 +71,28 @@ export default function StatsView() {
             <tbody>
               <tr><th style={th}>PM</th><th style={{ ...th, textAlign: 'right' }}>{t('项目数', 'Projects')}</th><th style={{ ...th, textAlign: 'right' }}>{t('进行中', 'Active')}</th><th style={{ ...th, textAlign: 'right' }}>{t('积分', 'Points')}</th></tr>
               {rows.length === 0 && <tr><td style={{ ...cell, color: 'var(--text2)' }} colSpan={4}>{t('暂无数据', 'No data yet')}</td></tr>}
-              {rows.map(([n, v]) => (
-                <tr key={n}>
-                  <td style={cell}>
-                    <Drill enabled={v.count > 0} title={seeList} onClick={drill(pmFocus(n))} style={{ display: 'inline-flex', alignItems: 'center', gap: 9 }}>
-                      <Avatar name={pmName(n)} size={24} />{pmName(n)}
+              {rows.map((v) => {
+                const n = v.key, isGone = isGoneKey(n);
+                return (
+                <tr key={n} data-testid={isGone ? 'stats-pm-gone' : 'stats-pm-row'} data-pm={pmName(n)} data-count={v.count} data-active={v.active} data-pts={v.pts}
+                  title={isGone ? t('已经删除的账号名下的项目，合在一行', 'Projects still under deleted accounts, in one row') : undefined}>
+                  <td style={{ ...cell, ...(isGone ? { color: 'var(--text2)' } : {}) }}>
+                    <Drill enabled={v.count > 0} title={seeList} onClick={drill(pmFocus(v))} style={{ display: 'inline-flex', alignItems: 'center', gap: 9 }}>
+                      {!isGone && <Avatar name={pmName(n)} size={24} />}{pmName(n)}
                     </Drill>
                   </td>
                   <td style={{ ...cell, textAlign: 'right' }} className="tnum">
-                    <Drill enabled={v.count > 0} title={seeList} onClick={drill(pmFocus(n))}>{v.count}</Drill>
+                    <Drill enabled={v.count > 0} title={seeList} onClick={drill(pmFocus(v))}>{v.count}</Drill>
                   </td>
                   <td style={{ ...cell, textAlign: 'right' }} className="tnum">
-                    <Drill enabled={v.active > 0} title={seeList} onClick={drill(pmFocus(n, true))}>{v.active}</Drill>
+                    <Drill enabled={v.active > 0} title={seeList} onClick={drill(pmFocus(v, true))}>{v.active}</Drill>
                   </td>
                   <td style={{ ...cell, textAlign: 'right', fontWeight: 600 }} className="tnum">
-                    <Drill enabled={v.count > 0} title={seeList} onClick={drill(pmFocus(n))}>{v.pts}</Drill>
+                    <Drill enabled={v.count > 0} title={seeList} onClick={drill(pmFocus(v))}>{v.pts}</Drill>
                   </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>

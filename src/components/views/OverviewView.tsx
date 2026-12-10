@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
-import { useStore } from '../store';
+import { useGone, useStore } from '../store';
+import { isGoneKey } from '@/lib/gone088';
 import {
   fmtDate, isMyProject, overdueItems, pkgStart, pkgSuffix, planDates, projectHealth, projStage,
   schedProgress, staleInfo, todayMid,
@@ -100,7 +101,9 @@ export default function OverviewView() {
     return items.slice(0, 5);
   }, [projects, me, lang, t, wk.byPid]);
 
-  const loads = useMemo(() => teamLoads(projects, users, rulesFor).slice(0, 5), [projects, users, rulesFor]);
+  /* REQ-088: 已删除的账号不进这张表(合并的那条只在「团队负载」页出) */
+  const { gone } = useGone();
+  const loads = useMemo(() => teamLoads(projects, users, rulesFor, gone).filter((l) => !isGoneKey(l.name)).slice(0, 5), [projects, users, rulesFor, gone]);
   const boardList = [...active].sort((a, b) => b.created - a.created).slice(0, 6);
 
   return (

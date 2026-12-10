@@ -16,6 +16,7 @@
    拿不到时间(老数据)→ since 不填,界面上不显示天数。 */
 import type { Project, User } from './types';
 import { awaitingPayment } from './project';
+import { GONE, GONE_LABEL } from './gone088';
 
 export type WaitsOn = 'sales' | 'pdbd' | 'pm' | 'finance';
 export type StepKey = 'handover' | 'assignPm' | 'accept' | 'submit' | 'approve' | 'verify' | 'invoice' | 'payment';
@@ -114,11 +115,13 @@ export function waitDays(since: number | undefined, now = Date.now()): number | 
 /* ---------- 「等别人 · 我可以代办」(只有 PD / BD)---------- */
 export interface WaitGroup { key: string; waitsOn: WaitsOn; name: string; nameEn: string }
 /* 按等的人分组:等所有 Sales 的步骤 → 「Sales」一组;Finance 同理;PM 的步骤 → 那位 PM(提交完成包按负责 PM 归) */
-export function groupOf(s: WorkflowStep): WaitGroup {
+/* REQ-088:等的那位 PM 是已删除的账号 → 并进「已删除的账号」一组(key = pm:GONE) */
+export function groupOf(s: WorkflowStep, gone?: ReadonlySet<string>): WaitGroup {
   if (s.waitsOn === 'sales') return { key: 'role:sales', waitsOn: 'sales', name: 'Sales', nameEn: 'Sales' };
   if (s.waitsOn === 'finance') return { key: 'role:finance', waitsOn: 'finance', name: 'Finance', nameEn: 'Finance' };
   if (s.waitsOn === 'pdbd') return { key: 'role:pdbd', waitsOn: 'pdbd', name: 'PD / BD', nameEn: 'PD / BD' };
   const who = s.who[0] || '—';
+  if (gone && gone.has(who)) return { key: `pm:${GONE}`, waitsOn: 'pm', name: GONE_LABEL[0], nameEn: GONE_LABEL[1] };
   return { key: `pm:${who}`, waitsOn: 'pm', name: who, nameEn: who };
 }
 /* PD / BD 自己能不能「代办」这一步(只决定显不显示「代办」按钮;动作本身照旧由服务端判权限)。

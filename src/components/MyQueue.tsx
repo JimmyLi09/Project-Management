@@ -9,7 +9,8 @@
    · 我的待办里的「PD 提醒你」:对方做完这一步或者 7 天后自动消失。
    能不能做某一步的权限一个字没改:这里只决定显示在谁名下,动作照旧走原来的按钮和服务端判断。 */
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { useStore, useWho } from './store';
+import { useGone, useStore, useWho } from './store';
+import { GONE } from '@/lib/gone088';
 import { useLang } from '@/lib/i18n';
 import { canSeeWorkflow, isFull } from '@/lib/permissions';
 import {
@@ -127,19 +128,21 @@ export function WaitingOnOthers() {
   const [openGroup, setOpenGroup] = useState<string | null>(null);
   const [busy, setBusy] = useState('');
   useEffect(() => { setOpen(readOpen()); }, []);
+  /* REQ-088: 等的那位 PM 是已删除的账号 → 并进「已删除的账号」一组(提醒发不到人,所以只留「代办」) */
+  const { gone } = useGone();
   const groups = useMemo(() => {
     const now = Date.now();
     const m = new Map<string, { g: WaitGroup; items: { p: Project; s: WorkflowStep; d: number | null }[] }>();
     projects.forEach((p) => {
       const s = workflowStep(p);
       if (!s || s.waitsOn === 'pdbd' || (s.waitsOn === 'pm' && s.who.includes(me.name))) return;   // 在等 PD / BD 的、在等我自己的 → 在「等我处理」里
-      const g = groupOf(s);
+      const g = groupOf(s, gone);
       const e = m.get(g.key) || { g, items: [] };
       e.items.push({ p, s, d: waitDays(s.since, now) });
       m.set(g.key, e);
     });
     return [...m.values()].map((e) => ({ ...e, items: e.items.sort(byDays) })).sort((a, b) => b.items.length - a.items.length);
-  }, [projects, me.name]);
+  }, [projects, me.name, gone]);
   if (!isFull(me)) return null;
   const total = groups.reduce((n, g) => n + g.items.length, 0);
   const toggle = () => { const v = !open; setOpen(v); try { localStorage.setItem(OPEN_KEY, v ? '1' : '0'); } catch { /* 本机存不了就算了 */ } };
@@ -162,12 +165,14 @@ export function WaitingOnOthers() {
         const [tag, bg, fg] = roleTag(g);
         const late = items.filter((x) => x.d != null && x.d >= rules.lateDays).length;
         const counts = [...new Set(items.map((x) => x.s.key))].map((k) => { const s = items.find((x) => x.s.key === k)!.s; return `${lang === 'zh' ? s.label : s.labelEn} ${items.filter((x) => x.s.key === k).length}`; }).join(' · ');
-        const name = g.waitsOn === 'pm' ? who(g.name) : lang === 'zh' ? g.name : g.nameEn;
+        const isGone = g.key === `pm:${GONE}`;
+        const gid = isGone ? 'pm:gone' : g.key;
+        const name = g.waitsOn === 'pm' && !isGone ? who(g.name) : lang === 'zh' ? g.name : g.nameEn;
         const isOpen = openGroup === g.key;
         return (
-          <div key={g.key} data-testid={`queue-group-${g.key}`}>
+          <div key={g.key} data-testid={`queue-group-${gid}`}>
             <div className="row-hover" style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '11px 22px', borderTop: '1px solid var(--row-line)', cursor: 'pointer' }}
-              onClick={() => setOpenGroup(isOpen ? null : g.key)} data-testid={`queue-group-head-${g.key}`}>
+              onClick={() => setOpenGroup(isOpen ? null : g.key)} data-testid={`queue-group-head-${gid}`}>
               <span className="badge" style={{ background: bg, color: fg, fontWeight: 600 }}>{tag}</span>
               <b style={{ minWidth: 110, fontSize: 13 }}>{name}</b>
               <span style={{ flex: 1, fontSize: 12, color: 'var(--text2)' }} data-testid="queue-group-counts">{counts}</span>
@@ -182,9 +187,9 @@ export function WaitingOnOthers() {
                   <Ell style={{ flex: 1, fontSize: 13 }}>{p.name}</Ell>
                   <span style={{ fontSize: 12, color: 'var(--text2)', whiteSpace: 'nowrap' }}>{daysText(d, t)}</span>
                   <LateTag d={d} late={rules.lateDays} t={t} />
-                  <button className="btn-line sm" data-testid={`nudge-btn-${p.id}`} disabled={sent || busy === `${p.id}:${s.key}`}
+                  {!isGone && <button className="btn-line sm" data-testid={`nudge-btn-${p.id}`} disabled={sent || busy === `${p.id}:${s.key}`}
                     title={sent ? t('24 小时内只能提醒一次', 'One reminder per 24 hours') : t('在对方「我的待办」里加一条提醒（不发邮件）', 'Adds a reminder to their My Tasks (no email)')}
-                    onClick={() => doNudge(p, s, name)}>{sent ? t('今天已提醒', 'Reminded today') : t('提醒', 'Remind')}</button>
+                    onClick={() => doNudge(p, s, name)}>{sent ? t('今天已提醒', 'Reminded today') : t('提醒', 'Remind')}</button>}
                   {canProxy(s) && <button className="btn-line sm" data-testid={`proxy-btn-${p.id}`} onClick={() => openStep(p, s)}>{t('代办', 'Do it')}</button>}
                 </div>
               );

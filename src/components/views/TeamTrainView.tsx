@@ -7,7 +7,7 @@
    数据从 /api/team-training 拿,操作 POST 同一个接口。 */
 import React, { useCallback, useEffect, useState } from 'react';
 import { useLang } from '@/lib/i18n';
-import { useStore } from '../store';
+import { useGone, useStore, useWho } from '../store';
 import {
   ALL, BLOCKS, METRICS, REQ_STATUS, audienceText, blockName, monthLabel, monthsOfQuarter, planWhen, quarterLabel, shiftMonth, shiftQuarter,
   type Block, type FbState, type Member, type MetricKey, type TpAlert, type TpBriefing, type TpFeedback, type TpPlan, type TpRequest, type TpRules, type TpTodo,
@@ -109,7 +109,11 @@ function BlockPanel({ b, block, run }: { b: TpBundle; block: Block; run: (body: 
   const [fbMonth, setFbMonth] = useState<string | null>(null);
   const [fb, setFb] = useState({ did: '', effect: '', issues: '', next: '' });
   const owner = v.owner || t('还没指定', 'not set');
-  const name = (id: string) => { const m = v.members.find((x) => x.id === id); return m ? (lang === 'zh' ? m.zh : m.en) : id; };
+  /* REQ-088: 计划里「对象」「参加」是记录,账号已删除的人名字照旧,后面标「（已删除）」(新加坡这一块按账号;深圳按组,不受影响) */
+  const who = useWho();
+  const { gone } = useGone();
+  const shown: Member[] = block === 'sg' ? [...v.members, ...[...gone].filter((n) => !v.members.some((m) => m.id === n)).map((n) => ({ id: n, zh: who(n), en: who(n) }))] : v.members;
+  const name = (id: string) => { const m = shown.find((x) => x.id === id); return m ? (lang === 'zh' ? m.zh : m.en) : id; };
   const metric = (k: MetricKey) => METRICS[block].find((m) => m.key === k)!;
   const planOk = (d: PlanDraft, needContent = true) => d.audience.length > 0 && (!needContent || !!d.content.trim());
   const fbOk = !!(fb.did.trim() && fb.effect.trim() && fb.issues.trim() && fb.next.trim());
@@ -251,7 +255,7 @@ function BlockPanel({ b, block, run }: { b: TpBundle; block: Block; run: (body: 
                   <tr data-testid="tp-plan" data-id={p.id} data-status={p.status} data-from={p.requestId || ''}>
                     <td style={{ ...td, whiteSpace: 'nowrap', fontWeight: 600 }}>{planWhen(p, lang)}</td>
                     <td style={{ ...td, minWidth: 220 }}>{p.content}{p.requestId ? <span style={{ fontSize: 11.5, color: 'var(--text2)' }}> · {t('来自要求', 'from a request')}</span> : null}</td>
-                    <td style={td} data-testid="tp-plan-audience">{audienceText(p, v.members, lang)}</td>
+                    <td style={td} data-testid="tp-plan-audience">{audienceText(p, shown, lang)}</td>
                     <td style={{ ...td, minWidth: 150 }}>
                       {p.status === 'done'
                         ? <><span className="badge" style={{ background: '#e6f2ec', color: GREEN, fontWeight: 600 }}>✓ {t('已完成', 'Done')}</span><div style={{ fontSize: 11.5, color: 'var(--text2)', marginTop: 3 }} data-testid="tp-plan-attended">{t('参加:', 'Attended: ')}{p.attended.map(name).join(lang === 'zh' ? '、' : ', ')}</div></>

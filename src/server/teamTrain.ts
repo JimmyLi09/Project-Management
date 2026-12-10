@@ -17,6 +17,7 @@ import {
   type Block, type Member, type MetricKey, type TpBriefing, type TpData, type TpFeedback, type TpPlan, type TpRequest, type TpRules,
 } from '@/lib/teamTrain';
 import { localDay } from '@/lib/localDate';
+import { goneNames } from '@/lib/gone088';
 import type { Project } from '@/lib/types';
 
 type Db = Database.Database;
@@ -240,11 +241,13 @@ export function bundleTp(d: Db, me: TpMe, o: { quarter?: string; now: number; pr
   const admin = isAdmin(me);
   const owns = BLOCKS.map((b) => b.key).filter((b) => isOwner(rules, b, me.name));
   const users = d.prepare('SELECT name, role FROM users WHERE disabled = 0 AND deleted_at = 0 ORDER BY id').all() as { name: string; role: string }[];
+  const gone = goneNames(d.prepare('SELECT name, deleted_at AS deletedAt FROM users').all() as { name: string; deletedAt: number }[]);
   const blocks = Object.fromEntries(BLOCKS.map((b) => {
     const members = membersOf(rules, b.key, people);
     const plans = sortPlans(data.plans.filter((p) => p.block === b.key && months.has(p.month)));
-    /* 进展里也列出已经不在名单里、但计划里出现过的人(离职 / 改角色) */
-    const extraIds = [...new Set(plans.flatMap((p) => [...p.audience, ...p.attended]))].filter((id) => id !== ALL && !members.some((m) => m.id === id));
+    /* 进展里也列出已经不在名单里、但计划里出现过的人(停用 / 改角色)。
+       REQ-088:账号已经删除的不列(每场计划里「对象」「谁参加了」的记录照旧);深圳那一块按组,不是账号,不受影响 */
+    const extraIds = [...new Set(plans.flatMap((p) => [...p.audience, ...p.attended]))].filter((id) => id !== ALL && !members.some((m) => m.id === id) && !(b.key === 'sg' && gone.has(id)));
     const all = [...members, ...extraIds.map((id) => ({ id, zh: id, en: id }))];
     return [b.key, {
       owner: rules.owners[b.key],

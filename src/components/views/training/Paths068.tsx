@@ -6,7 +6,8 @@
    - 带教人和评审人名单(空 = 默认规则) */
 import React, { useState } from 'react';
 import { useLang } from '@/lib/i18n';
-import { useStore } from '../../store';
+import { useGone, useStore } from '../../store';
+import { liveOnly } from '@/lib/gone088';
 import Markdown from '../../Markdown';
 import { TRAIN_BIZ_KEYS, bizLabel } from '@/lib/train';
 import { BANK_SETS, bankKeyOf, examTotal } from '@/lib/train068';
@@ -230,6 +231,8 @@ export function ContentCard({ b, admin, save }: { b: Bundle; admin: boolean; sav
 export function AssessorsCard({ b, admin, save }: { b: Bundle; admin: boolean; save: Save }) {
   const { t } = useLang();
   const cur = b.config.assessors;
+  /* REQ-088: 名单里账号已删除的人不显示(他们本来也已经不能打分);存着的名单不改 */
+  const { gone } = useGone();
   const [edit, setEdit] = useState(false);
   const [d, setD] = useState<Assessors>(cur);
   const people = b.users.filter((u) => u.role !== 'viewer');
@@ -257,7 +260,7 @@ export function AssessorsCard({ b, admin, save }: { b: Bundle; admin: boolean; s
             const on = d[k].includes(u.name);
             return <button key={u.name} className={`chip ${on ? 'active' : ''}`} data-testid="assessor-chip" data-name={u.name} data-on={on ? '1' : '0'}
               onClick={() => setD({ ...d, [k]: on ? d[k].filter((n) => n !== u.name) : [...d[k], u.name] })}>{u.name}</button>;
-          }) : cur[k].length ? cur[k].map((n) => <span key={n} className="badge" style={{ background: 'var(--hover-bg)', color: 'var(--text)' }} data-testid="assessor-name">{n}</span>)
+          }) : liveOnly(cur[k], gone).length ? liveOnly(cur[k], gone).map((n) => <span key={n} className="badge" style={{ background: 'var(--hover-bg)', color: 'var(--text)' }} data-testid="assessor-name">{n}</span>)
             : <span style={{ fontSize: 12, color: 'var(--text2)' }} data-testid="assessor-default">{t('(默认)', '(default)')}</span>}
           <span style={{ fontSize: 11.5, color: 'var(--text2)' }}>{hint}</span>
         </div>

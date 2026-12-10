@@ -6,7 +6,8 @@
    · 每月一句:总览「每月看的数」上方、KPI 看板「质量分」上方。本月到目前 + 上月(每月 1 号起固定)。点一下看这个月的延期记录明细。
    只改显示,不改流程(JM 1203)。 */
 import React, { useEffect, useMemo, useState } from 'react';
-import { useStore, useWho } from './store';
+import { useGone, useStore, useWho } from './store';
+import { isGoneKey } from '@/lib/gone088';
 import { useLang } from '@/lib/i18n';
 import { isFull } from '@/lib/permissions';
 import { groupIssues, monthRows, monthSentence, monthSummary, pmSees, stageIssues, type StageIssue } from '@/lib/overdue075';
@@ -33,7 +34,9 @@ export function OverduePanel({ active }: { active: Project[] }) {
   useEffect(() => { setByPick(readBy()); }, []);
   const by = full ? byPick : 'proj';
   const issues = useMemo(() => (full ? active : active.filter((p) => pmSees(p, me.name))).flatMap((p) => stageIssues(p)), [active, full, me.name]);
-  const groups = useMemo(() => groupIssues(issues, by), [issues, by]);
+  /* REQ-088: 按 PM 分组时,负责 PM 是已删除账号的并成一组「已删除的账号」,合计不变 */
+  const { gone, label: goneText } = useGone();
+  const groups = useMemo(() => groupIssues(issues, by, gone), [issues, by, gone]);
   if (!full && !pm) return null;
   const pick = (v: 'pm' | 'proj') => { setByPick(v); setOpen(null); try { localStorage.setItem(BY_KEY, v); } catch { /* 本机存不了就算了 */ } };
   const stageText = (x: StageIssue) => [svcName(x.svc, lang) + (pkgSuffix(x.p, x.pi) ? ' ' + pkgSuffix(x.p, x.pi) : ''), lang === 'zh' ? x.row.task : x.row.taskEn || x.row.task];
@@ -73,9 +76,9 @@ export function OverduePanel({ active }: { active: Project[] }) {
               const isOpen = open === g.key;
               return (
                 <React.Fragment key={g.key}>
-                  <tr className="row-hover" style={{ cursor: 'pointer' }} data-testid={`overdue-group-${g.key || 'none'}`} data-over={g.over} data-block={g.block}
+                  <tr className="row-hover" style={{ cursor: 'pointer' }} data-testid={`overdue-group-${isGoneKey(g.key) ? 'gone' : g.key || 'none'}`} data-over={g.over} data-block={g.block}
                     onClick={() => setOpen(isOpen ? null : g.key)}>
-                    <td style={{ ...td, fontWeight: 600 }}>{by === 'pm' ? (g.key ? who(g.key) : t('未指派', 'Unassigned')) : g.label}</td>
+                    <td style={{ ...td, fontWeight: 600 }}>{by === 'pm' ? (isGoneKey(g.key) ? goneText : g.key ? who(g.key) : t('未指派', 'Unassigned')) : g.label}</td>
                     <td style={td}>{g.over}</td>
                     <td style={td}>{g.block || '—'}</td>
                     <td style={td}>{g.maxDays != null ? t(`${g.maxDays} 天`, `${g.maxDays} d`) : '—'}</td>

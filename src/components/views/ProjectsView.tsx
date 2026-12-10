@@ -3,7 +3,8 @@
 import React, { useMemo, useState } from 'react';
 import { CONTACT_ROLES as CONTACT_ROLE_DEFS, roleBilingual } from '@/lib/contactRoles';
 import { INTERIOR_OPT_SVCS, interiorAuto } from '@/lib/interior';
-import { useStore } from '../store';
+import { useGone, useStore, useWho } from '../store';
+import { liveOnly } from '@/lib/gone088';
 import { fmtDate, isoDate, missingInvoiceRef, parseISO, projectHealth, projPoints, projStage, schedProgress } from '@/lib/project';
 import { canAssign, canCreate, canSeeModule, isArchivedFor, isScopedRole, pmLocked } from '@/lib/permissions';
 import { APPROACH_BADGE, approachProjects, approachTag } from '@/lib/approach';
@@ -51,11 +52,14 @@ export default function ProjectsView({ search = '' }: { search?: string }) {
   const arch = (p: Project) => isArchivedFor(p, me);
   const archivedCount = projects.filter(arch).length;
 
+  /* REQ-088: 这一排是把所有项目(含已归档)的负责人收集起来的。删除用户时归档项目不转交,
+     所以被删的人还在名单里 —— 去掉。他们的老项目还在:点「已归档」或搜项目名 / 人名都找得到。 */
+  const { gone } = useGone();
   const pms = useMemo(() => {
     const s = new Set<string>();
     projects.forEach((p) => (p.owners || []).forEach((n) => s.add(n)));
-    return [...s];
-  }, [projects]);
+    return liveOnly(s, gone);
+  }, [projects, gone]);
 
   const usedTypes = useMemo(() => {
     const s = new Set<string>();
@@ -235,6 +239,7 @@ export default function ProjectsView({ search = '' }: { search?: string }) {
 /* R5-1: compact card — no cover image, condensed to fit more per row */
 function CompactCard({ p, onOpen }: { p: Project; onOpen: () => void }) {
   const { lang, t } = useLang();
+  const who = useWho();
   const sp = schedProgress(p);
   const stage = projStage(p);
   const done = stage === 'complete' || stage === 'invoice';
@@ -251,7 +256,7 @@ function CompactCard({ p, onOpen }: { p: Project; onOpen: () => void }) {
             <ArchTag p={p} />{p.name}
           </Ell>
           <Ell style={{ fontSize: 11.5, color: 'var(--text2)' }}>{p.client || '—'}</Ell>
-          {teamLine(p, lang) && <div data-testid="card-team"><Ell style={{ fontSize: 11.5, color: 'var(--text2)' }}>{teamLine(p, lang)}</Ell></div>}
+          {teamLine(p, lang, who) && <div data-testid="card-team"><Ell style={{ fontSize: 11.5, color: 'var(--text2)' }}>{teamLine(p, lang, who)}</Ell></div>}
           <InvTag p={p} />
         </div>
         <Pill m={HM[h]} />
@@ -262,7 +267,7 @@ function CompactCard({ p, onOpen }: { p: Project; onOpen: () => void }) {
       </div>
       <ProgressBar pct={sp.pct} color={svcColor(p.services[0])} />
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 11.5, color: 'var(--text2)' }}>
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>{pm ? <Avatar name={pm} size={20} /> : null}{pm || t('未指派', 'No PM')}</span>
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>{pm ? <Avatar name={pm} size={20} /> : null}<span data-testid="card-pm">{pm ? who(pm) : t('未指派', 'No PM')}</span></span>
         <span className="tnum">{del ? fmtDate(del).slice(0, 6) : '—'}</span>
       </div>
     </div>
@@ -277,6 +282,7 @@ const HEALTH_ORDER: Record<string, number> = { completed: 0, ontrack: 1, watch: 
 
 function ProjectList({ list, onOpen }: { list: Project[]; onOpen: (id: string) => void }) {
   const { lang, t } = useLang();
+  const who = useWho();
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 } | null>(null);
   const th: React.CSSProperties = { padding: '11px 16px', fontSize: 11, fontWeight: 700, letterSpacing: '.04em', textTransform: 'uppercase', color: 'var(--text2)', textAlign: 'left', whiteSpace: 'nowrap' };
   const cols = '2fr 1.4fr 90px 120px 1.1fr 96px 96px';
@@ -346,14 +352,14 @@ function ProjectList({ list, onOpen }: { list: Project[]; onOpen: (id: string) =
                 <ArchTag p={p} />{p.name}
               </Ell>
               <Ell style={{ fontSize: 11.5, color: 'var(--text2)' }}>{p.client || '—'}</Ell>
-              {teamLine(p, lang) && <div data-testid="list-team"><Ell style={{ fontSize: 11.5, color: 'var(--text2)' }}>{teamLine(p, lang)}</Ell></div>}
+              {teamLine(p, lang, who) && <div data-testid="list-team"><Ell style={{ fontSize: 11.5, color: 'var(--text2)' }}>{teamLine(p, lang, who)}</Ell></div>}
               <InvTag p={p} />
             </div>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, minWidth: 0 }}>
               {p.services.slice(0, 2).map((k) => <span key={k} className="svc-chip" style={{ color: svcColor(k), fontSize: 10.5 }}>{svcName(k, lang)}</span>)}
               {p.services.length > 2 && <span className="svc-chip" style={{ fontSize: 10.5 }}>+{p.services.length - 2}</span>}
             </div>
-            <div>{pm ? <Avatar name={pm} size={26} title={pm} /> : <span style={{ fontSize: 12, color: '#b6bfc9' }}>—</span>}</div>
+            <div data-testid="list-pm" data-pm={pm ? who(pm) : ''}>{pm ? <Avatar name={pm} size={26} title={who(pm)} /> : <span style={{ fontSize: 12, color: '#b6bfc9' }}>—</span>}</div>
             <div style={{ fontSize: 12.5, color: 'var(--text2)' }}>{stageLabel}</div>
             <div><ProgressBar pct={sp.pct} color={svcColor(p.services[0])} /></div>
             <div className="tnum" style={{ fontSize: 12.5, color: del && del < new Date() && !done ? 'var(--danger)' : 'var(--text)', fontWeight: 600 }}>{del ? fmtDate(del).slice(0, 6) : '—'}</div>
@@ -391,6 +397,7 @@ function coverOf(p: Project): string {
 
 function ProjectCard({ p, onOpen }: { p: Project; onOpen: () => void }) {
   const { lang, t } = useLang();
+  const who = useWho();
   const sp = schedProgress(p);
   const stage = projStage(p);
   const done = stage === 'complete' || stage === 'invoice';
@@ -421,7 +428,7 @@ function ProjectCard({ p, onOpen }: { p: Project; onOpen: () => void }) {
         <div>
           <div style={{ fontSize: 16, fontWeight: 600, color: 'var(--navy900)' }}><ArchTag p={p} />{p.name}</div>
           <div style={{ fontSize: 12.5, color: 'var(--text2)', marginTop: 2 }}>{p.client || '—'}</div>
-          {teamLine(p, lang) && <div style={{ fontSize: 12, color: 'var(--text2)', marginTop: 2 }} data-testid="card-team">{teamLine(p, lang)}</div>}
+          {teamLine(p, lang, who) && <div style={{ fontSize: 12, color: 'var(--text2)', marginTop: 2 }} data-testid="card-team">{teamLine(p, lang, who)}</div>}
           <InvTag p={p} />
         </div>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
@@ -429,7 +436,7 @@ function ProjectCard({ p, onOpen }: { p: Project; onOpen: () => void }) {
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
           {pm ? <Avatar name={pm} size={26} /> : null}
-          <span style={{ fontSize: 12.5, color: 'var(--text2)' }}>{pm || t('未指派 PM', 'No PM assigned')} · {stageLabel}</span>
+          <span style={{ fontSize: 12.5, color: 'var(--text2)' }} data-testid="card-pm">{pm ? who(pm) : t('未指派 PM', 'No PM assigned')} · {stageLabel}</span>
         </div>
         <ProgressBar pct={sp.pct} color={svcColor(p.services[0])} />
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderTop: '1px solid var(--row-line)', paddingTop: 12, marginTop: 2 }}>

@@ -7,7 +7,8 @@
    状态都是服务端算好的(PersonView.exit),这里只显示;前置条件差一项,三项考核的按钮是灰的,接口也拦(409)。 */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useLang } from '@/lib/i18n';
-import { useStore } from '../../store';
+import { useGone, useStore } from '../../store';
+import { liveOnly } from '@/lib/gone088';
 import Markdown from '../../Markdown';
 import { TRAIN_BIZ, bizLabel, rubricResult, stageNo, type Assess, type PersonView, type StageView } from '@/lib/train';
 import { biSplit, examTotal, retroResult, type ExitView, type ItemState } from '@/lib/train068';
@@ -365,6 +366,7 @@ const itemText = (s: ItemState, t: (zh: string, en: string) => string): [string,
 
 export function ExitPanel({ v, b, mentor, run, onData }: { v: PersonView; b: Bundle; mentor?: boolean; run: (b: Record<string, unknown>) => Promise<boolean>; onData: (b: Bundle) => void }) {
   const { lang, t } = useLang();
+  const { gone } = useGone();
   const x = v.exit as ExitView;
   const [exam, setExam] = useState(false);
   const [note, setNote] = useState<Record<string, string>>({});
@@ -384,8 +386,10 @@ export function ExitPanel({ v, b, mentor, run, onData }: { v: PersonView; b: Bun
     );
   };
   const q = b.exitQueue.find((e) => e.user === v.user && e.kind === 'case');
-  const caseWho = b.config.assessors.case.length ? b.config.assessors.case.join(' + ') : t(`${cfg.case.reviewers} 位 PD / BD`, `${cfg.case.reviewers} of PD / BD`);
-  const retroWho = b.config.assessors.retro.length ? b.config.assessors.retro.join(' / ') : t('带教人或 PD / BD', 'Mentor or PD / BD');
+  /* REQ-088: 评审名单里账号已删除的人不写出来 */
+  const caseList = liveOnly(b.config.assessors.case, gone), retroList = liveOnly(b.config.assessors.retro, gone);
+  const caseWho = caseList.length ? caseList.join(' + ') : t(`${cfg.case.reviewers} 位 PD / BD`, `${cfg.case.reviewers} of PD / BD`);
+  const retroWho = retroList.length ? retroList.join(' / ') : t('带教人或 PD / BD', 'Mentor or PD / BD');
   const book = (item: 'case' | 'retro', s: ItemState) => mine && (s === 'locked' || s === 'todo' || s === 'failed') && (
     <div style={{ display: 'flex', gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
       <input className="in sm" style={{ flex: 1, minWidth: 220 }} disabled={s === 'locked'} value={note[item] || ''} onChange={(e) => setNote({ ...note, [item]: e.target.value })}

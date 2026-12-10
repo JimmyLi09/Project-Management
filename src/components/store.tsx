@@ -17,6 +17,7 @@ import { defaultPermTable, sanitizePermTable, setPermSource, type PermTable } fr
 import { setJobFormatSource, type JobFormatMap } from '@/lib/jobFormat';
 import { formalProjects, isClosedApproach } from '@/lib/approach';
 import { useLang } from '@/lib/i18n';
+import { goneLabel, goneNames, isGoneKey } from '@/lib/gone088';
 
 export interface View {
   name: 'overview' | 'projects' | 'team' | 'mytasks' | 'dupdate' | 'stats' | 'contacts' | 'finance' | 'registers' | 'avhome' | 'avconfig' | 'avcostquote' | 'avlibrary' | 'avinquiry' | 'ledingest' | 'ledstudio' | 'prjstudio' | 'elvstudio' | 'pvstudio' | 'avcost' | 'avquote' | 'avcases' | 'avprices' | 'users' | 'templates' | 'rules' | 'knowledge' | 'training' | 'teamtrain' | 'kpi' | 'project';
@@ -497,4 +498,17 @@ export function useWho(): (name: string | undefined | null) => string {
     const live = new Set(allUsers.filter((u) => !u.deletedAt).map((u) => u.name));
     return (name) => (name && deleted.has(name) && !live.has(name) ? name + tag : name || '');
   }, [allUsers, tag]);
+}
+
+/* REQ-088: 选人 / 按人筛选 / 按人汇总的地方用这个。
+   gone = 已删除账号的名字(收集项目数据里的名字时把它们去掉,或并成一行);
+   name(k) = 合并行的 key 换成「已删除的账号」,其他名字原样。 */
+export function useGone(): { gone: ReadonlySet<string>; label: string; name: (k: string) => string } {
+  const { allUsers } = useStore();
+  const { lang } = useLang();
+  return useMemo(() => {
+    const gone = goneNames(allUsers);
+    const label = goneLabel(lang);
+    return { gone, label, name: (k: string) => (isGoneKey(k) ? label : k) };
+  }, [allUsers, lang]);
 }

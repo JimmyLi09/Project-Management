@@ -25,6 +25,7 @@ import { clean as cleanLegacy } from './training';
 import { isApproach } from '@/lib/approach';
 import { recentQuarterPoints } from '@/lib/kpi';
 import { localDay } from '@/lib/localDate';
+import { goneNames } from '@/lib/gone088';
 import { pointRulesFor } from './kpiRules';
 import type { Project, User } from '@/lib/types';
 
@@ -88,6 +89,7 @@ export function bundle(user: Pick<User, 'name' | 'role'>, now = Date.now()) {
   const me = meOf(d, user);
   const cfg = getConfig(d);
   const users = trainUsers(d);
+  const gone = goneNames(users.map((u) => ({ name: u.name, deletedAt: u.deleted ? 1 : 0 })));   // REQ-088
   const people = matrixPeople(d, users);
   const visible = new Set(visibleNames(me, people));
   const projects = listProjects();
@@ -125,7 +127,7 @@ export function bundle(user: Pick<User, 'name' | 'role'>, now = Date.now()) {
   for (const c of cfg.courses) {
     if (c.exam !== 'pass' && c.exam !== 'rubric') continue;
     for (const n of c.participants) {
-      if (!canReview(me, n)) continue;
+      if (gone.has(n) || !canReview(me, n)) continue;   // REQ-088: 账号已删除的学员不进「待我评估」
       const key = `course.${c.id}.exam`;
       if (courseExams.some((r) => r.user === n && r.key === key && r.status === 'passed')) continue;
       const allIn = c.lessons.every((l) => attend.some((a) => a.course === c.id && a.lesson === l.id && a.user === n && a.status === 'present'));
@@ -134,7 +136,8 @@ export function bundle(user: Pick<User, 'name' | 'role'>, now = Date.now()) {
   }
   /* REQ-068:出关考核里已约、等我打分的综合案例演练 / 实战复盘(评审不一定是带教人,所以单独查) */
   const rvUsers = reviewerUsers(d);
-  const booked = (d.prepare("SELECT * FROM tr_assess WHERE key IN ('exit.case', 'exit.retro') AND status = 'booked' ORDER BY at, id").all() as Record<string, unknown>[]).map(rowToAssess);
+  const booked = (d.prepare("SELECT * FROM tr_assess WHERE key IN ('exit.case', 'exit.retro') AND status = 'booked' ORDER BY at, id").all() as Record<string, unknown>[]).map(rowToAssess)
+    .filter((a) => !gone.has(a.user));   // REQ-088: 账号已删除的人约过的考核不再等人打分(记录还在)
   const panels = listPanel(d, booked.filter((a) => a.key === CASE_KEY).map((a) => a.id));
   const exitQ: { user: string; id: number; kind: string; scored: string[]; need: number; mode: string; names: string[] }[] = [];
   for (const a of booked) {

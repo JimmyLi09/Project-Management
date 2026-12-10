@@ -8,6 +8,7 @@ import type { DelayRec, DelayReason, Project, ScheduleRow } from './types';
 import { overdueItems, pkgStart, planDates, riskKey, todayMid } from './project';
 import { DELAY_REASONS, liveDelays } from './delays';
 import { KB_BIZ, bizOfSvc, type KbBiz } from './bizMap';
+import { foldGone } from './gone088';
 
 export interface StageIssue { p: Project; pi: number; idx: number; row: ScheduleRow; kind: 'over' | 'block'; days: number | null; svc: string }
 
@@ -42,9 +43,10 @@ export function stageCounts(projects: Project[]) {
 /* 面板的分组:按 PM(负责 PM = owners[0])或按项目;按逾期阶段数从多到少 */
 export interface IssueGroup { key: string; label: string; over: number; block: number; maxDays: number | null; projects: number; pm: string; items: StageIssue[] }
 export const leadPm = (p: Project) => (p.owners || [])[0] || '';
-export function groupIssues(issues: StageIssue[], by: 'pm' | 'proj'): IssueGroup[] {
+/* REQ-088:按 PM 分组时,负责 PM 是已删除账号的并成一组(key = GONE),各列的合计不变;按项目分组不受影响 */
+export function groupIssues(issues: StageIssue[], by: 'pm' | 'proj', gone?: ReadonlySet<string>): IssueGroup[] {
   const m = new Map<string, StageIssue[]>();
-  issues.forEach((x) => { const k = by === 'pm' ? leadPm(x.p) : x.p.id; m.set(k, [...(m.get(k) || []), x]); });
+  issues.forEach((x) => { const k = by === 'pm' ? foldGone(leadPm(x.p), gone) : x.p.id; m.set(k, [...(m.get(k) || []), x]); });
   return [...m.entries()].map(([key, items]) => {
     const ds = items.filter((x) => x.days != null).map((x) => x.days as number);
     return {
