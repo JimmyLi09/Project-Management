@@ -7,15 +7,17 @@
 import React, { useMemo, useState } from 'react';
 import { useLang } from '@/lib/i18n';
 import { useStore } from '../../store';
-import { ASSIST, LEVELS, TRAIN_BIZ, TRAIN_BIZ_KEYS, bizLabel, rubricResult, stageNo } from '@/lib/train';
+import { ASSIST, LEVELS, TRAIN_BIZ, TRAIN_BIZ_KEYS, bizLabel, stageNo } from '@/lib/train';
 import type { ProbAlert } from '@/lib/train068';
 import Markdown from '../../Markdown';
 import { StageDetail, StageGrid, PersonHeader } from './Mine';
 import { NoviceBoard, RubricXForm } from './Exit068';
 import { CoachPeek } from '../../Coach080';
-import { findStep, fmtDay, stageLabel, trainAct, type Bundle, type QueueItem } from './shared';
+import { ScoreForm, findStep, fmtDay, stageLabel, trainAct, type Bundle, type QueueItem } from './shared';
 import { AddPersonModal } from './Positions085';
 import { BizModal } from './Biz086';
+import { ExtraBlock } from './Extra087';
+import { EXTRA_KIND_NAME } from '@/lib/extra087';
 
 const ADD_BIZ = '__add__';   // REQ-086:「选业务」下拉里的「+ 添加业务…」
 
@@ -55,36 +57,6 @@ function ProbationRow({ a, run }: { a: ProbAlert; run: (body: Record<string, unk
           <span style={{ fontSize: 11.5, color: 'var(--text2)' }}>{t('只在培训里记录;账号要停用请到「用户与权限」。', 'Recorded in training only; disable the account under Users & permissions if needed.')}</span>
         </div>
       )}
-    </div>
-  );
-}
-
-function ScoreForm({ items, pass, onSubmit }: { items: { zh: string; en: string }[]; pass: { avg: number; min: number }; onSubmit: (scores: { s: number; c: string }[], comment: string) => void }) {
-  const { lang, t } = useLang();
-  const [sc, setSc] = useState<{ s: number; c: string }[]>(items.map(() => ({ s: 0, c: '' })));
-  const [comment, setComment] = useState('');
-  const r = rubricResult(sc.map((x) => x.s), pass);
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 8 }} data-testid="score-form">
-      {items.map((it, i) => (
-        <div key={i} style={{ display: 'grid', gridTemplateColumns: '1fr 90px 1fr', gap: 8, alignItems: 'center' }}>
-          <span style={{ fontSize: 12.5 }}>{lang === 'zh' ? it.zh : it.en || it.zh}</span>
-          <select className="in sm" value={sc[i].s || ''} data-testid="score-item" data-i={i} onChange={(e) => setSc(sc.map((x, k) => (k === i ? { ...x, s: Number(e.target.value) } : x)))}>
-            <option value="">—</option>
-            {[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}</option>)}
-          </select>
-          <input className="in sm" value={sc[i].c} placeholder={t('这一项的评语(选填)', 'Comment on this item (optional)')} onChange={(e) => setSc(sc.map((x, k) => (k === i ? { ...x, c: e.target.value } : x)))} />
-        </div>
-      ))}
-      <input className="in sm" value={comment} onChange={(e) => setComment(e.target.value)} placeholder={t('总评(选填)', 'Overall comment (optional)')} />
-      <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-        {r.valid && <span data-testid="score-preview" style={{ fontSize: 12.5, fontWeight: 700, color: r.passed ? '#0f6a48' : '#98342b' }}>
-          {t('平均', 'Average')} {(Math.round(r.avg * 10) / 10).toFixed(1)} · {r.passed ? t('通过', 'Pass') : t('未通过', 'Not passed')}
-          <span style={{ fontWeight: 400, color: 'var(--text2)' }}> ({t(`平均 ≥ ${pass.avg} 且没有一项低于 ${pass.min}`, `average ≥ ${pass.avg} and no item below ${pass.min}`)})</span>
-        </span>}
-        <div style={{ flex: 1 }} />
-        <button className="btn-navy sm" disabled={!r.valid} data-testid="score-submit" onClick={() => onSubmit(sc, comment)}>{t('提交评分', 'Submit scores')}</button>
-      </div>
     </div>
   );
 }
@@ -225,12 +197,22 @@ export default function Review({ b, onData }: { b: Bundle; onData: (b: Bundle) =
       </div>
 
       <div className="panel clip" data-testid="overdue-list">
-        <div className="panel-head"><span className="panel-title">{t('超过建议时间', 'Past the suggested date')} ({b.overdue.length})</span><span style={{ fontSize: 11.5, color: 'var(--text2)' }}>{t('只提醒,不自动判不通过;学员在「我的培训」里也看得到', 'A reminder only — nothing fails automatically; learners see it in My training too')}</span></div>
-        {b.overdue.length === 0 && <div style={{ padding: 18, fontSize: 12.5, color: 'var(--text2)' }}>{t('没有超时的关。', 'Nothing overdue.')}</div>}
+        <div className="panel-head"><span className="panel-title">{t('超过建议时间', 'Past the suggested date')} ({b.overdue.length + (b.extraLate || []).length})</span><span style={{ fontSize: 11.5, color: 'var(--text2)' }}>{t('只提醒,不自动判不通过;学员在「我的培训」里也看得到', 'A reminder only — nothing fails automatically; learners see it in My training too')}</span></div>
+        {b.overdue.length === 0 && !(b.extraLate || []).length && <div style={{ padding: 18, fontSize: 12.5, color: 'var(--text2)' }}>{t('没有超时的关。', 'Nothing overdue.')}</div>}
         {b.overdue.map((o) => (
           <div key={o.user + o.stage} data-testid="overdue-row" style={{ display: 'flex', gap: 10, padding: '10px 18px', borderTop: '1px solid var(--row-line)', fontSize: 13, alignItems: 'center' }}>
             <b>{o.user}</b><span>{lang === 'zh' ? `关 ${stageNo(o.sid)} · ${o.title.zh}` : `Stage ${stageNo(o.sid)} · ${o.title.en || o.title.zh}`}{o.track !== 'main' ? ` · ${bizLabel(o.track, lang)}` : ''}</span>
             <div style={{ flex: 1 }} />
+            <span className="badge" style={{ background: '#fdecea', color: '#98342b' }}>{t(`已超 ${o.days} 天`, `${o.days} days late`)}</span>
+          </div>
+        ))}
+        {/* REQ-087:额外培训内容超过建议完成日期的(只提醒;完成了就不在这里) */}
+        {(b.extraLate || []).map((o) => (
+          <div key={`x${o.id}`} data-testid="overdue-extra" data-id={o.id} data-user={o.user} style={{ display: 'flex', gap: 10, padding: '10px 18px', borderTop: '1px solid var(--row-line)', fontSize: 13, alignItems: 'center' }}>
+            <b>{o.user}</b><span>{t('额外培训内容', 'Extra item')} · {EXTRA_KIND_NAME[o.kind][lang]} · {o.text}</span>
+            <span style={{ fontSize: 11.5, color: 'var(--text2)' }}>{t(`建议 ${o.due} 前完成`, `suggested by ${o.due}`)}</span>
+            <div style={{ flex: 1 }} />
+            <button className="btn-line sm" data-testid="overdue-extra-open" onClick={() => { setWho(o.user); setSel(null); }}>{t('去看', 'Open')}</button>
             <span className="badge" style={{ background: '#fdecea', color: '#98342b' }}>{t(`已超 ${o.days} 天`, `${o.days} days late`)}</span>
           </div>
         ))}
@@ -265,6 +247,8 @@ export default function Review({ b, onData }: { b: Bundle; onData: (b: Bundle) =
             {/* REQ-080:评审时看这个人每周带教的 4 张趋势图(只有带教人、PD / BD 拿得到数据) */}
             <CoachPeek user={person.user} />
           </div>
+          {/* REQ-087:只给这个人加的额外培训内容(不影响过关) */}
+          <ExtraBlock b={b} user={person.user} onData={onData} />
           {person.novice
             ? <NoviceBoard v={person} b={b} sel={cur?.key || null} onSel={setSel} mentor onData={onData} detail={cur ? <StageDetail v={person} s={cur} b={b} readOnly onData={onData} /> : null} />
             : <StageGrid v={person} sel={cur?.key || null} onSel={setSel} />}

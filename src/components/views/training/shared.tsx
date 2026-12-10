@@ -1,13 +1,14 @@
 'use client';
 
 /* ===== REQ-062 · 新人培训页面的公共部分:数据类型、取数 / 提交、小组件 ===== */
-import React from 'react';
+import React, { useState } from 'react';
 import { useLang } from '@/lib/i18n';
 import {
-  LEVELS, STEP_KINDS, bizLabel, lvName, stageNo,
+  LEVELS, STEP_KINDS, bizLabel, lvName, rubricResult, stageNo,
   type Assess, type PersonView, type PromoItem, type StageView, type StepView, type TrainConfig, type QuizInfo,
 } from '@/lib/train';
 import type { ProbAlert } from '@/lib/train068';
+import type { ExtraItem, ExtraLate } from '@/lib/extra087';
 
 export interface TUserLite { name: string; role: string; pmLevel?: string; eligible: boolean }
 /* REQ-085:职位清单。key、名字谁都有;可当带教人、下一级、区间、谁在用、晋级条件填了没有只给 PD / BD(「管理职位」用) */
@@ -32,6 +33,10 @@ export interface Bundle {
   /* REQ-068:各题库现在几题;到第 N 周还没出关的人(只给 PD / BD);已约的综合案例演练(谁打过分了) */
   bank: Record<string, number>;
   probation: ProbAlert[];
+  /* REQ-087:额外培训内容 —— 我能管的人的(PD / BD:名单里所有人;带教人:带的人)、超过建议完成日期的、我自己的 */
+  extras: ExtraItem[];
+  extraLate: ExtraLate[];
+  myExtras: ExtraItem[];
   exitQueue: { user: string; id: number; kind: string; scored: string[]; need: number; mode: string; names: string[] }[];
   quizInfo: QuizInfo;
   warn: { noquiz: string[]; empty: string[] };
@@ -150,3 +155,34 @@ export const card: React.CSSProperties = { padding: '14px 18px' };
 export const th: React.CSSProperties = { textAlign: 'left', padding: '9px 12px', fontSize: 11.5, fontWeight: 700, color: 'var(--text2)', borderBottom: '1px solid var(--row-line)', whiteSpace: 'nowrap' };
 export const td: React.CSSProperties = { padding: '9px 12px', fontSize: 12.5, borderTop: '1px solid var(--row-line)' };
 export const fieldL: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: 5, fontSize: 12, color: 'var(--text2)', fontWeight: 600 };
+
+/* 讲解 / 模拟演练 / 课程考核的评分表(原来在 Review.tsx 里;REQ-087 额外培训内容的讲解也用它,挪到这里) */
+export function ScoreForm({ items, pass, onSubmit }: { items: { zh: string; en: string }[]; pass: { avg: number; min: number }; onSubmit: (scores: { s: number; c: string }[], comment: string) => void }) {
+  const { lang, t } = useLang();
+  const [sc, setSc] = useState<{ s: number; c: string }[]>(items.map(() => ({ s: 0, c: '' })));
+  const [comment, setComment] = useState('');
+  const r = rubricResult(sc.map((x) => x.s), pass);
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 8 }} data-testid="score-form">
+      {items.map((it, i) => (
+        <div key={i} style={{ display: 'grid', gridTemplateColumns: '1fr 90px 1fr', gap: 8, alignItems: 'center' }}>
+          <span style={{ fontSize: 12.5 }}>{lang === 'zh' ? it.zh : it.en || it.zh}</span>
+          <select className="in sm" value={sc[i].s || ''} data-testid="score-item" data-i={i} onChange={(e) => setSc(sc.map((x, k) => (k === i ? { ...x, s: Number(e.target.value) } : x)))}>
+            <option value="">—</option>
+            {[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}</option>)}
+          </select>
+          <input className="in sm" value={sc[i].c} placeholder={t('这一项的评语(选填)', 'Comment on this item (optional)')} onChange={(e) => setSc(sc.map((x, k) => (k === i ? { ...x, c: e.target.value } : x)))} />
+        </div>
+      ))}
+      <input className="in sm" value={comment} onChange={(e) => setComment(e.target.value)} placeholder={t('总评(选填)', 'Overall comment (optional)')} />
+      <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+        {r.valid && <span data-testid="score-preview" style={{ fontSize: 12.5, fontWeight: 700, color: r.passed ? '#0f6a48' : '#98342b' }}>
+          {t('平均', 'Average')} {(Math.round(r.avg * 10) / 10).toFixed(1)} · {r.passed ? t('通过', 'Pass') : t('未通过', 'Not passed')}
+          <span style={{ fontWeight: 400, color: 'var(--text2)' }}> ({t(`平均 ≥ ${pass.avg} 且没有一项低于 ${pass.min}`, `average ≥ ${pass.avg} and no item below ${pass.min}`)})</span>
+        </span>}
+        <div style={{ flex: 1 }} />
+        <button className="btn-navy sm" disabled={!r.valid} data-testid="score-submit" onClick={() => onSubmit(sc, comment)}>{t('提交评分', 'Submit scores')}</button>
+      </div>
+    </div>
+  );
+}
