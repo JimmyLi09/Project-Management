@@ -12,6 +12,8 @@ import Markdown from '../../Markdown';
 import { TRAIN_BIZ_KEYS, bizLabel } from '@/lib/train';
 import { BANK_SETS, bankKeyOf, examTotal } from '@/lib/train068';
 import type { Assessors, ExitCfg, RubricX, TModule } from '@/lib/train068cfg';
+import { G_BANK_NAME } from '@/lib/train084';
+import { BankBackups, BankUploadButtons } from './BankUpload';
 import { card, fieldL, td, th, trainAct, type Bundle } from './shared';
 
 type Save = (part: string, v: unknown) => Promise<boolean>;
@@ -30,7 +32,10 @@ export function ExitCard({ b, admin, save, onQuiz, onData }: { b: Bundle; admin:
       <input className="in sm" type="number" min={min} max={max} step={step} style={{ width: 110 }} value={d[k]} data-testid={`exit-${k}`} onChange={(e) => setD({ ...d, [k]: Number(e.target.value) })} />
     </label>
   );
-  const setName = (s: string) => (s === 'G' ? t('通用规则(只用于综合笔试)', 'General rules (written exam only)') : bizLabel(s, lang));
+  const setName = (s: string) => (s === 'G' ? t(G_BANK_NAME.zh, G_BANK_NAME.en) : bizLabel(s, lang));
+  /* REQ-084:上传 / 恢复之后重新取一遍培训数据,下面「最近一次上传前的版本」也跟着刷新 */
+  const [bakTick, setBakTick] = useState(0);
+  const refresh = async () => { const r = await fetch('/api/train'); if (r.ok) onData(await r.json()); setBakTick((x) => x + 1); };
   async function importBank() {
     const r = await trainAct({ op: 'importBank' });
     if (!r.ok) { setToast(r.error); return; }
@@ -79,6 +84,7 @@ export function ExitCard({ b, admin, save, onQuiz, onData }: { b: Bundle; admin:
         <b style={{ fontSize: 12.5 }}>{t('题库', 'Question banks')}</b>
         <span style={{ fontSize: 11.5, color: 'var(--text2)' }}>{t('业务题库 = 关 2 的小测验(每个业务 8 题),也是综合笔试的题源', 'Service banks are the stage-2 quizzes (8 questions each) and also feed the written exam')}</span>
         <div style={{ flex: 1 }} />
+        {admin && <BankUploadButtons onSaved={refresh} />}
         {admin && <button className={allEmpty ? 'btn-navy sm' : 'btn-line sm'} data-testid="bank-import" onClick={importBank} title={t('已经有题的那一份不动', 'Banks that already have questions are left alone')}>⬇ {t('导入题库(68 题)', 'Import the bank (68 questions)')}</button>}
       </div>
       <div style={{ overflowX: 'auto' }}>
@@ -99,6 +105,7 @@ export function ExitCard({ b, admin, save, onQuiz, onData }: { b: Bundle; admin:
           </tbody>
         </table>
       </div>
+      {admin && <BankBackups tick={`${bakTick}|${Object.entries(b.quizInfo).map(([k, v]) => `${k}:${v.n}`).join(',')}`} onRestored={refresh} />}
     </div>
   );
 }
