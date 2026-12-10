@@ -18,7 +18,7 @@ import { migrateProject050, report050, type Mig050Entry } from '@/lib/mig050';
 import { hw053, migrateProject053, report053, type Mig053Entry } from '@/lib/mig053';
 import { closeUserSessions, ensureUsageTables, pruneUsage } from './usageStore';
 import { ensureKb061, importMapIfMissing } from './kbStore';
-import { ensure062, ensure068, ensure084, prefillPmLevels, rename068, seed062 } from './trainStore';
+import { ensure062, ensure068, ensure084, ensure085, prefillPmLevels, rename068, seed062 } from './trainStore';
 import { ensure069, markSince069, rename069 } from './teamTrain';
 import { ensure070, markSince070, migratePromo070, rename070 } from './kpi070store';
 import { ensure074, rename074 } from './nudges';
@@ -1096,6 +1096,8 @@ function migrateSchema(d: Database.Database) {
   ensure082(d);
   /* REQ-084:题库用 Excel 上传 —— 只加一张备份表 tr_quiz_bak(每份题库被上传 / 恢复改动之前的题) */
   ensure084(d);
+  /* REQ-085:职位清单(tr_config 里多一行 positions)。第一次启动写入「原来的 4 个 + Engineer」;不改任何人的职位级别 */
+  ensure085(d);
   /* REQ-037: KPI 规则。和积分规则同一套做法 —— 只增不改,带生效日。 */
   d.exec(`CREATE TABLE IF NOT EXISTS kpi_rules (
     version INTEGER PRIMARY KEY AUTOINCREMENT,

@@ -16,7 +16,7 @@ import { isWorkingDay } from '@/features/schedule-planner/domain/duration';
 import { addDays, type LocalDate } from '@/features/schedule-planner/domain/schedule';
 import { isApproach } from './approach';
 import { calDone, calSchedules, changesOf, pkgDelays } from './delays';
-import { PM_LEVEL_ORDER, type BandState, type LevelBands, type Period, type PmLevelKey } from './kpi';
+import { DEFAULT_NEXT, type BandState, type LevelBands, type Period } from './kpi';
 import { localDay } from './localDate';
 import { coversOf, gateEnforced, gateRowIdx, planSessions, type MeetingRules } from './meetings';
 import { Q_KEYS, pmRoundsScore, type QKey, type QualityRules } from './qualityRules';
@@ -247,13 +247,13 @@ export function computeQuality(inp: QInput): QRow[] {
 }
 
 /* ---------- 晋级三条件 ---------- */
-export interface PromoCheck { points: boolean | null; quality: boolean | null; matrix: boolean | null; all: boolean; next: PmLevelKey | null; need: number | null; got: { label: string; points: number }[] }
+export interface PromoCheck { points: boolean | null; quality: boolean | null; matrix: boolean | null; all: boolean; next: string | null; need: number | null; got: { label: string; points: number }[] }
 /* ① 积分连续 quarters 个(已结束的)季度达到上一级区间的下限;② 质量分 ≥ line;③ 能力矩阵达标(新人培训 → 晋级条件里的能力矩阵那几条)。
    没设级别 / 已经是最高一级 / 上一级不设区间:① = null(看不了),不提示。三项都满足只提示 PD / BD,不自动晋级。 */
-export function promoCheck(o: { level: string; bands: LevelBands; quarterPts: { label: string; points: number }[]; quality: number | null; q: Pick<QualityRules, 'line' | 'quarters'>; matrix: boolean | null }): PromoCheck {
-  const i = PM_LEVEL_ORDER.indexOf(o.level as PmLevelKey);
-  const next = i >= 0 && i < PM_LEVEL_ORDER.length - 1 ? PM_LEVEL_ORDER[i + 1] : null;
-  const band = next ? o.bands[next] : null;
+/* REQ-085:「上一级」= 这个职位在职位清单里的「下一级」(o.next;不传 = 出厂的顺序 Coordinator → PM → Senior PM → PM Director) */
+export function promoCheck(o: { level: string; bands: LevelBands; quarterPts: { label: string; points: number }[]; quality: number | null; q: Pick<QualityRules, 'line' | 'quarters'>; matrix: boolean | null; next?: Record<string, string> }): PromoCheck {
+  const next = (o.level && (o.next || DEFAULT_NEXT)[o.level]) || null;
+  const band = next ? o.bands[next] || null : null;
   const got = o.quarterPts.slice(0, o.q.quarters);
   const points = band ? got.length >= o.q.quarters && got.every((x) => x.points >= band.lo) : null;
   const quality = o.quality === null ? null : o.quality >= o.q.line;

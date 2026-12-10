@@ -13,10 +13,12 @@ import { getDb, listProjects } from './db';
 import {
   GATE_KEY, addAssess, addTrack, kbIndex, rowToAssess, allLevels, finishAssess, gateOn, getAssess, getConfig, getQuiz, isConfigPart, levelsOf, listAttend,
   promoChecks, quizInfo, reconcile, saveQuiz, savePlacement, setAttend, setConfigPart, setLevel, setMark, setMentor,
-  setNoviceStart, setPmLevel, setPromoCheck, skillLog, trainUser, trainUsers, viewOf, type TUser,
+  setNoviceStart, setPmLevel, setPromoCheck, skillLog, trainUser, trainUsers, viewOf, getPositions, type TUser,
 } from './trainStore';
+import { addPerson, addable, checkMentor, positionInfos, removable, removePerson, savePositions } from './pos085';
+import { isPosKey, promoStateOf } from '@/lib/pos085';
 import {
-  ASSIST, INDEPENDENT, TRAIN_BIZ_KEYS, canAct, isPmLevel, isTrainBiz, mentorEligible, projectBizs, promoChecklist, promoFor,
+  ASSIST, INDEPENDENT, TRAIN_BIZ_KEYS, canAct, isTrainBiz, mentorEligible, projectBizs, promoChecklist, promoFor,
   rubricResult, type Assess, type PersonView, type StepView, type TrainConfig,
 } from '@/lib/train';
 import { bizOfSvc } from '@/lib/bizMap';
@@ -44,7 +46,7 @@ export function meOf(d: Database.Database, u: Pick<User, 'name' | 'role'>): Me {
   const admin = u.role === 'director' || u.role === 'bd';
   return {
     name: u.name, role: u.role, pmLevel: row?.pmLevel || '', admin,
-    eligible: mentorEligible({ role: u.role, pmLevel: row?.pmLevel }),
+    eligible: mentorEligible({ role: u.role, pmLevel: row?.pmLevel }, getPositions(d)),   // REQ-085:按职位清单里的「可当带教人」
     mentees: all.filter((x) => x.mentor === u.name && !x.deleted).map((x) => x.name),
   };
 }
@@ -94,6 +96,7 @@ export function bundle(user: Pick<User, 'name' | 'role'>, now = Date.now()) {
   const users = trainUsers(d);
   const gone = goneNames(users.map((u) => ({ name: u.name, deletedAt: u.deleted ? 1 : 0 })));   // REQ-088
   const people = matrixPeople(d, users);
+  const positions = getPositions(d);   // REQ-085:职位清单
   const visible = new Set(visibleNames(me, people));
   const projects = listProjects();
   const view = (n: string) => viewOf(d, n, now, cfg);
@@ -165,9 +168,12 @@ export function bundle(user: Pick<User, 'name' | 'role'>, now = Date.now()) {
     const lv = Object.fromEntries(TRAIN_BIZ_KEYS.map((b) => [b, levelRows.find((r) => r.user === u.name && r.biz === b)?.level ?? 0]));
     /* REQ-068:「带教 N 名新人走完新人期」= 带的新人里已转正的 */
     const menteesDone = users.filter((x) => x.mentor === u.name).map((x) => (x.name === me.name ? myView : views.find((y) => y.user === x.name) || view(x.name))).filter((x) => x.exit?.status === 'confirmed').length;
-    const promo = promoFor(cfg, u.pmLevel);
+    const promo = promoFor(cfg, u.pmLevel, positions);
     return {
       name: u.name, role: u.role, position: u.position, pmLevel: u.pmLevel, mentor: u.mentor, noviceStart: u.noviceStart,
+      /* REQ-085:晋级条件显示什么(没选职位级别 / 这个职位没有下一级 / 还没填 / 有);能不能「移出」 */
+      promoState: promoStateOf(positions, cfg.promo, u.pmLevel),
+      removable: me.admin && removable(d, u),
       levels: lv, selected: v.selected, noviceDone: v.noviceDone, assistCount: v.assistCount, independentCount: v.independentCount,
       exit: v.exit ? { status: v.exit.status, week: v.exit.week, weeks: v.exit.weeks, overdueDays: v.exit.overdueDays, aware: v.exit.aware, at: v.exit.probation?.at ?? null } : null,
       overdueDays: Math.max(0, ...v.stages.map((s) => s.overdueDays)),
@@ -206,7 +212,8 @@ export function bundle(user: Pick<User, 'name' | 'role'>, now = Date.now()) {
   /* REQ-068:答案与评分要点只给 PD / BD、带教人、评审人;带教人名单填了就只有名单里的人能被指定 */
   const lists = cfg.assessors;
   const seeKeys = me.admin || me.mentees.length > 0 || lists.case.includes(me.name) || lists.retro.includes(me.name) || lists.mentors.includes(me.name);
-  const canMentor = (u: { name: string; role: string; pmLevel?: string }) => (lists.mentors.length ? lists.mentors.includes(u.name) : mentorEligible(u));
+  const canMentor = (u: { name: string; role: string; pmLevel?: string }) => (lists.mentors.length ? lists.mentors.includes(u.name) : mentorEligible(u, positions));
+  const inMatrix = new Set(people.map((u) => u.name));
   /* REQ-083:不是 PD / BD 的人,路径配置只给「我的培训」「待我评估」用得到的部分 ——
      自己和带的人正在走的路径(打分时按步骤找评分表)、自己参加的课程;晋级条件、带教人名单、别人的课程名单不给。
      答案和评分要点照 REQ-068 原来的规则(seeKeys / redactKeys),一个字没改。 */
@@ -235,6 +242,10 @@ export function bundle(user: Pick<User, 'name' | 'role'>, now = Date.now()) {
     courses,
     /* 指定带教人、评审人用的名单:只有 PD / BD 用得到(REQ-083) */
     users: me.admin ? users.filter((u) => !u.deleted && !u.disabled).map((u) => ({ name: u.name, role: u.role, pmLevel: u.pmLevel, eligible: canMentor(u) })) : [],
+    /* REQ-085:职位清单。名字谁都要用(显示自己的职位级别);区间、谁在用、晋级条件填了没有只给 PD / BD(「管理职位」) */
+    positions: me.admin ? positionInfos(d, cfg, users, now, positions) : positions.map((p) => ({ key: p.key, name: p.name })),
+    /* REQ-085:「+ 添加人员」能选的账号(还能用、不是 PD / BD、还不在名单里)。只给 PD / BD */
+    addable: me.admin ? addable(users, inMatrix).map((u) => ({ name: u.name, role: u.role, position: u.position, pmLevel: u.pmLevel })) : [],
   };
 }
 
@@ -473,7 +484,7 @@ export function act(user: Pick<User, 'name' | 'role'>, b: Body, now = Date.now()
       needAdmin();
       const who = s(b.user, 60);
       if (!trainUser(d, who)) throw bad('没有这个人', 'No such user');
-      if (!isPmLevel(b.level)) throw bad('PM 级别不对', 'Invalid PM level');
+      if (!isPosKey(getPositions(d), b.level)) throw bad('职位级别不对', 'Invalid position level');   // REQ-085:按职位清单
       setPmLevel(d, who, String(b.level));
       break;
     }
@@ -481,13 +492,7 @@ export function act(user: Pick<User, 'name' | 'role'>, b: Body, now = Date.now()
       needAdmin();
       const who = s(b.user, 60), mentor = s(b.mentor, 60);
       if (!trainUser(d, who)) throw bad('没有这个人', 'No such user');
-      if (mentor) {
-        if (mentor === who) throw bad('不能自己带自己', 'Cannot mentor yourself');
-        const m = trainUser(d, mentor);
-        const list = cfg.assessors.mentors;   // REQ-068:带教人名单填了,就只能指定名单里的人
-        if (list.length && (!m || m.deleted || m.disabled || !list.includes(mentor))) throw bad('带教人要在「带教人名单」里(路径与评分表 → 带教人和评审人)', 'The mentor must be on the mentor list (Paths & rubrics → Mentors and assessors)');
-        if (!m || m.deleted || m.disabled || (!list.length && !mentorEligible(m))) throw bad('带教人要是 PD / BD,或 PM 级别是 Senior PM / PM Director', 'A mentor must be PD / BD, or a Senior PM / PM Director');
-      }
+      if (mentor) checkMentor(d, cfg, who, mentor);   // REQ-085:带教人资格按职位清单里的「可当带教人」(名单规则不变)
       setMentor(d, who, mentor);
       break;
     }
@@ -496,13 +501,30 @@ export function act(user: Pick<User, 'name' | 'role'>, b: Body, now = Date.now()
       const who = s(b.user, 60);
       const u = trainUser(d, who);
       if (!u) throw bad('没有这个人', 'No such user');
-      if (u.role !== 'pm') throw bad('新人期只给 PM', 'The induction is for PMs');
+      /* REQ-085:取消「新人期只给 PM」—— 在培训名单里的人都可以(PD / BD 自己不走新人期) */
+      if (u.role === 'director' || u.role === 'bd') throw bad('PD / BD 不走新人期', 'PD / BD do not take the induction');
       if (!u.mentor) throw bad('先指定带教人', 'Assign a mentor first');
       if (u.noviceStart != null) throw bad('已经在新人期了', 'Already in the induction');
       const day = s(b.start, 10);
       const at = /^\d{4}-\d{2}-\d{2}$/.test(day) ? new Date(`${day}T00:00:00`).getTime() : now;
       setNoviceStart(d, who, at);
       touched.add(who);
+      break;
+    }
+    /* —— REQ-085:管理职位、添加人员、移出(都只有 PD / BD)—— */
+    case 'positions': {
+      needAdmin();
+      result = savePositions(d, me.name, b, now);
+      break;
+    }
+    case 'addPerson': {
+      needAdmin();
+      touched.add(addPerson(d, cfg, b, new Set(matrixPeople(d, trainUsers(d)).map((u) => u.name)), now));
+      break;
+    }
+    case 'removePerson': {
+      needAdmin();
+      removePerson(d, b, new Set(matrixPeople(d, trainUsers(d)).map((u) => u.name)));
       break;
     }
     case 'config': {

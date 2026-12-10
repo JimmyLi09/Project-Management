@@ -12,7 +12,6 @@ import {
   ALL, BLOCKS, METRICS, REQ_STATUS, audienceText, blockName, monthLabel, monthsOfQuarter, planWhen, quarterLabel, shiftMonth, shiftQuarter,
   type Block, type FbState, type Member, type MetricKey, type TpAlert, type TpBriefing, type TpFeedback, type TpPlan, type TpRequest, type TpRules, type TpTodo,
 } from '@/lib/teamTrain';
-import { PM_LEVELS } from '@/lib/train';
 
 interface BlockView {
   owner: string; ownerOff: boolean; members: Member[];
@@ -89,7 +88,7 @@ function PlanFields({ d, set, months, members, noContent }: { d: PlanDraft; set:
 
 function BlockPanel({ b, block, run }: { b: TpBundle; block: Block; run: (body: Record<string, unknown>) => Promise<boolean> }) {
   const { lang, t } = useLang();
-  const { go, setView, me } = useStore();
+  const { go, setView, me, posLabel } = useStore();
   const v = b.blocks[block];
   const mine = b.me.owns.includes(block);
   const months = [...new Set([...monthsOfQuarter(b.quarter), ...monthsOfQuarter(shiftQuarter(b.quarter, 1))])];
@@ -314,7 +313,7 @@ function BlockPanel({ b, block, run }: { b: TpBundle; block: Block; run: (body: 
                 {tr && (
                   <div style={{ fontSize: 11.5, color: 'var(--text2)', marginTop: 6 }} data-testid="tp-member-train">
                     {tr.status === 'confirmed' ? t('新人培训:已转正', 'Training: confirmed') : tr.status === 'novice' ? t(`新人培训:第 ${tr.week} / ${tr.weeks} 周 · ${tr.aware} / 7 个业务到了解`, `Training: week ${tr.week} of ${tr.weeks} · ${tr.aware} / 7 services at Aware`) : tr.status === 'ended' ? t('新人培训:试用结束', 'Training: probation ended') : t(`${tr.aware} / 7 个业务到了解`, `${tr.aware} / 7 services at Aware`)}
-                    {tr.pmLevel ? ` · ${PM_LEVELS.find((l) => l.v === tr.pmLevel)?.en || ''}` : ''}
+                    {tr.pmLevel && posLabel(tr.pmLevel) ? ` · ${posLabel(tr.pmLevel)}` : ''}
                     <button className="btn-line sm" style={{ marginLeft: 6, padding: '1px 8px' }} onClick={() => go('training')}>{t('看 →', 'Open →')}</button>
                     {/* REQ-080:每周带教的记录和趋势在「新人培训」里,这里不另外填(本人跳到「我的培训」) */}
                     <button className="btn-line sm" style={{ marginLeft: 6, padding: '1px 8px' }} data-testid="tp-member-coach"

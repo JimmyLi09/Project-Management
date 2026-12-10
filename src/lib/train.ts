@@ -6,6 +6,7 @@
 import { KB_BIZ, bizOfSvc, type KbBiz } from './bizMap';
 import { DEFAULT_ASSESSORS, DEFAULT_EXIT, DEFAULT_MODULES, ROTATION_DUE_DAY, SITE_TASKS, type Assessors, type ExitCfg, type TModule } from './train068cfg';
 import type { ExitView } from './train068';
+import { BUILTIN_POSITIONS, canMentorBy, posNext, type Position } from './pos085';
 
 export const DAY = 86_400_000;
 
@@ -42,9 +43,9 @@ export function pmLevelFromPosition(position: string): PmLevel {
   if (/\bpm\b|project manager|项目经理/.test(s)) return 'pm';
   return '';
 }
-/* 能当带教人:PD / BD,或 PM 级别是 Senior PM / PM Director */
-export const mentorEligible = (u: { role: string; pmLevel?: string }) =>
-  u.role === 'director' || u.role === 'bd' || (u.role === 'pm' && (u.pmLevel === 'senior' || u.pmLevel === 'director'));
+/* 能当带教人:PD / BD,或他的职位勾了「可当带教人」。
+   REQ-085:以前写死 PM 角色 + Senior PM / PM Director;现在按职位清单判断(不传清单 = 出厂的 4 个职位:Senior PM、PM Director 可以)。 */
+export const mentorEligible = (u: { role: string; pmLevel?: string }, positions: Position[] = BUILTIN_POSITIONS) => canMentorBy(positions, u);
 
 /* ── 业务(7 个,来自 REQ-061 的 bizMap,不含「总览」「其他业务」) ── */
 export const TRAIN_BIZ = KB_BIZ.filter((b) => b.key !== 'overview' && b.key !== 'other');
@@ -97,7 +98,7 @@ export interface Course {
 }
 export interface PromoReq { bizs: string[]; level: Lv; need: number }
 export interface Promo {
-  id: string; from: Exclude<PmLevel, ''>; to: Exclude<PmLevel, ''>;
+  id: string; from: string; to: string;   // 职位的 key(REQ-085 起不只原来的 4 个)
   matrix: PromoReq[];            // 能力矩阵条件(每条:这几个业务里至少 need 个到 level)
   mentees: number;               // 带教几名新人走完新人期
   kpi: { min: number; quarters: number } | null;   // 连续几个季度项目分值 ≥ min(REQ-063)
@@ -477,4 +478,13 @@ export function promoChecklist(p: Promo, o: { levels: Record<string, number>; me
   }
   return items;
 }
-export const promoFor = (cfg: TrainConfig, pmLevel: string) => cfg.promo.find((p) => p.from === (pmLevel || 'coord')) || null;
+/* 这个职位的晋级条件。REQ-085:
+   · 没有职位级别的人不再默认按 Coordinator 算(返回 null,页面显示「先选职位级别」);
+   · 每个有「下一级」的职位一条:to 以职位清单里的「下一级」为准;没有下一级 = 没有晋级条件。
+   不传清单 = 出厂的 4 个职位。 */
+export function promoFor(cfg: TrainConfig, pmLevel: string, positions: Position[] = BUILTIN_POSITIONS): Promo | null {
+  if (!pmLevel) return null;
+  const next = posNext(positions, pmLevel);
+  const p = next ? cfg.promo.find((x) => x.from === pmLevel) : null;
+  return p ? (p.to === next ? p : { ...p, to: next }) : null;
+}

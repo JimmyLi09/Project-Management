@@ -14,7 +14,7 @@
    函数都带 d,单元测试用内存库直接调。 */
 import type Database from 'better-sqlite3';
 import {
-  DEFAULT_COURSES_NOTE, LEVELS, PM_LEVELS, RUBRIC_KEYS, STAGE_TARGET, TRAIN_BIZ_KEYS, defaultBizStages, defaultConfig, isTrainBiz,
+  DEFAULT_COURSES_NOTE, LEVELS, RUBRIC_KEYS, STAGE_TARGET, TRAIN_BIZ_KEYS, defaultBizStages, defaultConfig, isTrainBiz,
   personView, pmLevelFromPosition, readyToPass, rotStage,
   type Assess, type Course, type KbIndex, type PersonView, type Placement, type Promo, type QuizInfo, type StageId, type StepKind,
   type TStage, type TStep, type TrainConfig, type TrainData,
@@ -22,6 +22,7 @@ import {
 import { BANK_SETS, bankKeyOf, exitView, type ExamAttempt, type ExitData, type PanelScore, type ProbStatus, type Probation } from '@/lib/train068';
 import { DEFAULT_ASSESSORS, DEFAULT_EXIT, DEFAULT_MODULES, type Assessors, type Bi, type ExitCfg, type RubricX, type TModule } from '@/lib/train068cfg';
 import type { QuizQuestion } from '@/lib/training';
+import { ENGINEER, defaultPositions, normPositions, posName, posNext, type Position } from '@/lib/pos085';
 
 type Db = Database.Database;
 const j = <T,>(s: string | null | undefined, d: T): T => { try { return s ? (JSON.parse(s) as T) : d; } catch { return d; } };
@@ -151,7 +152,8 @@ const int = (x: unknown, lo: number, hi: number, what: string) => {
   return n;
 };
 const names = (x: unknown) => [...new Set((Array.isArray(x) ? x : []).map((n) => str(n, 60)).filter(Boolean))].slice(0, 30);
-export function cleanPart(part: ConfigPart, v: unknown): unknown {
+/* positions:REQ-085 的职位清单(晋级条件的 from / to 要在清单里)。不传 = 出厂的 4 个 */
+export function cleanPart(part: ConfigPart, v: unknown, positions: Position[] = defaultPositions()): unknown {
   switch (part) {
     case 'rot': {
       const o = (v || {}) as Record<string, unknown>;
@@ -224,12 +226,19 @@ export function cleanPart(part: ConfigPart, v: unknown): unknown {
     case 'coursesNote': { const o = (v || {}) as { zh?: unknown; en?: unknown }; return { zh: str(o.zh, 300) || DEFAULT_COURSES_NOTE.zh, en: str(o.en, 300) }; }
     case 'promo': {
       const arr = Array.isArray(v) ? v : [];
-      const ok = new Set(PM_LEVELS.map((l) => l.v));
-      return arr.slice(0, 6).map((p0) => {
+      /* REQ-085:每个有「下一级」的职位一条(原来固定 3 条);from / to 是职位的 key,同一个职位只能有一条 */
+      const ok = new Set(positions.map((l) => l.key));
+      const froms = new Set<string>();
+      return arr.slice(0, 40).map((p0) => {
         const p = (p0 || {}) as Partial<Promo>;
-        if (!ok.has(p.from as never) || !ok.has(p.to as never)) throw new Error('晋级条件的级别不对 / Invalid PM levels in promotion rules');
+        const from = String(p.from);
+        if (!ok.has(from) || p.to === from) throw new Error('晋级条件的职位不对 / Invalid positions in promotion rules');
+        if (froms.has(from)) throw new Error(`「${posName(positions, from)}」有两条晋级条件,只能留一条 / “${posName(positions, from)}” has two sets of promotion rules — keep one`);
+        froms.add(from);
+        /* to 以职位清单里的「下一级」为准。这个职位现在没有下一级(条目留着不用):to 留原来的;原来指的职位已经删了就清空 */
+        const to = posNext(positions, from) || (ok.has(String(p.to)) ? String(p.to) : '');
         return {
-          id: str(p.id, 30) || `${p.from}-${p.to}`, from: p.from, to: p.to,
+          id: str(p.id, 30) || `${from}-${to}`, from, to,
           matrix: (Array.isArray(p.matrix) ? p.matrix : []).slice(0, 10).map((r) => {
             const bizs = (Array.isArray(r?.bizs) ? r.bizs : []).filter(isTrainBiz);
             const level = Math.max(1, Math.min(4, Math.round(Number(r?.level) || 3)));
@@ -244,7 +253,7 @@ export function cleanPart(part: ConfigPart, v: unknown): unknown {
   }
 }
 export function setConfigPart(d: Db, part: ConfigPart, value: unknown, by: string, now: number) {
-  const clean = cleanPart(part, value);
+  const clean = cleanPart(part, value, getPositions(d));
   const put = d.prepare('INSERT INTO tr_config (key, value, updated_at, updated_by) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at, updated_by = excluded.updated_by');
   if (part === 'biz') {
     /* REQ-068:页面交上来的 7 条业务路径里,关 2 存到 rot;biz 这一行里原来的关 2 定义原样留着(旧代码还认它) */
@@ -377,6 +386,31 @@ export function saveQuiz(d: Db, key: string, questions: QuizQuestion[], passScor
     .run(key, JSON.stringify(questions), passScore, now, by);
 }
 
+/* ── REQ-085 · 职位清单 ──
+   存在 tr_config 里 key = 'positions' 的一行(旧代码不认这个 key,读配置时会跳过)。
+   升级时只做一件事:这一行还没有 → 写入「原来的 4 个 + Engineer」。不改任何人的职位级别。 */
+export const POS_KEY = 'positions';
+export function getPositions(d: Db): Position[] {
+  const r = d.prepare('SELECT value FROM tr_config WHERE key = ?').get(POS_KEY) as { value: string } | undefined;
+  return r ? normPositions(j(r.value, [])) : defaultPositions();
+}
+export function putPositions(d: Db, list: Position[], by: string, now: number) {
+  d.prepare('INSERT INTO tr_config (key, value, updated_at, updated_by) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at, updated_by = excluded.updated_by')
+    .run(POS_KEY, JSON.stringify(list.map((p) => ({ key: p.key, name: p.name, mentor: p.mentor, next: p.next }))), now, by);
+}
+export function ensure085(d: Db, now = Date.now()): boolean {
+  if (d.prepare('SELECT 1 FROM tr_config WHERE key = ?').get(POS_KEY)) return false;
+  putPositions(d, [...defaultPositions(), { ...ENGINEER }], '系统 System', now);
+  return true;
+}
+/* 这个人有没有培训记录(级别、业务路径、勾选、评估、过关、课程、每周带教…)。有记录的人不能「移出」 */
+const RECORD_TABLES = ['skill_levels', 'skill_log', 'skill_acts', 'skill_act_log', 'skill_reqs', 'tr_tracks', 'tr_marks', 'tr_assess', 'tr_passes', 'tr_exam',
+  'tr_placement', 'tr_probation', 'tr_probation_log', 'tr_promo', 'tr_attend', 'coach_weeks', 'coach_tally', 'coach_draws', 'coach_members', 'coach_acks'];
+export function hasTrainRecords(d: Db, name: string): boolean {
+  const have = new Set((d.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[]).map((r) => r.name));
+  return RECORD_TABLES.some((t) => have.has(t) && !!d.prepare(`SELECT 1 FROM ${t} WHERE user = ? LIMIT 1`).get(name));
+}
+
 /* REQ-084 · 题库用 Excel 上传:只加一张备份表。每份题库每次被上传 / 恢复改动之前的题原样存一行(不删、不改) */
 export interface BakRow { id: number; batch: string; key: string; kind: 'append' | 'replace' | 'restore'; questions: string; had: number; n_before: number; n_after: number; file: string; at: number; by: string }
 export function ensure084(d: Db) {
@@ -477,14 +511,17 @@ export function rename068(d: Db, oldName: string, newName: string) {
   }
 }
 
-/* 三项考核都通过 → 已转正;PM 级别还空着的定为 Project Coordinator(已经有级别的不动) */
+/* 三项考核都通过 → 已转正;职位级别还空着的 PM 定为 Project Coordinator(已经有级别的不动)。
+   REQ-085:新人期不再只给 PM。不是 PM 角色的人(例如 Engineer)职位级别空着就留空,不替他定成 Coordinator —— 由 PD / BD 自己选。 */
 export function confirmIfDone(d: Db, user: string, now: number): boolean {
   const v = viewOf(d, user, now);
   if (!v.exit || v.exit.status !== 'novice' || !v.exit.allPassed) return false;
   d.transaction(() => {
-    const lv = (d.prepare('SELECT pm_level FROM users WHERE name = ?').get(user) as { pm_level: string } | undefined)?.pm_level || '';
-    setProbation(d, user, { status: 'confirmed', by: '系统 System', at: now, note: lv ? `出关考核三项通过(PM 级别保持 ${lv})` : '出关考核三项通过,定为 Project Coordinator' });
-    if (!lv) d.prepare("UPDATE users SET pm_level = 'coord' WHERE name = ? AND pm_level = ''").run(user);
+    const row = d.prepare('SELECT pm_level, role FROM users WHERE name = ?').get(user) as { pm_level: string; role: string } | undefined;
+    const lv = row?.pm_level || '', isPm = row?.role === 'pm';
+    setProbation(d, user, { status: 'confirmed', by: '系统 System', at: now,
+      note: lv ? `出关考核三项通过(职位级别保持 ${posName(getPositions(d), lv) || lv})` : isPm ? '出关考核三项通过,定为 Project Coordinator' : '出关考核三项通过(职位级别还没选,请 PD / BD 选)' });
+    if (!lv && isPm) d.prepare("UPDATE users SET pm_level = 'coord' WHERE name = ? AND pm_level = ''").run(user);
   })();
   return true;
 }

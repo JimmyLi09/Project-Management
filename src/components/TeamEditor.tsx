@@ -6,7 +6,8 @@
    4 种提示和服务端同一个函数(lib/team067 teamChecks):红 = 不能保存;黄 = 写原因后可以保存;只提醒 = 派项目限制没开。 */
 import React, { useEffect, useMemo, useState } from 'react';
 import { useLang } from '@/lib/i18n';
-import { LEVELS, PM_LEVELS, bizLabel } from '@/lib/train';
+import { useStore } from './store';
+import { LEVELS, bizLabel } from '@/lib/train';
 import { COMPLEXITIES, blocking, needsReason, teamChecks, type Complexity, type TeamCheck, type TeamRules } from '@/lib/team067';
 
 export interface TeamValue { complexity: Complexity | ''; lead: string; backup: string; reason: string }
@@ -17,7 +18,6 @@ const lvTag = (v: number, lang: 'zh' | 'en') => {
   const l = LEVELS[Math.max(0, Math.min(4, v))];
   return <span className="badge" style={{ background: l.bg, color: l.color, fontWeight: 600 }}>{lang === 'zh' ? l.zh : l.en}</span>;
 };
-const levelName = (k: string, lang: 'zh' | 'en') => PM_LEVELS.find((x) => x.v === k)?.[lang] || (lang === 'zh' ? '未设级别' : 'No level');
 
 /* 读 PM 负荷(pid 给了就不算这个项目本身) */
 export function useTeamLoad(pid: string | undefined, svcs: string[]): LoadResp | null {
@@ -47,6 +47,9 @@ export default function TeamEditor({ svcs, pid, value, onChange, load, followers
   followers?: { name: string; mode: string }[]; allowNoLead?: boolean;
 }) {
   const { lang, t } = useLang();
+  const { posLabel } = useStore();
+  /* REQ-085:职位的名字按职位清单(不只原来 4 个);上限还是按 REQ-067 的 5 格算,新加的职位落在「未设级别」那一格 */
+  const levelName = (k: string) => posLabel(k) || t('未设级别', 'No level');
   const checks = useMemo(() => checksFor(load, value, svcs, allowNoLead), [load, value, svcs, allowNoLead]);
   const set = (k: Partial<TeamValue>) => onChange({ ...value, ...k });
   if (!load) return <div style={{ fontSize: 12.5, color: 'var(--text2)' }}>{t('读取中…', 'Loading…')}</div>;
@@ -74,7 +77,7 @@ export default function TeamEditor({ svcs, pid, value, onChange, load, followers
           {value.lead && !L && <option value={value.lead}>{value.lead}</option>}
         </select>
         {L && load.bizs.map((b) => <span key={b} style={{ display: 'inline-flex', gap: 4, alignItems: 'center', fontSize: 11.5 }}>{bizLabel(b, lang)} {lvTag(L.levels[b] || 0, lang)}</span>)}
-        {L && <span style={{ fontSize: 11.5, color: 'var(--text2)' }}>{levelName(L.pmLevel, lang)}</span>}
+        {L && <span style={{ fontSize: 11.5, color: 'var(--text2)' }}>{levelName(L.pmLevel)}</span>}
       </div>
       <div style={row}>
         <span style={lab}>{t('后备 PM', 'Backup PM')}{value.complexity === 'standard' || value.complexity === 'complex' ? ' *' : ''}</span>
@@ -124,7 +127,7 @@ export default function TeamEditor({ svcs, pid, value, onChange, load, followers
             {people.filter((x) => x.role === 'pm').map((x) => (
               <tr key={x.name} data-testid="team-load-row" data-name={x.name} style={{ borderTop: '1px solid var(--row-line)', background: x.name === value.lead || x.name === value.backup ? 'var(--hover-bg)' : undefined }}>
                 <td style={{ padding: '6px 8px', fontWeight: 600 }}>{x.name}</td>
-                <td style={{ padding: '6px 8px' }}>{levelName(x.pmLevel, lang)}</td>
+                <td style={{ padding: '6px 8px' }}>{levelName(x.pmLevel)}</td>
                 {load.bizs.map((b) => <td key={b} style={{ padding: '6px 8px' }}>{lvTag(x.levels[b] || 0, lang)}</td>)}
                 <td style={{ padding: '6px 8px', color: x.complex >= x.max ? '#a8690b' : undefined }} data-testid="team-load-complex"><b>{x.complex}</b> / {x.max}</td>
                 <td style={{ padding: '6px 8px' }} data-testid="team-load-total">{x.total}</td>
