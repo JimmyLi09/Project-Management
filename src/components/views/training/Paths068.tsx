@@ -102,6 +102,18 @@ export function ExitCard({ b, admin, save, onQuiz, onData }: { b: Bundle; admin:
                 </tr>
               );
             })}
+            {/* REQ-086:PD / BD 加的业务的小测验(不进综合笔试) */}
+            {(b.config.bizx || []).flatMap((x) => (b.config.biz[x.key] || []).flatMap((st) => st.gate.filter((g) => g.kind === 'quiz').map((g) => ({ x, key: `${x.key}.${st.id}.${g.id}`, zh: g.zh, en: g.en })))).map((r) => {
+              const n = b.quizInfo[r.key]?.n || 0;
+              return (
+                <tr key={r.key} data-testid="bank-row" data-set={r.x.key} data-n={n}>
+                  <td style={td}>{lang === 'zh' ? r.zh : r.en || r.zh}{r.x.off && <span style={{ color: 'var(--text2)' }}>{t('(已停用)', ' (disabled)')}</span>}</td>
+                  <td style={{ ...td, fontWeight: 700, color: n ? 'var(--text)' : RED }} className="tnum">{n}{!n && <span style={{ fontWeight: 400 }}> · {t('还没出题', 'no questions yet')}</span>}</td>
+                  <td style={{ ...td, color: 'var(--text2)' }}>{t('不进综合笔试', 'not in the exam')}</td>
+                  <td style={{ ...td, textAlign: 'right' }}>{b.me.quiz && <button className="btn-line sm" data-testid="bank-maint" onClick={() => onQuiz(r.key)}>{t('维护题库', 'Maintain')}</button>}</td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>

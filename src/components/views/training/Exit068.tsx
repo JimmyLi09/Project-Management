@@ -10,7 +10,7 @@ import { useLang } from '@/lib/i18n';
 import { useGone, useStore } from '../../store';
 import { liveOnly } from '@/lib/gone088';
 import Markdown from '../../Markdown';
-import { TRAIN_BIZ, bizLabel, rubricResult, stageNo, type Assess, type PersonView, type StageView } from '@/lib/train';
+import { TRAIN_BIZ, bizColor, bizLabel, isTrainBiz, rubricResult, stageNo, type Assess, type PersonView, type StageView } from '@/lib/train';
 import { biSplit, examTotal, retroResult, type ExitView, type ItemState } from '@/lib/train068';
 import type { RubricX } from '@/lib/train068cfg';
 import { LvBadge, StatusTag, fmtDay, trainAct, type Bundle } from './shared';
@@ -251,11 +251,12 @@ export function PracticePanel({ v, sel, onSel }: { v: PersonView; sel: string | 
       </div>
       {v.tracks.length === 0 && <div style={{ padding: 16, fontSize: 12.5, color: 'var(--text2)' }}>{t('入职定级后,带教人选的 2 – 3 个主业务会出现在这里。', 'The 2 – 3 main services chosen at placement appear here.')}</div>}
       {v.tracks.map((biz) => {
-        const ss = v.stages.filter((s) => s.track === biz && s.sid !== 's2');
+        /* REQ-086:PD / BD 加的业务不在上面的轮岗表里,它的关 2 放在这里 */
+        const ss = v.stages.filter((s) => s.track === biz && (s.sid !== 's2' || !isTrainBiz(biz)));
         return (
           <div key={biz} data-testid="track-row" data-biz={biz} style={{ padding: '10px 14px', borderTop: '1px solid var(--row-line)' }}>
             <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 8 }}>
-              <span className="bdot" style={{ background: TRAIN_BIZ.find((b) => b.key === biz)?.color }} />
+              <span className="bdot" style={{ background: bizColor(biz) }} />
               <b style={{ fontSize: 13, color: 'var(--navy900)' }}>{bizLabel(biz, lang)}</b>
               <LvBadge v={v.levels[biz] || 0} small />
               {!v.selected.includes(biz) && <span style={{ fontSize: 11.5, color: 'var(--text2)' }}>{t('加开的业务', 'extra service')}</span>}

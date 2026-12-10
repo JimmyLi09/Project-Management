@@ -10,7 +10,7 @@
 import React, { useEffect, useState } from 'react';
 import { useLang } from '@/lib/i18n';
 import { useStore } from '../../store';
-import { LEVELS, TRAIN_BIZ, bizLabel } from '@/lib/train';
+import { LEVELS, bizLabel, bizList } from '@/lib/train';
 import { posName } from '@/lib/pos085';
 import { AddPersonModal, PositionsModal } from './Positions085';
 import { LvBadge, ScoreLine, card, fmtDay, sourceName, td, th, trainAct, type Bundle, type MatrixRow } from './shared';
@@ -113,6 +113,7 @@ export default function Matrix({ b, onData, focus }: { b: Bundle; onData: (b: Bu
   const [grid, setGrid] = useState<Record<string, number>>({});
   const [reason, setReason] = useState('');
   const rows = b.matrix || [];
+  const cols = bizList(b.config.bizx || []);   // REQ-086:7 个业务 + PD / BD 加的(停用了的这一列也留着)
   /* REQ-081:格子上的「↑ 建议 X」/「有明细」;从待办跳过来时(focus = 人:业务)直接打开那个格子 */
   const sk = useSkill();
   useEffect(() => {
@@ -120,7 +121,7 @@ export default function Matrix({ b, onData, focus }: { b: Bundle; onData: (b: Bu
     const i = focus.lastIndexOf(':');
     const row = (b.matrix || []).find((r) => r.name === (i < 0 ? focus : focus.slice(0, i)));
     const biz = i < 0 ? '' : focus.slice(i + 1);
-    if (row && TRAIN_BIZ.some((x) => x.key === biz)) setCell({ row, biz });
+    if (row && bizList(b.config.bizx || []).some((x) => x.key === biz)) setCell({ row, biz });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focus]);
   const admin = b.me.admin;
@@ -167,14 +168,18 @@ export default function Matrix({ b, onData, focus }: { b: Bundle; onData: (b: Bu
           </div>
         )}
         <div style={{ overflowX: 'auto' }}>
-          <table style={{ width: '100%', minWidth: 1280, borderCollapse: 'collapse' }} data-testid="matrix">
+          <table style={{ width: '100%', minWidth: 1280 + (cols.length - 7) * 110, borderCollapse: 'collapse' }} data-testid="matrix">
             <thead>
               <tr>
                 <th style={th}>{t('成员', 'Member')}</th>
                 <th style={th}>{t('职位级别', 'Position level')}</th>
                 <th style={th}>{t('带教人', 'Mentor')}</th>
                 <th style={th}>{t('新人期', 'Induction')}</th>
-                {TRAIN_BIZ.map((bz) => <th key={bz.key} style={{ ...th, textAlign: 'center' }}>{lang === 'zh' ? bz.zh : bz.en}</th>)}
+                {cols.map((bz) => (
+                  <th key={bz.key} style={{ ...th, textAlign: 'center', ...(bz.custom ? { background: '#f6f3ec' } : {}) }} data-testid="matrix-col" data-biz={bz.key} title={bz.custom ? t('PD / BD 加的业务', 'Added by PD / BD') : undefined}>
+                    {lang === 'zh' ? bz.zh : bz.en}{bz.off && <div style={{ fontWeight: 400, fontSize: 10.5, color: 'var(--text2)' }}>{t('已停用', 'disabled')}</div>}
+                  </th>
+                ))}
                 <th style={th} />
               </tr>
             </thead>
@@ -212,7 +217,7 @@ export default function Matrix({ b, onData, focus }: { b: Bundle; onData: (b: Bu
                             onClick={() => confirm(t(`给 ${r.name} 开始新人期?`, `Start ${r.name}'s induction?`)) && run({ op: 'startNovice', user: r.name })}>{t('开始新人期', 'Start induction')}</button>
                         : <span style={{ color: 'var(--text2)' }}>—</span>}
                   </td>
-                  {TRAIN_BIZ.map((bz) => {
+                  {cols.map((bz) => {
                     const k = `${r.name}|${bz.key}`;
                     const v = grid[k] ?? r.levels[bz.key] ?? 0;
                     return (
@@ -251,7 +256,7 @@ export default function Matrix({ b, onData, focus }: { b: Bundle; onData: (b: Bu
                   </td>
                 </tr>
               ))}
-              {rows.length === 0 && <tr><td colSpan={12} style={{ ...td, textAlign: 'center', color: 'var(--text2)' }}>{t('还没有人。', 'Nobody yet.')}</td></tr>}
+              {rows.length === 0 && <tr><td colSpan={5 + cols.length} style={{ ...td, textAlign: 'center', color: 'var(--text2)' }}>{t('还没有人。', 'Nobody yet.')}</td></tr>}
             </tbody>
           </table>
         </div>

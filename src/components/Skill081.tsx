@@ -10,7 +10,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useStore } from './store';
 import { useLang } from '@/lib/i18n';
-import { LEVELS, TRAIN_BIZ, bizLabel, lvName } from '@/lib/train';
+import { LEVELS, bizLabel, bizList, lvName } from '@/lib/train';
 import {
   ACT_LEVELS, ACT_N, ACT_TEXT_MAX, DEFAULT_SKILL_RULES, fillActs, hasActs, rulesText, suggestReason, type SkillCell, type SkillRules,
 } from '@/lib/skill081';
@@ -131,11 +131,14 @@ export function ActsPanel({ data, act, user, biz, onLevel }: { data: SkillData; 
 /* 「每周带教」页签里:这个人各业务的动作明细 */
 export function PersonActs({ user, onLevel }: { user: string; onLevel?: () => void }) {
   const { lang, t } = useLang();
+  const { trainBiz } = useStore();
   const { data, act } = useSkill();
   const [biz, setBiz] = useState('');
   const p = data?.people[user];
   if (!data || !p) return null;
-  const first = TRAIN_BIZ.find((b) => p.cells[b.key]?.suggest) || TRAIN_BIZ.find((b) => p.cells[b.key] && hasActs(p.cells[b.key].acts)) || TRAIN_BIZ[0];
+  /* REQ-086:7 个业务 + PD / BD 加的(停用了的只在有明细时出现) */
+  const BIZ = bizList(trainBiz).filter((b) => !b.off || p.cells[b.key]);
+  const first = BIZ.find((b) => p.cells[b.key]?.suggest) || BIZ.find((b) => p.cells[b.key] && hasActs(p.cells[b.key].acts)) || BIZ[0];
   const cur = biz || first.key;
   return (
     <div className="panel" style={{ padding: '14px 16px' }} data-testid="coach-acts" id="coach-acts">
@@ -144,7 +147,7 @@ export function PersonActs({ user, onLevel }: { user: string; onLevel?: () => vo
         <span style={{ fontSize: 12, color: 'var(--text2)' }}>{t('每个业务 8 个动作，点一下切换等级。达到条件时出现「建议」；带教人可以申请，PD / BD 采纳后等级才变。', '8 actions per service — click to set a level. A suggestion appears when a condition is met; the mentor can request it and the level changes once PD / BD adopt it.')}</span>
       </div>
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', margin: '10px 0 12px' }} data-testid="acts-biz">
-        {TRAIN_BIZ.map((b) => {
+        {BIZ.map((b) => {
           const c = p.cells[b.key];
           return (
             <button key={b.key} className={`chip${cur === b.key ? ' active' : ''}`} data-testid={`acts-biz-${b.key}`} data-suggest={c?.suggest ?? ''} data-req={c?.req ? '1' : '0'} onClick={() => setBiz(b.key)}>
@@ -161,11 +164,11 @@ export function PersonActs({ user, onLevel }: { user: string; onLevel?: () => vo
 /* 「我的培训」:自己的动作明细(只读;没有填过的业务不显示) */
 export function MyActs() {
   const { lang, t } = useLang();
-  const { me } = useStore();
+  const { me, trainBiz } = useStore();
   const { data, act } = useSkill();
   const p = data?.people[me.name];
   if (!data || !p) return null;
-  const bizs = TRAIN_BIZ.filter((b) => p.cells[b.key] && hasActs(p.cells[b.key].acts));
+  const bizs = bizList(trainBiz).filter((b) => p.cells[b.key] && hasActs(p.cells[b.key].acts));
   if (!bizs.length) return null;
   return (
     <div className="panel" style={{ padding: '14px 16px' }} data-testid="my-acts">

@@ -19,6 +19,7 @@ import { formalProjects, isClosedApproach } from '@/lib/approach';
 import { useLang } from '@/lib/i18n';
 import { goneLabel, goneNames, isGoneKey } from '@/lib/gone088';
 import { BUILTIN_POSITIONS, posName, type PosLite } from '@/lib/pos085';
+import { customBiz, setBizNames, type XBiz } from '@/lib/train';
 
 export interface View {
   name: 'overview' | 'projects' | 'team' | 'mytasks' | 'dupdate' | 'stats' | 'contacts' | 'finance' | 'registers' | 'avhome' | 'avconfig' | 'avcostquote' | 'avlibrary' | 'avinquiry' | 'ledingest' | 'ledstudio' | 'prjstudio' | 'elvstudio' | 'pvstudio' | 'avcost' | 'avquote' | 'avcases' | 'avprices' | 'users' | 'templates' | 'rules' | 'knowledge' | 'training' | 'teamtrain' | 'kpi' | 'project';
@@ -158,6 +159,10 @@ interface Store {
   /* REQ-085:职位清单(key、名字、下一级)。级别下拉、区间、显示某人的职位级别都用它;跟 KPI 规则一起取(refreshKpiRules) */
   positions: PosLite[];
   posLabel: (key: string) => string;
+  /* REQ-086:7 个以外加的培训业务(名字放进 lib/train 的 bizLabel;变了让用到业务名的页面重画)。
+     登录时取一次(/api/train-biz);新人培训页拿到数据时也用里面的 config.bizx 更新 */
+  trainBiz: XBiz[];
+  setTrainBiz: (list: unknown) => void;
   /* REQ-063:修改记录的上线日(YYYY-MM-DD,空 = 还没取到) */
   since063: string;
   /* REQ-070:质量分的上线日(YYYY-MM-DD)、两个开关(PM 看自己一行 / Sales 看全部)、这个人能不能进 KPI 看板(all = 全部,own = 只有自己一行,null = 不能) */
@@ -209,6 +214,16 @@ export function StoreProvider({ user, permTable: initialPerm, children }: { user
   const [since063, setSince063] = useState('');
   const [positions, setPositions] = useState<PosLite[]>(() => BUILTIN_POSITIONS.map((p) => ({ key: p.key, name: p.name, next: p.next })));
   const posLabel = useCallback((key: string) => posName(positions, key), [positions]);
+  const [trainBiz, setTrainBizState] = useState<XBiz[]>([]);
+  const setTrainBiz = useCallback((list: unknown) => {
+    setBizNames(list);
+    const next = customBiz();
+    setTrainBizState((cur) => (JSON.stringify(cur) === JSON.stringify(next) ? cur : next));
+  }, []);
+  const refreshTrainBiz = useCallback(async () => {
+    const res = await fetch('/api/train-biz').catch(() => null);
+    if (res?.ok) setTrainBiz((await res.json().catch(() => ({}))).bizx);
+  }, [setTrainBiz]);
   const [k070, setK070] = useState<{ since070: string; kpi070: { pmOwn: boolean; salesAll: boolean }; kpiScope: 'all' | 'own' | null }>({ since070: '', kpi070: { pmOwn: false, salesAll: false }, kpiScope: null });
   const [meetingRules, setMeetingRules] = useState<MeetingRules>(DEFAULT_MEETING_RULES);
   const [since064, setSince064] = useState(0);
@@ -359,10 +374,11 @@ export function StoreProvider({ user, permTable: initialPerm, children }: { user
     refreshAvDerived();
     refreshPointRules();
     refreshKpiRules();
+    refreshTrainBiz();
     /* light polling so teammates' changes appear without manual reload */
     const t = setInterval(() => { refresh(); refreshPerms(); }, 30_000);
     return () => clearInterval(t);
-  }, [refresh, refreshUsers, refreshRecordFields, refreshJobFormats, refreshAvDerived, refreshPointRules, refreshKpiRules, refreshPerms]);
+  }, [refresh, refreshUsers, refreshRecordFields, refreshJobFormats, refreshAvDerived, refreshPointRules, refreshKpiRules, refreshPerms, refreshTrainBiz]);
 
   const dispatch = useCallback((pid: string, action: ProjectAction, opts?: { onError?: (msg: string) => void }) => {
     /* v2.2 [P0-3] strict optimistic lock. Serialize per project so a user's own
@@ -490,9 +506,9 @@ export function StoreProvider({ user, permTable: initialPerm, children }: { user
     kpiRuleVersions,
     kpiRules: kpiRuleVersions.length ? kpiRulesAt(kpiRuleVersions, Date.now()) : DEFAULT_KPI_RULES,
     refreshKpiRules,
-    since063, ...k070, positions, posLabel,
+    since063, ...k070, positions, posLabel, trainBiz, setTrainBiz,
     meetingRules, since064, refreshMeetingRules, roundRules, refreshRoundRules,
-  }), [user, projects, formal, avProjects, approachOp, users, allUsers, permTable, setPermTable, view, histIdx, setView, setLedProjectId, toast, dispatch, createProject, removeProject, refresh, refreshUsers, recordFields, refreshRecordFields, jobFormats, refreshJobFormats, avDerived, refreshAvDerived, pointRuleVersions, refreshPointRules, kpiRuleVersions, refreshKpiRules, since063, k070, positions, posLabel, meetingRules, since064, refreshMeetingRules, roundRules, refreshRoundRules, ledProjectId, ledIngest, ledHandoff]);
+  }), [user, projects, formal, avProjects, approachOp, users, allUsers, permTable, setPermTable, view, histIdx, setView, setLedProjectId, toast, dispatch, createProject, removeProject, refresh, refreshUsers, recordFields, refreshRecordFields, jobFormats, refreshJobFormats, avDerived, refreshAvDerived, pointRuleVersions, refreshPointRules, kpiRuleVersions, refreshKpiRules, since063, k070, positions, posLabel, trainBiz, setTrainBiz, meetingRules, since064, refreshMeetingRules, roundRules, refreshRoundRules, ledProjectId, ledIngest, ledHandoff]);
 
   return <Ctx.Provider value={store}>{children}</Ctx.Provider>;
 }

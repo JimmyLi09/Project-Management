@@ -51,7 +51,30 @@ export const mentorEligible = (u: { role: string; pmLevel?: string }, positions:
 export const TRAIN_BIZ = KB_BIZ.filter((b) => b.key !== 'overview' && b.key !== 'other');
 export const TRAIN_BIZ_KEYS = TRAIN_BIZ.map((b) => b.key) as KbBiz[];
 export const isTrainBiz = (x: unknown): x is KbBiz => typeof x === 'string' && (TRAIN_BIZ_KEYS as string[]).includes(x);
-export const bizLabel = (k: string, lang: 'zh' | 'en') => { const b = KB_BIZ.find((x) => x.key === k); return b ? (lang === 'zh' ? b.zh : b.en) : k; };
+/* REQ-086:PD / BD 在 7 个以外加的业务(存在 tr_config 的 bizx 一行)。名字放在这里一份,bizLabel 认得出来 ——
+   服务端每次读配置时放进来,页面拿到数据时放进来。7 个业务的名字照旧来自 KB_BIZ。 */
+export interface XBiz { key: string; zh: string; en: string; off?: boolean }
+let XNAMES: XBiz[] = [];
+export function setBizNames(list: unknown) {
+  XNAMES = (Array.isArray(list) ? list : []).filter((x) => x && typeof x.key === 'string' && typeof x.zh === 'string')
+    .map((x) => ({ key: String(x.key), zh: String(x.zh), en: String(x.en || ''), ...(x.off ? { off: true } : {}) }));
+}
+export const customBiz = (): XBiz[] => XNAMES;
+export const bizLabel = (k: string, lang: 'zh' | 'en') => {
+  const b = KB_BIZ.find((x) => x.key === k);
+  if (b) return lang === 'zh' ? b.zh : b.en;
+  const x = XNAMES.find((y) => y.key === k);
+  return x ? (lang === 'zh' ? x.zh : x.en || x.zh) : k;
+};
+export const bizColor = (k: string) => KB_BIZ.find((x) => x.key === k)?.color || '#8A8478';
+/* 7 个业务 + 新加的(停用的也算:级别、已经开的路径还在) */
+export const allBizKeys = (cfg: { bizx?: XBiz[] }): string[] => [...TRAIN_BIZ_KEYS, ...(cfg.bizx || []).map((x) => x.key)];
+export const isCfgBiz = (cfg: { bizx?: XBiz[] }, k: unknown): k is string => isTrainBiz(k) || (cfg.bizx || []).some((x) => x.key === k);
+/* 页面用:7 个 + 新加的(名字、颜色),按顺序 */
+export const bizList = (list: XBiz[] = XNAMES) => [
+  ...TRAIN_BIZ.map((b) => ({ key: b.key as string, zh: b.zh, en: b.en, color: b.color, custom: false, off: false })),
+  ...list.map((x) => ({ key: x.key, zh: x.zh, en: x.en || x.zh, color: bizColor(x.key), custom: true, off: !!x.off })),
+];
 
 /* ── 关卡结构 ── */
 export type StepKind = 'self' | 'doc' | 'docset' | 'task' | 'quiz' | 'present' | 'sim' | 'placement';
@@ -74,6 +97,7 @@ export interface TStep {
   en: string;
   docId?: string;          // doc:指定文档;map = 首页流程地图那篇
   map?: boolean;
+  docIds?: string[];       // REQ-086 doc:几篇知识库文档(PD / BD 选),都打开过才能勾;一篇都没选 = 空(PD / BD 那边标红)
   biz?: string;            // docset:业务('cur' = 这条业务路径自己的业务)
   sec?: string;            // docset:板块
   rubric?: RubricKey;      // present / sim
@@ -116,6 +140,7 @@ export interface TrainConfig {
   modules: TModule[];                   // 3 个必修模块(带教人按评分表打分)
   exit: ExitCfg;                        // 出关考核:综合笔试、综合案例演练、实战复盘
   assessors: Assessors;                 // 带教人、评审人名单(空 = 默认规则)
+  bizx: XBiz[];                         // REQ-086:7 个以外加的业务(路径在 biz 里,按它们的 key)
 }
 
 /* ── 预置内容(首次启动写进库;PD / BD 之后在「路径与评分表」里改) ── */
@@ -246,6 +271,7 @@ export function defaultConfig(): TrainConfig {
     modules: JSON.parse(JSON.stringify(DEFAULT_MODULES)),
     exit: JSON.parse(JSON.stringify(DEFAULT_EXIT)),
     assessors: JSON.parse(JSON.stringify(DEFAULT_ASSESSORS)),
+    bizx: [],
   };
 }
 
@@ -310,7 +336,7 @@ export const stagesFor = (cfg: TrainConfig, track: string): TStage[] => (track =
 export const lvOf = (d: Pick<TrainData, 'levels'>, biz: string) => d.levels[biz]?.level ?? 0;
 const DONE_STEP = new Set<StepState>(['done', 'empty']);
 
-function stepView(cfg: TrainConfig, d: TrainData, st: TStep, stageKey: string, track: string, kb: KbIndex, quiz: QuizInfo, mapDocId: string | null): StepView {
+function stepView(cfg: TrainConfig, d: TrainData, st: TStep, stageKey: string, track: string, kb: KbIndex, quiz: QuizInfo, mapDocId: string | null, titles?: Record<string, string>): StepView {
   const key = stepKeyOf(stageKey, st.id);
   const history = d.assess.filter((a) => a.key === key).sort((a, b) => a.at - b.at || a.id - b.id);
   const last = history[history.length - 1];
@@ -320,6 +346,11 @@ function stepView(cfg: TrainConfig, d: TrainData, st: TStep, stageKey: string, t
     case 'self':
       return { ...base, state: d.marks[key] ? 'done' : 'todo' };
     case 'doc': {
+      if (!st.map && Array.isArray(st.docIds)) {   // REQ-086:几篇文档(知识库里已经删掉的不算)
+        const docs = st.docIds.filter((id) => !titles || id in titles).map((id) => ({ id, title: titles?.[id] || '', read: !!d.reads[id] }));
+        if (!docs.length) return { ...base, state: 'empty', docs };
+        return { ...base, state: d.marks[key] && docs.every((x) => x.read) ? 'done' : 'todo', docs };
+      }
       const id = st.map ? mapDocId : st.docId;
       return { ...base, state: d.marks[key] ? 'done' : 'todo', docs: id ? [{ id, title: '', read: !!d.reads[id] }] : [] };
     }
@@ -348,16 +379,18 @@ function stepView(cfg: TrainConfig, d: TrainData, st: TStep, stageKey: string, t
   }
 }
 
-export function personView(cfg: TrainConfig, d: TrainData, kb: KbIndex, quiz: QuizInfo, mapDocId: string | null, now: number): PersonView {
+/* titles:知识库文档的标题(REQ-086 的「读资料」几篇文档用;不传 = 不查,文档都算在) */
+export function personView(cfg: TrainConfig, d: TrainData, kb: KbIndex, quiz: QuizInfo, mapDocId: string | null, now: number, titles?: Record<string, string>): PersonView {
   const novice = d.noviceStart != null;
-  const tracks = TRAIN_BIZ_KEYS.filter((b) => d.tracks.some((t) => t.biz === b));   // 按 7 个业务的固定顺序
-  const levels = Object.fromEntries(TRAIN_BIZ_KEYS.map((b) => [b, lvOf(d, b)])) as Record<string, number>;
+  const keys = allBizKeys(cfg);   // REQ-086:7 个业务在前,新加的跟在后面
+  const tracks = keys.filter((b) => d.tracks.some((t) => t.biz === b));   // 按 7 个业务的固定顺序
+  const levels = Object.fromEntries(keys.map((b) => [b, lvOf(d, b)])) as Record<string, number>;
   const stages: StageView[] = [];
   const ok = (key: string) => { const s = stages.find((x) => x.key === key); return !!s && (s.status === 'passed' || (s.status === 'exempt' && s.unlocked)); };
   const build = (track: string, def: TStage, unlocked: boolean) => {
     const key = stageKeyOf(track, def.id);
-    const steps = def.steps.map((s) => stepView(cfg, d, s, key, track, kb, quiz, mapDocId));
-    const gate = def.gate.map((s) => stepView(cfg, d, s, key, track, kb, quiz, mapDocId));
+    const steps = def.steps.map((s) => stepView(cfg, d, s, key, track, kb, quiz, mapDocId, titles));
+    const gate = def.gate.map((s) => stepView(cfg, d, s, key, track, kb, quiz, mapDocId, titles));
     const learnDone = steps.every((s) => DONE_STEP.has(s.state));
     const gateOpen = steps.every((s) => s.def.late || DONE_STEP.has(s.state));
     const gateDone = gate.every((s) => s.state === 'passed');
@@ -376,9 +409,10 @@ export function personView(cfg: TrainConfig, d: TrainData, kb: KbIndex, quiz: Qu
     if (m0) build('main', m0, novice);
     if (m1) build('main', m1, ok('s0'));
   }
-  /* REQ-068:在新人期的人,关 2 是 7 个业务都要(全业务轮岗);关 3(原来的关 3、关 4)只给主业务和加开的业务 */
+  /* REQ-068:在新人期的人,关 2 是 7 个业务都要(全业务轮岗);关 3(原来的关 3、关 4)只给主业务和加开的业务。
+     REQ-086:新加的业务不轮岗,只有开了路径才有 */
   const rotation = novice ? [...TRAIN_BIZ_KEYS] as string[] : [];
-  for (const biz of TRAIN_BIZ_KEYS) {
+  for (const biz of keys) {
     const opened = tracks.includes(biz);
     if (!opened && !rotation.includes(biz)) continue;
     const defs = stagesFor(cfg, biz);

@@ -9,7 +9,7 @@ import { useLang } from '@/lib/i18n';
 import { useStore } from '../../store';
 import Markdown from '../../Markdown';
 import KbReader from '../../KbReader';
-import { INDEPENDENT, TRAIN_BIZ, bizLabel, stageNo, type Course, type PersonView, type StageView, type StepView } from '@/lib/train';
+import { INDEPENDENT, TRAIN_BIZ, bizColor, bizLabel, isTrainBiz, stageNo, type Course, type PersonView, type StageView, type StepView } from '@/lib/train';
 import { biSplit } from '@/lib/train068';
 import { NoviceBoard } from './Exit068';
 import { MyCoach } from '../../Coach080';
@@ -43,7 +43,7 @@ export function StageGrid({ v, sel, onSel }: { v: PersonView; sel: string | null
         return (
           <div key={biz} className="panel" style={{ padding: '12px 14px' }} data-testid="track-row" data-biz={biz}>
             <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 8 }}>
-              <span className="bdot" style={{ background: TRAIN_BIZ.find((b) => b.key === biz)?.color }} />
+              <span className="bdot" style={{ background: bizColor(biz) }} />
               <b style={{ fontSize: 13, color: 'var(--navy900)' }}>{bizLabel(biz, lang)}</b>
               <LvBadge v={v.levels[biz] || 0} small />
             </div>
@@ -159,7 +159,8 @@ export function StageDetail({ v, s, b, readOnly, onData }: { v: PersonView; s: S
   const stepRow = (st: StepView) => {
     const [txt, color] = stepStateText(st, t);
     const d = draft[st.key] || { note: '', project: '' };
-    const projs = st.def.project ? b.myProjects[st.def.project].filter((p) => s.track === 'main' || p.bizs.includes(s.track)) : [];
+    /* REQ-086:PD / BD 加的业务没有对应的平台业务 —— 可以关联自己参与的任何项目(角色要求不变) */
+    const projs = st.def.project ? b.myProjects[st.def.project].filter((p) => s.track === 'main' || !isTrainBiz(s.track) || p.bizs.includes(s.track)) : [];
     const gateLocked = st.gate && !s.gateOpen;
     return (
       <div key={st.key} data-testid="step-row" data-key={st.key} data-state={st.state} style={{ padding: '10px 0', borderTop: '1px solid var(--row-line)' }}>
@@ -308,9 +309,10 @@ function MyLevels({ levels }: { levels: Record<string, number> }) {
         <span style={{ fontSize: 11.5, color: 'var(--text2)' }}>{t('只读', 'Read-only')}</span>
       </div>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-        {TRAIN_BIZ.map((bz) => (
-          <span key={bz.key} data-testid="my-level" data-biz={bz.key} style={{ display: 'inline-flex', gap: 6, alignItems: 'center', padding: '5px 10px', border: '1px solid var(--border)', borderRadius: 8, fontSize: 12.5 }}>
-            <span className="bdot" style={{ background: bz.color }} />{lang === 'zh' ? bz.zh : bz.en}<LvBadge v={levels[bz.key] || 0} small />
+        {/* REQ-086:7 个业务 + PD / BD 加的(后端按这个顺序给) */}
+        {Object.keys(levels).map((k) => (
+          <span key={k} data-testid="my-level" data-biz={k} style={{ display: 'inline-flex', gap: 6, alignItems: 'center', padding: '5px 10px', border: '1px solid var(--border)', borderRadius: 8, fontSize: 12.5 }}>
+            <span className="bdot" style={{ background: bizColor(k) }} />{bizLabel(k, lang)}<LvBadge v={levels[k] || 0} small />
           </span>
         ))}
       </div>

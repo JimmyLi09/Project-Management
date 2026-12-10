@@ -7,7 +7,8 @@
    - 看能力矩阵:PD / BD 全部;带教人自己和带的人;PM 只看自己;其他角色没有
    - 手动调级别、初始化矩阵、指定带教人、开始新人期、改 pm_level、编辑路径 / 评分表 / 及格线 / 晋级条件、开关派项目限制:PD / BD
    - 开下一级业务路径:PD / BD;带教人只对自己带的人
-   - 维护测验题库:PD / BD 和能当带教人的(Senior PM / PM Director) */
+   - 维护测验题库:PD / BD 和能当带教人的(Senior PM / PM Director)
+   - REQ-086:加业务、改名、停用 / 启用、删除:PD / BD(其他人接口 403) */
 import type Database from 'better-sqlite3';
 import { getDb, listProjects } from './db';
 import {
@@ -16,9 +17,10 @@ import {
   setNoviceStart, setPmLevel, setPromoCheck, skillLog, trainUser, trainUsers, viewOf, getPositions, type TUser,
 } from './trainStore';
 import { addPerson, addable, checkMentor, positionInfos, removable, removePerson, savePositions } from './pos085';
+import { addBiz, delBiz, renameBiz, setBizOff } from './biz086';
 import { isPosKey, promoStateOf } from '@/lib/pos085';
 import {
-  ASSIST, INDEPENDENT, TRAIN_BIZ_KEYS, canAct, isTrainBiz, mentorEligible, projectBizs, promoChecklist, promoFor,
+  ASSIST, INDEPENDENT, TRAIN_BIZ_KEYS, allBizKeys, canAct, isCfgBiz, isTrainBiz, mentorEligible, projectBizs, promoChecklist, promoFor,
   rubricResult, type Assess, type PersonView, type StepView, type TrainConfig,
 } from '@/lib/train';
 import { bizOfSvc } from '@/lib/bizMap';
@@ -165,7 +167,7 @@ export function bundle(user: Pick<User, 'name' | 'role'>, now = Date.now()) {
   const levelRows = allLevels(d);
   const matrix = canSeeMatrix(me) ? people.filter((u) => visible.has(u.name)).map((u) => {
     const v = u.name === me.name ? myView : views.find((x) => x.user === u.name) || view(u.name);
-    const lv = Object.fromEntries(TRAIN_BIZ_KEYS.map((b) => [b, levelRows.find((r) => r.user === u.name && r.biz === b)?.level ?? 0]));
+    const lv = Object.fromEntries(allBizKeys(cfg).map((b) => [b, levelRows.find((r) => r.user === u.name && r.biz === b)?.level ?? 0]));   // REQ-086:新加的业务排在后面
     /* REQ-068:「带教 N 名新人走完新人期」= 带的新人里已转正的 */
     const menteesDone = users.filter((x) => x.mentor === u.name).map((x) => (x.name === me.name ? myView : views.find((y) => y.user === x.name) || view(x.name))).filter((x) => x.exit?.status === 'confirmed').length;
     const promo = promoFor(cfg, u.pmLevel, positions);
@@ -207,6 +209,7 @@ export function bundle(user: Pick<User, 'name' | 'role'>, now = Date.now()) {
       const key = `${track === 'main' ? s.id : `${track}.${s.id}`}.${st.id}`;
       if (st.kind === 'quiz' && !(qi[key]?.n)) warn.noquiz.push(key);
       if (st.kind === 'docset' && !(kb[st.biz === 'cur' ? track : st.biz || '']?.[st.sec || ''] || []).length) warn.empty.push(key);
+      if (st.kind === 'doc' && Array.isArray(st.docIds) && !st.docIds.length) warn.empty.push(key);   // REQ-086:「读资料」还没选文档
     }
   }
   /* REQ-068:答案与评分要点只给 PD / BD、带教人、评审人;带教人名单填了就只有名单里的人能被指定 */
@@ -231,7 +234,7 @@ export function bundle(user: Pick<User, 'name' | 'role'>, now = Date.now()) {
     mine,
     /* REQ-083:自己 7 个业务的级别(只读)。原来 PM 在能力矩阵里看自己那一行,矩阵只给 PD / BD 以后放到「我的培训」。
        只有自己的,而且只给原来矩阵里有他那一行的人(PM 角色,或者有级别 / 带教人 / 新人期 / 业务路径的人);PD / BD 看矩阵,不需要。 */
-    myLevels: !me.admin && people.some((u) => u.name === me.name) ? Object.fromEntries(TRAIN_BIZ_KEYS.map((k) => [k, myView.levels[k] || 0])) : null,
+    myLevels: !me.admin && people.some((u) => u.name === me.name) ? Object.fromEntries(allBizKeys(cfg).map((k) => [k, myView.levels[k] || 0])) : null,
     myProjects: projectsFor(me.name, projects),
     people: views,
     queue: queue.sort((a, b) => a.at - b.at),
@@ -288,7 +291,9 @@ export function act(user: Pick<User, 'name' | 'role'>, b: Body, now = Date.now()
         data = Object.fromEntries(TRAIN_BIZ_KEYS.map((k) => [k, ['none', 'done', 'led'].includes(String(ans[k])) ? String(ans[k]) : 'none']));
       }
       if (st.def.kind === 'docset' && on && (st.docs || []).some((x) => !x.read)) throw bad('这个板块的文档还没有都打开过', 'Open every document in this section first');
-      if (st.def.kind === 'doc' && on && st.docs?.[0] && !st.docs[0].read) throw bad('先打开这篇文档', 'Open the document first');
+      if (st.def.kind === 'doc' && on && (st.docs || []).some((x) => !x.read)) {
+        throw (st.docs || []).length > 1 ? bad('这几篇文档还没有都打开过', 'Open every document first') : bad('先打开这篇文档', 'Open the document first');
+      }
       setMark(d, me.name, key, on, data, now);
       touched.add(me.name);
       break;
@@ -311,7 +316,8 @@ export function act(user: Pick<User, 'name' | 'role'>, b: Body, now = Date.now()
         if (!okP) throw bad(
           st.def.project === 'shadow' ? '要关联一个你是「跟项目」成员的项目' : st.def.project === 'assist' ? '要关联一个你是「协助」成员的项目' : '要关联一个你是负责 PM 的项目',
           st.def.project === 'shadow' ? 'Link a project you shadow' : st.def.project === 'assist' ? 'Link a project you assist on' : 'Link a project you lead');
-        if (c.stage!.track !== 'main' && !okP.bizs.includes(c.stage!.track)) throw bad('这个项目里没有这个业务', 'That project does not include this service');
+        /* REQ-086:新加的业务没有对应的平台业务,可以关联这个人参与的任何项目(角色要求不变) */
+        if (c.stage!.track !== 'main' && isTrainBiz(c.stage!.track) && !okP.bizs.includes(c.stage!.track)) throw bad('这个项目里没有这个业务', 'That project does not include this service');
       }
       addAssess(d, { user: me.name, key, kind: 'task', status: 'submitted', note, project: pid, by: me.name, at: now });
       break;
@@ -414,7 +420,12 @@ export function act(user: Pick<User, 'name' | 'role'>, b: Body, now = Date.now()
     }
     case 'openTrack': {   // 开下一级业务路径(新人期之外加开业务)
       const who = s(b.user, 60), biz = s(b.biz, 20);
-      if (!isTrainBiz(biz)) throw bad('业务不对', 'Unknown service');
+      if (!isTrainBiz(biz)) {
+        /* REQ-086:新加的业务也能开;停用了的不能再开(已经开的继续) */
+        const x = cfg.bizx.find((y) => y.key === biz);
+        if (!x) throw bad('业务不对', 'Unknown service');
+        if (x.off) throw bad(`「${x.zh}」已经停用,不能再给人开这条路径`, `“${x.en || x.zh}” has been disabled, so it cannot be opened for anyone else`);
+      }
       needReview(who);
       if (!trainUser(d, who)) throw bad('没有这个人', 'No such user');
       addTrack(d, who, biz, me.name, 'open', now);
@@ -458,7 +469,7 @@ export function act(user: Pick<User, 'name' | 'role'>, b: Body, now = Date.now()
     case 'setLevel': {
       needAdmin();
       const who = s(b.user, 60), biz = s(b.biz, 20), reason = s(b.reason, 500);
-      if (!isTrainBiz(biz)) throw bad('业务不对', 'Unknown service');
+      if (!isCfgBiz(cfg, biz)) throw bad('业务不对', 'Unknown service');   // REQ-086:新加的业务(停用了的也可以调)
       if (!trainUser(d, who)) throw bad('没有这个人', 'No such user');
       if (!reason) throw bad('手动调整要写原因', 'A reason is required for a manual change');
       const lv = Math.round(Number(b.level));
@@ -474,7 +485,7 @@ export function act(user: Pick<User, 'name' | 'role'>, b: Body, now = Date.now()
       d.transaction(() => {
         for (const r of rows) {
           const who = s(r.user, 60), biz = s(r.biz, 20), lv = Math.round(Number(r.level));
-          if (!isTrainBiz(biz) || !(lv >= 0 && lv <= 4) || !trainUser(d, who)) continue;
+          if (!isCfgBiz(cfg, biz) || !(lv >= 0 && lv <= 4) || !trainUser(d, who)) continue;
           if (setLevel(d, { user: who, biz, level: lv, source: 'init', reason, by: me.name, at: now })) touched.add(who);
         }
       })();
@@ -525,6 +536,27 @@ export function act(user: Pick<User, 'name' | 'role'>, b: Body, now = Date.now()
     case 'removePerson': {
       needAdmin();
       removePerson(d, b, new Set(matrixPeople(d, trainUsers(d)).map((u) => u.name)));
+      break;
+    }
+    /* —— REQ-086:7 个以外加业务(都只有 PD / BD)—— */
+    case 'bizAdd': {
+      needAdmin();
+      result = addBiz(d, b, me.name, now);
+      break;
+    }
+    case 'bizRename': {
+      needAdmin();
+      result = renameBiz(d, b, me.name, now);
+      break;
+    }
+    case 'bizOff': {
+      needAdmin();
+      result = setBizOff(d, b, me.name, now);
+      break;
+    }
+    case 'bizDel': {
+      needAdmin();
+      result = delBiz(d, b, me.name, now);
       break;
     }
     case 'config': {
