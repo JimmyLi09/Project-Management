@@ -16,6 +16,7 @@ import { useLang } from '@/lib/i18n';
 import { Avatar, Ell, HM, Icon, Pill, TM } from '../ui';
 import type { Project } from '@/lib/types';
 import RevQuoteList from '../RevQuoteList';
+import { CoachTodos } from '../Coach080';
 import { MatQuoteList, MatTodos, MeetingTodos, RoundTodos, TeamTrainTodos } from '../RiskBoard';
 import Kpi070Todos from './Kpi070Todos';
 import { NudgeTodos, WaitingOnMe } from '../MyQueue';
@@ -123,6 +124,8 @@ export default function MyTasksView() {
       <RoundTodos />
       {/* REQ-071 / 066:已确认的资料又来了新版本,还没选处理方式;「保持原日期」第二天客户还没回复 */}
       <MatTodos />
+      {/* REQ-080:带教人 —— 填本周带教记录(周五起)、可以放手、没进步 */}
+      <CoachTodos />
       {/* REQ-069:团队培训规划的负责人 —— 待回复的要求、要交的每月反馈、每季度第一周向 WB 讲进展和计划 */}
       <TeamTrainTodos />
       {/* REQ-070:项目结束评分卡、Sales 的季度反馈、晋级提示 */}

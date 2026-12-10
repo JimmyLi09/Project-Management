@@ -12,6 +12,7 @@ import KbReader from '../../KbReader';
 import { TRAIN_BIZ, bizLabel, stageNo, type PersonView, type StageView, type StepView } from '@/lib/train';
 import { biSplit } from '@/lib/train068';
 import { NoviceBoard } from './Exit068';
+import { MyCoach } from '../../Coach080';
 import type { KbDoc } from '@/lib/kb';
 import type { QuizQuestion } from '@/lib/training';
 import { KindTag, LvBadge, ScoreLine, StatusTag, fmtDay, stageLabel, stepStateText, trainAct, type Bundle } from './shared';
@@ -303,6 +304,8 @@ export default function MyTraining({ b, onData, legacy }: { b: Bundle; onData: (
   const cur = v?.stages.find((s) => s.key === (sel || firstOpen)) || null;
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      {/* REQ-080:每周带教 —— 这周只改一件事、自己的 4 张趋势图(本人只读;没有带教记录、不在带教名单里的人不显示)。放在关卡上面(原型) */}
+      <MyCoach />
       {v ? (
         <>
           <PersonHeader v={v} />
