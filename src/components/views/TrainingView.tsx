@@ -9,6 +9,7 @@
    - 6 个月课程:PD / BD、带教人、名单里的人
    - 其他培训管理:REQ-036 的路径管理(PD / BD;Senior PM / PM Director 只改题目)
    - 每周带教(REQ-080):带教人、PD / BD;本人看自己的在「我的培训」里(只读)
+   - 情境卡(REQ-082):所有 PM 可读;带教人、PD / BD 可以增改、抽题打分
    页签记在网址里(?v=training&s=coach 或 s=coach:名字),手机上可以把「每周带教」存成书签直接打开。
    数据都从 /api/train 一次拿(这个人能看到的范围由后端定),操作走 POST /api/train。 */
 import React, { useCallback, useEffect, useState } from 'react';
@@ -21,10 +22,11 @@ import Matrix from './training/Matrix';
 import Paths from './training/Paths';
 import Courses from './training/Courses';
 import Coach from './training/Coach';
+import Cards from './training/Cards';
 import type { Bundle } from './training/shared';
 
-type Tab = 'mine' | 'review' | 'coach' | 'matrix' | 'paths' | 'courses' | 'legacy';
-const TABS: Tab[] = ['mine', 'review', 'coach', 'matrix', 'paths', 'courses', 'legacy'];
+type Tab = 'mine' | 'review' | 'coach' | 'cards' | 'matrix' | 'paths' | 'courses' | 'legacy';
+const TABS: Tab[] = ['mine', 'review', 'coach', 'cards', 'matrix', 'paths', 'courses', 'legacy'];
 
 export default function TrainingView() {
   const { t } = useLang();
@@ -51,6 +53,7 @@ export default function TrainingView() {
     ['mine', t('我的培训', 'My training')],
     ...(reviewer ? [['review', t('待我评估', 'To assess'), b.queue.length] as [Tab, string, number]] : []),
     ...(reviewer ? [['coach', t('每周带教', 'Weekly coaching')] as [Tab, string]] : []),
+    ...(reviewer || b.me.role === 'pm' || b.me.noviceStart != null ? [['cards', t('情境卡', 'Scenario cards')] as [Tab, string]] : []),
     ...(b.me.matrix ? [['matrix', t('能力矩阵', 'Competency matrix')] as [Tab, string]] : []),
     ...(b.me.admin || b.me.eligible || b.me.role === 'pm' ? [['paths', t('路径与评分表', 'Paths & rubrics')] as [Tab, string]] : []),
     ...(b.me.admin || b.me.eligible || inCourse ? [['courses', t('6 个月课程', '6-month courses')] as [Tab, string]] : []),
@@ -70,6 +73,7 @@ export default function TrainingView() {
       {cur === 'mine' && <MyTraining b={b} onData={setB} legacy={<LegacyTraining only="mine" />} />}
       {cur === 'review' && <Review b={b} onData={setB} />}
       {cur === 'coach' && <Coach who={subWho} onWho={(n) => setTab('coach', n)} onMatrix={() => setTab('matrix')} />}
+      {cur === 'cards' && <Cards who={subWho} onWho={(n) => setTab('cards', n)} />}
       {cur === 'matrix' && <Matrix b={b} onData={setB} focus={subWho} />}
       {cur === 'paths' && <Paths b={b} onData={setB} />}
       {cur === 'courses' && <Courses b={b} onData={setB} />}

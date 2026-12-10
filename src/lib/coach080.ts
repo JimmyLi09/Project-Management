@@ -62,6 +62,8 @@ export interface CoachWeek {
   selfOk: number; takeover: number;    // 客户面前:自己处理好的 / 需要带教人接手的
   scenario: number | null;             // 情境题得分 0 – 3;没打分 = null
   card: string;                        // REQ-082:抽的是哪张卡(卡片 id);080 里是空的
+  cardTitle?: string;                  // REQ-082:打分时那张卡的「情况」(留一份,卡片以后改了 / 停用了,这里还看得到)
+  draft?: boolean;                     // REQ-082:只有情境题得分、别的还没填(抽题打分时这一周还没保存过记录)
   next: string;                        // 下周只改一件事
   by: string; at: number;
 }
@@ -120,7 +122,7 @@ export const targetOf = (r: CoachRules, k: LineKey) => (k === 'repeat' ? r.repea
 /* 这一周这条线的值;没有数据(分母 0 / 没打分)= null */
 export function valueOf(w: CoachWeek, k: LineKey): number | null {
   if (k === 'repeat') return w.repAll > 0 ? (w.repOk / w.repAll) * 100 : null;
-  if (k === 'intervene') return w.intervene;
+  if (k === 'intervene') return w.draft ? null : w.intervene;   // 只有情境题得分的周:插手次数还没填,不当成 0
   if (k === 'self') return w.selfOk + w.takeover > 0 ? (w.selfOk / (w.selfOk + w.takeover)) * 100 : null;
   return w.scenario;
 }

@@ -20,6 +20,7 @@ import { MakerRulesTab } from '../Maker077';
 import { WeeklyRulesTab } from '../Weekly076';
 import { CoachRulesTab } from '../Coach080';
 import { SkillRulesPanel } from '../Skill081';
+import { CardRulesPanel } from '../Card082';
 import { isFull } from '@/lib/permissions';
 import { localDay } from '@/lib/localDate';
 
@@ -54,7 +55,7 @@ export default function RulesView() {
         {isFull(me) && <button className={`detail-tab${tab === 'coach' ? ' active' : ''}`} onClick={() => setTab('coach')} data-testid="rules-tab-coach">{t('每周带教', 'Weekly coaching')}</button>}
         <button className={`detail-tab${tab === 'vision' ? ' active' : ''}`} onClick={() => setTab('vision')} data-testid="rules-tab-vision">{t('识别服务', 'Recognition')}</button>
       </div>
-      {tab === 'points' ? <PointRulesTab /> : tab === 'kpi' ? <KpiRulesTab /> : tab === 'meet' ? <MeetingRulesTab /> : tab === 'round' ? <RoundRulesTab /> : tab === 'team' && isFull(me) ? <TeamRulesTab /> : tab === 'teamtrain' && isFull(me) ? <TeamTrainRulesTab /> : tab === 'queue' && isFull(me) ? <QueueRulesTab /> : tab === 'weekly' && isFull(me) ? <WeeklyRulesTab /> : tab === 'maker' && isFull(me) ? <MakerRulesTab /> : tab === 'coach' && isFull(me) ? <><CoachRulesTab /><SkillRulesPanel /></> : tab === 'team' || tab === 'teamtrain' || tab === 'queue' || tab === 'weekly' || tab === 'maker' || tab === 'coach' ? null : <VisionSettingsTab />}
+      {tab === 'points' ? <PointRulesTab /> : tab === 'kpi' ? <KpiRulesTab /> : tab === 'meet' ? <MeetingRulesTab /> : tab === 'round' ? <RoundRulesTab /> : tab === 'team' && isFull(me) ? <TeamRulesTab /> : tab === 'teamtrain' && isFull(me) ? <TeamTrainRulesTab /> : tab === 'queue' && isFull(me) ? <QueueRulesTab /> : tab === 'weekly' && isFull(me) ? <WeeklyRulesTab /> : tab === 'maker' && isFull(me) ? <MakerRulesTab /> : tab === 'coach' && isFull(me) ? <><CoachRulesTab /><SkillRulesPanel /><CardRulesPanel /></> : tab === 'team' || tab === 'teamtrain' || tab === 'queue' || tab === 'weekly' || tab === 'maker' || tab === 'coach' ? null : <VisionSettingsTab />}
     </div>
   );
 }
