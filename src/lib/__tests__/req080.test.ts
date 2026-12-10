@@ -77,6 +77,7 @@ test('REQ-080 · 4 条线:分母是 0 / 没打分的周没有点;趋势图最近
   const ws = [rec({ week: W1 }), rec({ week: W3, repAll: 0, repOk: 0 })];
   const s = series(ws, 'repeat', W3);
   assert.deepEqual(s, [{ week: addWeeks(W3, -3), v: null }, { week: W1, v: 90 }, { week: W2, v: null }, { week: W3, v: null }], '至少留 4 格;没记录 / 分母 0 的周是空的');
+  assert.deepEqual(series([], 'repeat', W3).map((p) => p.week), [addWeeks(W3, -3), W1, W2, W3], '还没有记录:只留 4 格');
   const many = Array.from({ length: 20 }, (_, i) => rec({ week: addWeeks(W3, -i) }));
   assert.equal(series(many, 'repeat', W3).length, 12);
   assert.equal(series(many, 'repeat', W3)[0].week, addWeeks(W3, -11));

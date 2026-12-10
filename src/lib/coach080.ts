@@ -135,7 +135,8 @@ export function series(weeks: CoachWeek[], k: LineKey, until: string, n = TREND_
   let pts: TrendPoint[] = [];
   for (let i = n - 1; i >= 0; i--) { const wk = addWeeks(until, -i); const rec = by.get(wk); pts.push({ week: wk, v: rec ? valueOf(rec, k) : null }); }
   const first = pts.findIndex((p) => by.has(p.week));
-  if (first > 0) pts = pts.slice(Math.min(first, Math.max(0, pts.length - 4)));
+  const keep = Math.max(0, pts.length - 4);
+  if (first !== 0) pts = pts.slice(first < 0 ? keep : Math.min(first, keep));   // 一条记录都没有:只留最近 4 格
   return pts;
 }
 
