@@ -391,6 +391,9 @@ export const LOG_MSG: Record<string, [string, string]> = {
   'round.rules': ['改了修改记录的规则(截止时间 / 意见来源 / 重点标注)', 'Changed the revision rules (cut-off times / comment sources / major-change options)'],
   'weekly.rules': ['改了「周报与进展」的规则(生成时间 / PD 看到未确认 / 几天没有进展)', 'Changed the weekly-update rules (generation time / unconfirmed from / days without progress)'],
   'maker.rules': ['改了「制作方默认」表(每个业务新建时默认深圳还是第三方)', 'Changed the maker defaults (whether each service defaults to Shenzhen or a third party)'],   // REQ-077
+  'coach.rules': ['改了「每周带教」的规则(目标线 / 连续几周 / 提醒周几)', 'Changed the weekly coaching rules (target lines / weeks in a row / reminder day)'],   // REQ-080
+  'skill.rules': ['改了能力矩阵「8 个动作与升级建议」的规则', 'Changed the competency matrix “8 actions and upgrade suggestions” rules'],   // REQ-081
+  'card.rules': ['改了情境题 0 – 3 分的说明', 'Changed the scenario score descriptions (0 – 3)'],   // REQ-082
   'queue.rules': ['改了「等我处理」的规则(等几天标红)', 'Changed the “Waiting on me” rule (days before marking red)'],
   'team.rules': ['改了项目成员的规则(「复杂」的参考定义 / 复杂项目上限)', 'Changed the project-team rules (complex-project definition / complex-project limit)'],
   /* REQ-064 交接会议(名称中英各存一份:{zh} / {en}) */

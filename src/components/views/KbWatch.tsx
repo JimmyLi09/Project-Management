@@ -15,6 +15,7 @@ import { MAIL_TPLS, mailTpl, renderMail, sampleVars, unknownVars, type MailTplSt
 import { excerpt, type KbDoc } from '@/lib/kb';
 import { canEditKb } from '@/lib/permissions';
 import type { MeetingTpl } from '@/lib/meetings';
+import { CardsLink } from '../Card082';
 
 const RED = '#b91c1c';
 const byCreated = (a: KbDoc, b: KbDoc) => a.createdAt - b.createdAt || a.id.localeCompare(b.id);
@@ -105,6 +106,8 @@ export function WatchPanel({ docs, biz, onOpen, onChanged }: { docs: KbDoc[]; bi
             </div>
           </div>
         )}
+        {/* REQ-082:情境卡不放进知识库的文档列表,在「所有业务通用 · 重点注意」里给一个入口 */}
+        {biz === 'overview' && <CardsLink />}
         <WatchList list={mine} onOpen={onOpen} />
         {mine.length === 0 && (
           <div style={{ padding: '22px 18px', borderTop: '1px solid var(--row-line)', fontSize: 13, color: 'var(--text2)', display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }} data-testid="kb-watch-empty">
@@ -125,6 +128,7 @@ export function WatchPanel({ docs, biz, onOpen, onChanged }: { docs: KbDoc[]; bi
             </span>
             <span style={{ fontSize: 12, color: 'var(--text2)' }}>{t('在「总览 / 通用 · 重点注意」里维护', 'Maintained under Overview · Watch-outs')}</span>
           </div>
+          <CardsLink />
           <WatchList list={common} onOpen={onOpen} />
           {common.length === 0 && <div style={{ padding: '16px 18px', borderTop: '1px solid var(--row-line)', fontSize: 12.5, color: 'var(--text2)' }}>{t('还没有。切到「总览 / 通用」的「重点注意」去加。', 'None yet. Add them under Overview · Watch-outs.')}</div>}
         </div>

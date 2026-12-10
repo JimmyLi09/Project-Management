@@ -12,6 +12,7 @@ import type { ProbAlert } from '@/lib/train068';
 import Markdown from '../../Markdown';
 import { StageDetail, StageGrid, PersonHeader } from './Mine';
 import { NoviceBoard, RubricXForm } from './Exit068';
+import { CoachPeek } from '../../Coach080';
 import { findStep, fmtDay, stageLabel, trainAct, type Bundle, type QueueItem } from './shared';
 
 /* REQ-068:到第 N 周还没出关的人 —— PD / BD 决定延长还是结束试用 */
@@ -172,6 +173,8 @@ export default function Review({ b, onData }: { b: Bundle; onData: (b: Bundle) =
                 <span style={{ fontSize: 13 }}>{lang === 'zh' ? q.title.zh : q.title.en || q.title.zh}</span>
                 {q.at > 0 && <span style={{ fontSize: 11.5, color: 'var(--text2)' }}>{new Date(q.at).toLocaleDateString()}</span>}
                 <div style={{ flex: 1 }} />
+                {/* REQ-080:出关考核打分前,可以看这个人的 4 张趋势图 */}
+                {(q.kind === 'case' || q.kind === 'retro') && <CoachPeek user={q.user} />}
                 <button className="btn-line sm" data-testid="queue-open" onClick={() => { setOpenQ(openQ === id ? null : id); setComment(''); }}>{openQ === id ? t('收起', 'Close') : q.kind === 'task' ? t('签核', 'Review') : q.kind === 'placement' ? t('填定级', 'Place') : t('打分', 'Score')}</button>
               </div>
               {q.kind === 'task' && (q.note || q.project) && (
@@ -246,6 +249,9 @@ export default function Review({ b, onData }: { b: Bundle; onData: (b: Bundle) =
               {TRAIN_BIZ_KEYS.filter((k) => !person.tracks.includes(k)).map((k) => <option key={k} value={k}>{bizLabel(k, lang)}</option>)}
             </select>
             <button className="btn-line sm" disabled={!newBiz} data-testid="open-track" onClick={async () => { if (await run({ op: 'openTrack', user: person.user, biz: newBiz })) setNewBiz(''); }}>＋ {t('开路径', 'Open track')}</button>
+            <span style={{ flex: 1 }} />
+            {/* REQ-080:评审时看这个人每周带教的 4 张趋势图(只有带教人、PD / BD 拿得到数据) */}
+            <CoachPeek user={person.user} />
           </div>
           {person.novice
             ? <NoviceBoard v={person} b={b} sel={cur?.key || null} onSel={setSel} mentor onData={onData} detail={cur ? <StageDetail v={person} s={cur} b={b} readOnly onData={onData} /> : null} />

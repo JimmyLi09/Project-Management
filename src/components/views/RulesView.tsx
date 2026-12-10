@@ -18,6 +18,9 @@ import TeamTrainRulesTab from './TeamTrainRulesTab';
 import { QueueRulesTab } from '../MyQueue';
 import { MakerRulesTab } from '../Maker077';
 import { WeeklyRulesTab } from '../Weekly076';
+import { CoachRulesTab } from '../Coach080';
+import { SkillRulesPanel } from '../Skill081';
+import { CardRulesPanel } from '../Card082';
 import { isFull } from '@/lib/permissions';
 import { localDay } from '@/lib/localDate';
 
@@ -30,7 +33,7 @@ export default function RulesView() {
   const { t } = useLang();
   const { view, me } = useStore();
   /* REQ-072:知识库「会议议程」的「去改模板」带 sub = 'meet' 进来,直接到交接会议页签 */
-  const [tab, setTab] = useState<'points' | 'kpi' | 'meet' | 'round' | 'team' | 'teamtrain' | 'queue' | 'weekly' | 'maker' | 'vision'>(view.sub === 'meet' ? 'meet' : view.sub === 'round' ? 'round' : view.sub === 'team' ? 'team' : view.sub === 'teamtrain' ? 'teamtrain' : view.sub === 'queue' ? 'queue' : view.sub === 'weekly' ? 'weekly' : view.sub === 'maker' ? 'maker' : 'points');
+  const [tab, setTab] = useState<'points' | 'kpi' | 'meet' | 'round' | 'team' | 'teamtrain' | 'queue' | 'weekly' | 'maker' | 'coach' | 'vision'>(view.sub === 'meet' ? 'meet' : view.sub === 'round' ? 'round' : view.sub === 'team' ? 'team' : view.sub === 'teamtrain' ? 'teamtrain' : view.sub === 'queue' ? 'queue' : view.sub === 'weekly' ? 'weekly' : view.sub === 'maker' ? 'maker' : view.sub === 'coach' ? 'coach' : 'points');
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       <div className="detail-tabs" style={{ borderTop: 'none' }}>
@@ -48,9 +51,11 @@ export default function RulesView() {
         {isFull(me) && <button className={`detail-tab${tab === 'weekly' ? ' active' : ''}`} onClick={() => setTab('weekly')} data-testid="rules-tab-weekly">{t('周报与进展', 'Weekly updates')}</button>}
         {/* REQ-077:每个业务新建时默认深圳还是第三方 */}
         {isFull(me) && <button className={`detail-tab${tab === 'maker' ? ' active' : ''}`} onClick={() => setTab('maker')} data-testid="rules-tab-maker">{t('制作方默认', 'Maker defaults')}</button>}
+        {/* REQ-080:每周带教的目标线、连续几周算可以放手 / 没进步、提醒周几 */}
+        {isFull(me) && <button className={`detail-tab${tab === 'coach' ? ' active' : ''}`} onClick={() => setTab('coach')} data-testid="rules-tab-coach">{t('每周带教', 'Weekly coaching')}</button>}
         <button className={`detail-tab${tab === 'vision' ? ' active' : ''}`} onClick={() => setTab('vision')} data-testid="rules-tab-vision">{t('识别服务', 'Recognition')}</button>
       </div>
-      {tab === 'points' ? <PointRulesTab /> : tab === 'kpi' ? <KpiRulesTab /> : tab === 'meet' ? <MeetingRulesTab /> : tab === 'round' ? <RoundRulesTab /> : tab === 'team' && isFull(me) ? <TeamRulesTab /> : tab === 'teamtrain' && isFull(me) ? <TeamTrainRulesTab /> : tab === 'queue' && isFull(me) ? <QueueRulesTab /> : tab === 'weekly' && isFull(me) ? <WeeklyRulesTab /> : tab === 'maker' && isFull(me) ? <MakerRulesTab /> : tab === 'team' || tab === 'teamtrain' || tab === 'queue' || tab === 'weekly' || tab === 'maker' ? null : <VisionSettingsTab />}
+      {tab === 'points' ? <PointRulesTab /> : tab === 'kpi' ? <KpiRulesTab /> : tab === 'meet' ? <MeetingRulesTab /> : tab === 'round' ? <RoundRulesTab /> : tab === 'team' && isFull(me) ? <TeamRulesTab /> : tab === 'teamtrain' && isFull(me) ? <TeamTrainRulesTab /> : tab === 'queue' && isFull(me) ? <QueueRulesTab /> : tab === 'weekly' && isFull(me) ? <WeeklyRulesTab /> : tab === 'maker' && isFull(me) ? <MakerRulesTab /> : tab === 'coach' && isFull(me) ? <><CoachRulesTab /><SkillRulesPanel /><CardRulesPanel /></> : tab === 'team' || tab === 'teamtrain' || tab === 'queue' || tab === 'weekly' || tab === 'maker' || tab === 'coach' ? null : <VisionSettingsTab />}
     </div>
   );
 }

@@ -5,13 +5,16 @@
    谁能看:PD / BD 全部;带教人自己和带的人;PM 只看自己(后端给的就是这个范围)。
    点格子看「凭什么升上来的」;PD / BD 可以手动调(必须写原因)、上线时一次初始化、指定带教人、开始新人期、改 PM 级别、
    开关「派项目限制」。晋级条件清单只显示满足了哪些,不自动晋级。 */
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useLang } from '@/lib/i18n';
 import { useStore } from '../../store';
 import { LEVELS, PM_LEVELS, TRAIN_BIZ, bizLabel } from '@/lib/train';
 import { LvBadge, ScoreLine, card, fmtDay, sourceName, td, th, trainAct, type Bundle, type MatrixRow } from './shared';
+import { ActsPanel, cellOf, useSkill } from '../../Skill081';
+import { hasActs } from '@/lib/skill081';
+import { lvName } from '@/lib/train';
 
-function CellModal({ b, row, biz, onClose, onData }: { b: Bundle; row: MatrixRow; biz: string; onClose: () => void; onData: (b: Bundle) => void }) {
+function CellModal({ b, row, biz, onClose, onData, sk }: { b: Bundle; row: MatrixRow; biz: string; onClose: () => void; onData: (b: Bundle) => void; sk: ReturnType<typeof useSkill> }) {
   const { lang, t } = useLang();
   const { setToast } = useStore();
   const [lv, setLv] = useState(row.levels[biz] || 0);
@@ -20,9 +23,17 @@ function CellModal({ b, row, biz, onClose, onData }: { b: Bundle; row: MatrixRow
   const ev = b.assess.filter((a) => a.user === row.name && a.key.startsWith(`${biz}.`));
   return (
     <div className="overlay" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="modal" style={{ maxWidth: 640, maxHeight: '86vh', overflow: 'auto' }} data-testid="cell-modal">
+      <div className="modal" style={{ maxWidth: 760, maxHeight: '86vh', overflow: 'auto' }} data-testid="cell-modal">
         <h2>{row.name} · {bizLabel(biz, lang)} <LvBadge v={row.levels[biz] || 0} /></h2>
         {row.teachHint.includes(biz) && <div style={{ fontSize: 12.5, color: '#7A4FB5', marginBottom: 8 }}>💡 {t('已经独立带过 3 个以上这个业务的项目,可以考虑给「可带教」。', 'Has led 3+ projects in this service — consider “Can mentor”.')}</div>}
+        {/* REQ-081:这个格子的 8 个动作明细和升级建议(没填过也照常显示下面原有的内容) */}
+        {sk.data?.people[row.name] && (
+          <div style={{ margin: '4px 0 12px', padding: '12px 14px', border: '1px solid var(--row-line)', borderRadius: 10 }} data-testid="cell-acts">
+            <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--text2)', marginBottom: 8 }}>{t('动作明细 · 升级的依据', 'Action details · the basis for an upgrade')}</div>
+            <ActsPanel data={sk.data} act={sk.act} user={row.name} biz={biz}
+              onLevel={async () => { const r = await fetch('/api/train'); if (r.ok) onData(await r.json()); }} />
+          </div>
+        )}
         <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--text2)', margin: '8px 0 4px' }}>{t('级别变化', 'Level changes')}</div>
         {log.length === 0 && <div style={{ fontSize: 12.5, color: 'var(--text2)' }}>{t('还没有记录。', 'No changes yet.')}</div>}
         {log.map((r) => (
@@ -87,7 +98,7 @@ function PromoModal({ b, row, onClose, onData }: { b: Bundle; row: MatrixRow; on
   );
 }
 
-export default function Matrix({ b, onData }: { b: Bundle; onData: (b: Bundle) => void }) {
+export default function Matrix({ b, onData, focus }: { b: Bundle; onData: (b: Bundle) => void; focus?: string }) {
   const { lang, t } = useLang();
   const { setToast } = useStore();
   const [cell, setCell] = useState<{ row: MatrixRow; biz: string } | null>(null);
@@ -96,6 +107,16 @@ export default function Matrix({ b, onData }: { b: Bundle; onData: (b: Bundle) =
   const [grid, setGrid] = useState<Record<string, number>>({});
   const [reason, setReason] = useState('');
   const rows = b.matrix || [];
+  /* REQ-081:格子上的「↑ 建议 X」/「有明细」;从待办跳过来时(focus = 人:业务)直接打开那个格子 */
+  const sk = useSkill();
+  useEffect(() => {
+    if (!focus) return;
+    const i = focus.lastIndexOf(':');
+    const row = (b.matrix || []).find((r) => r.name === (i < 0 ? focus : focus.slice(0, i)));
+    const biz = i < 0 ? '' : focus.slice(i + 1);
+    if (row && TRAIN_BIZ.some((x) => x.key === biz)) setCell({ row, biz });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focus]);
   const admin = b.me.admin;
   const mentors = b.users.filter((u) => u.eligible);
   const run = async (body: Record<string, unknown>) => {
@@ -192,6 +213,13 @@ export default function Matrix({ b, onData }: { b: Bundle; onData: (b: Bundle) =
                             </select>
                           : <button data-testid="matrix-cell" data-user={r.name} data-biz={bz.key} data-lv={v} style={{ background: 'none', padding: 0, cursor: 'pointer' }} onClick={() => setCell({ row: r, biz: bz.key })}>
                               <LvBadge v={v} small />{r.teachHint.includes(bz.key) && <span title={t('可以考虑给「可带教」', 'Consider “Can mentor”')}> 💡</span>}
+                              {(() => {
+                                const c = cellOf(sk.data, r.name, bz.key);
+                                if (!c) return null;
+                                if (c.req) return <div data-testid="cell-req" style={{ fontSize: 10.5, color: '#a8690b', marginTop: 2, whiteSpace: 'nowrap' }}>{t(`${c.req.by} 申请 ${lvName(c.req.to, 'zh')}`, `${c.req.by}: ${lvName(c.req.to, 'en')}?`)}</div>;
+                                if (c.suggest) return <div data-testid="cell-suggest" style={{ fontSize: 10.5, color: '#0f6a48', marginTop: 2, whiteSpace: 'nowrap' }}>↑ {t('建议', 'Suggest')} {lvName(c.suggest, lang)}</div>;
+                                return hasActs(c.acts) ? <div data-testid="cell-has" style={{ fontSize: 10.5, color: 'var(--text2)', marginTop: 2 }}>{t('有明细', 'details')}</div> : null;
+                              })()}
                             </button>}
                       </td>
                     );
@@ -220,7 +248,7 @@ export default function Matrix({ b, onData }: { b: Bundle; onData: (b: Bundle) =
           </tbody>
         </table>
       </div>
-      {cell && <CellModal b={b} row={rows.find((r) => r.name === cell.row.name) || cell.row} biz={cell.biz} onClose={() => setCell(null)} onData={onData} />}
+      {cell && <CellModal b={b} row={rows.find((r) => r.name === cell.row.name) || cell.row} biz={cell.biz} onClose={() => setCell(null)} onData={onData} sk={sk} />}
       {promo && <PromoModal b={b} row={rows.find((r) => r.name === promo.name) || promo} onClose={() => setPromo(null)} onData={onData} />}
     </div>
   );

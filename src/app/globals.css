@@ -398,3 +398,64 @@ textarea.in { width: 100%; min-height: 46px; resize: vertical }
 .usage-tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
 .usage-tbl th { padding: 10px 14px; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--text2); background: var(--hover-bg); text-align: left; white-space: nowrap; }
 .usage-tbl td { padding: 10px 14px; border-top: 1px solid var(--row-line); vertical-align: middle; }
+
+/* ===== REQ-080 每周带教 =====
+   「＋1」随手记在手机上要好点:按钮做大(≥ 56px 高)、一行一个计数,不需要横向滚动。 */
+.coach-charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px }
+.coach-tally-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 10px }
+.coach-tally-cell { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 10px; align-items: center; border: 1px solid var(--border); border-left: 4px solid; border-radius: 10px; padding: 10px 12px; background: var(--card) }
+.coach-tally-n { font-size: 28px; font-weight: 700; color: var(--navy900); min-width: 36px; text-align: right; line-height: 1 }
+.coach-plus { grid-column: 1 / -1; min-height: 56px; border-radius: 10px; border: none; color: #fff; font-size: 20px; font-weight: 700; touch-action: manipulation; cursor: pointer }
+.coach-plus:active { filter: brightness(.9) }
+.coach-plus:disabled { opacity: .45; cursor: default }
+.coach-minus { grid-column: 1 / -1; min-height: 38px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); color: var(--text2); font-size: 14px; font-weight: 600; touch-action: manipulation; cursor: pointer }
+.coach-minus:disabled { opacity: .4; cursor: default }
+.coach-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 18px; margin-top: 12px }
+.coach-field { display: flex; flex-direction: column; gap: 5px; font-size: 12px; color: var(--text2); font-weight: 600; min-width: 0 }
+.coach-field .in { font-weight: 400 }
+.coach-wide { grid-column: 1 / -1 }
+.coach-pair { display: flex; gap: 8px; align-items: center; flex-wrap: wrap }
+.coach-pair i { font-style: normal; color: var(--text2) }
+.coach-num { width: 84px; height: 40px; font-size: 16px; text-align: center }
+.coach-rules-grid { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 10px 14px; align-items: center; font-size: 12.5px }
+/* REQ-081:8 个动作一行一个 —— 文字在左,4 个等级按钮在右;窄屏时按钮换到下一行 */
+.acts-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; align-items: center; padding: 7px 0; border-top: 1px solid var(--row-line2) }
+.acts-btns { display: flex; gap: 5px; flex-wrap: wrap; justify-content: flex-end }
+.acts-btns .chip { height: 30px; padding: 0 10px; font-size: 12px }
+/* REQ-082:情境卡 —— 抽题后的 4 个打分按钮(分数 + 一句说明);卡片的新增 / 修改表单 */
+.draw-go { height: 36px }
+.draw-scores { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 10px }
+.draw-score { display: flex; flex-direction: column; gap: 2px; align-items: flex-start; text-align: left; padding: 8px 10px; min-height: 56px; border: 1px solid var(--line, #e2ddd2); border-radius: 10px; background: #fff; cursor: pointer; touch-action: manipulation }
+.draw-score b { font-size: 18px; color: var(--navy900) }
+.draw-score span { font-size: 11.5px; color: var(--text2); line-height: 1.35 }
+.draw-score.on { border-color: #b85c1e; background: #b85c1e }
+.draw-score.on b, .draw-score.on span { color: #fff }
+.draw-score:disabled { opacity: .6; cursor: default }
+.card-form { display: flex; flex-direction: column; gap: 10px }
+.card-form-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px }
+.card-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text2); font-weight: 600; min-width: 0 }
+.card-field .in { font-weight: 400 }
+.card-field textarea.in { height: auto; padding: 8px 10px; line-height: 1.5; resize: vertical }
+@media (max-width: 780px) {
+  .tr-tabs { flex-wrap: wrap }
+  .draw-go { height: 48px; flex: 1 1 100%; justify-content: center; font-size: 15px }
+  .draw-scores { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  .draw-score { min-height: 64px }
+  .card-form-row { grid-template-columns: 1fr }
+  .acts-row { grid-template-columns: 1fr }
+  .acts-btns { justify-content: flex-start }
+  .acts-btns .chip { height: 40px; flex: 1 1 calc(50% - 5px); justify-content: center }
+  .tr-tabs .detail-tab { padding: 10px 12px }
+  .coach-intro { display: none }
+  .coach-charts { grid-template-columns: 1fr }
+  .coach-tally-grid { grid-template-columns: 1fr }
+  .coach-tally-cell { grid-template-columns: 88px minmax(0, 1fr); grid-template-areas: "label n" "minus plus" }
+  .coach-tally-cell > div:first-child { grid-area: label; grid-column: 1 / 2 }
+  .coach-tally-n { grid-area: n; justify-self: end }
+  .coach-plus { grid-area: plus; grid-column: auto; min-height: 64px; font-size: 22px }
+  .coach-minus { grid-area: minus; grid-column: auto; min-height: 64px }
+  .coach-form-grid { grid-template-columns: 1fr }
+  .coach-save { width: 100%; justify-content: center; height: 52px }
+  .coach-rules-grid { grid-template-columns: 1fr; gap: 4px 0 }
+  .coach-rules-grid > span:nth-child(even) { margin-bottom: 8px }
+}
