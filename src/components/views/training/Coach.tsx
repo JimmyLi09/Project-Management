@@ -12,7 +12,7 @@ import {
 } from '@/lib/coach080';
 import { CoachCharts, useCoach, type CoachData, type CoachPerson } from '../../Coach080';
 import { PersonActs } from '../../Skill081';
-import { CoachDraw } from '../../Card082';
+import { DrawBox, titleOf, useCards } from '../../Card082';
 
 const TALLY_LABEL: Record<TallyField, [string, string]> = { ok: ['复述对了', 'Briefed back right'], bad: ['复述错了', 'Briefed back wrong'], intervene: ['我插手了', 'I stepped in'] };
 const TALLY_COLOR: Record<TallyField, string> = { ok: '#2f7a5b', bad: '#b85c1e', intervene: '#b91c1c' };
@@ -67,6 +67,7 @@ function CoachInner({ data, act, reload, who, onWho, onMatrix }: { data: CoachDa
 
 function PersonPanel({ p, data, run, reload, onMatrix, lang }: { p: CoachPerson; data: CoachData; run: (b: Record<string, unknown>, ok?: string) => Promise<boolean>; reload: () => Promise<void>; onMatrix: () => void; lang: 'zh' | 'en' }) {
   const { t } = useLang();
+  const cards = useCards();   // REQ-082:情境卡(抽题用;历史记录里的卡片标题按界面语言显示)
   const [busy, setBusy] = useState(false);
   const [week, setWeek] = useState(data.week);
   const saved = p.weeks.find((w) => w.week === week) || null;
@@ -130,7 +131,7 @@ function PersonPanel({ p, data, run, reload, onMatrix, lang }: { p: CoachPerson;
       </div>
 
       {/* REQ-082:本周情境题 —— 抽一题、打分,分数写进本周记录 */}
-      {p.canWrite && <CoachDraw user={p.name} onScored={onScored} />}
+      {p.canWrite && cards.data && <DrawBox data={cards.data} act={cards.act} user={p.name} onScored={onScored} />}
 
       {/* 这一周的记录 */}
       <div className="panel" style={{ padding: '14px 16px' }} data-testid="coach-form">
@@ -153,7 +154,7 @@ function PersonPanel({ p, data, run, reload, onMatrix, lang }: { p: CoachPerson;
           <label className="coach-field"><span>{t('客户面前：自己处理好的 / 带教人接手的', 'With the client: handled alone / taken over')}</span>
             <span className="coach-pair">{numIn('selfOk', 'coach-selfok')}<i>/</i>{numIn('takeover', 'coach-takeover')}</span></label>
           <label className="coach-field"><span>{t('情境题得分（没抽题就空着）', 'Scenario score (leave blank if none)')}
-            {saved?.cardTitle && f.scenario != null ? <i style={{ fontStyle: 'normal', color: 'var(--text2)', fontWeight: 400 }} data-testid="coach-card-title"> · {t('抽的卡：', 'Card: ')}{saved.cardTitle}</i> : null}</span>
+            {saved?.cardTitle && f.scenario != null ? <i style={{ fontStyle: 'normal', color: 'var(--text2)', fontWeight: 400 }} data-testid="coach-card-title"> · {t('抽的卡：', 'Card: ')}{titleOf(cards.data, saved.card, saved.cardTitle, lang)}</i> : null}</span>
             <span className="coach-pair" data-testid="coach-scenario">
               {[null, 0, 1, 2, 3].map((s) => (
                 <button key={String(s)} type="button" className={`chip${f.scenario === s ? ' active' : ''}`} style={{ minWidth: 44, justifyContent: 'center' }} disabled={!p.canWrite}
@@ -226,7 +227,7 @@ function PersonPanel({ p, data, run, reload, onMatrix, lang }: { p: CoachPerson;
                           <td style={{ padding: '8px 12px' }} className="tnum">{w.intervene}</td>
                           <td style={{ padding: '8px 12px' }} className="tnum">{w.selfOk} / {w.takeover}</td>
                         </>}
-                      <td style={{ padding: '8px 12px' }} data-testid="coach-history-scenario"><span className="tnum">{w.scenario ?? '—'}</span>{w.scenario != null && w.cardTitle ? <span style={{ color: 'var(--text2)', fontSize: 11.5 }}> · {w.cardTitle}</span> : null}</td>
+                      <td style={{ padding: '8px 12px' }} data-testid="coach-history-scenario"><span className="tnum">{w.scenario ?? '—'}</span>{w.scenario != null && w.cardTitle ? <span style={{ color: 'var(--text2)', fontSize: 11.5 }}> · {titleOf(cards.data, w.card, w.cardTitle, lang)}</span> : null}</td>
                       <td style={{ padding: '8px 12px' }}>{w.next || '—'}</td>
                       <td style={{ padding: '8px 12px', color: 'var(--text2)', whiteSpace: 'nowrap' }}>{w.by}</td>
                     </tr>

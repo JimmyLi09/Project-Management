@@ -10,7 +10,7 @@ import { coachAct, coachBundle, coachTodos, ensure080, weeksOf } from '../../ser
 import { CardError, TABLES_082, cardAct, cardBundle, cardsOf, drawsOf, ensure082, getCardRules, rename082 } from '../../server/card082.ts';
 import { DEFAULT_COACH_RULES, addWeeks, readiness, series, valueOf, verdict, type CoachWeek } from '../coach080.ts';
 import {
-  DEFAULT_CARD_RULES, SEED_CARDS, cardText, cleanCard, pickCard, scoreLine, validateCardRules, type DrawLite,
+  DEFAULT_CARD_RULES, SEED_CARDS, cardText, cleanCard, drawTitle, pickCard, scoreLine, validateCardRules, type DrawLite,
 } from '../card082.ts';
 
 const CJK = /[㐀-鿿]/;
@@ -88,6 +88,12 @@ test('REQ-082 · 一张卡:情况、怎么解释、两个方案必填;来自哪�
   assert.equal(cardText(c, 'zh').situation, c.situation);
   assert.equal(cardText(c, 'en').situation, c.situationEn);
   assert.equal(cardText(c, 'en').explain, c.explain, '没填英文 → 显示中文');
+  /* 历史记录里的标题:留的是打分时的中文;英文界面只在卡片没改过字、又有英文时显示英文 */
+  assert.equal(drawTitle(c.situation, c, 'zh'), c.situation);
+  assert.equal(drawTitle(c.situation, c, 'en'), c.situationEn);
+  assert.equal(drawTitle(c.situation, { ...c, situation: '改过的' }, 'en'), c.situation, '卡片后来改了字 → 照原样');
+  assert.equal(drawTitle(c.situation, { ...c, situationEn: '' }, 'en'), c.situation);
+  assert.equal(drawTitle(c.situation, null, 'en'), c.situation, '只读的人看不到停用的卡 → 照原样');
 });
 
 test('REQ-082 · 抽题:最近 4 周答过的不重复;这一周换题不出同一张;卡不够时才重复,而且不连着出同一张', () => {

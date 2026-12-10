@@ -43,6 +43,10 @@ export const cardText = (c: CardInput, lang: 'zh' | 'en') => (lang === 'zh'
   ? { situation: c.situation, explain: c.explain, planA: c.planA, planB: c.planB }
   : { situation: c.situationEn || c.situation, explain: c.explainEn || c.explain, planA: c.planAEn || c.planA, planB: c.planBEn || c.planB });
 
+/* 历史记录里的卡片标题:留的是打分时的中文「情况」。英文界面:这张卡还在、中文没改过、又填了英文 → 显示英文;否则照原样显示 */
+export const drawTitle = (title: string, c: Pick<CardInput, 'situation' | 'situationEn'> | null | undefined, lang: 'zh' | 'en') =>
+  (lang === 'en' && c && c.situation === title && c.situationEn ? c.situationEn : title);
+
 /* ── 0 – 3 分的说明(规则设置里可改)── */
 export interface ScoreText { zh: string; en: string }
 export interface CardRules { scores: ScoreText[] }   // 下标 = 分数

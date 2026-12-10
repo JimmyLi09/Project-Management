@@ -9,7 +9,7 @@ import { useStore } from '../../store';
 import { useLang } from '@/lib/i18n';
 import { TRAIN_BIZ, bizLabel } from '@/lib/train';
 import { mdOf } from '@/lib/coach080';
-import { CARD_MAX, cardText, scoreLine, type Card, type CardInput, type Draw } from '@/lib/card082';
+import { CARD_MAX, cardText, drawTitle, scoreLine, type Card, type CardInput, type Draw } from '@/lib/card082';
 import { CardView, DrawBox, useCards, type CardActFn, type CardData } from '../../Card082';
 
 const EMPTY: CardInput = { situation: '', explain: '', planA: '', planB: '', situationEn: '', explainEn: '', planAEn: '', planBEn: '', project: '', biz: '' };
@@ -22,15 +22,15 @@ export default function Cards({ who, onWho }: { who: string; onWho: (name: strin
   return <CardsInner data={data} act={act} who={who} onWho={onWho} />;
 }
 
-function DrawList({ list, testid }: { list: Draw[]; testid: string }) {
-  const { t } = useLang();
+function DrawList({ list, cards, testid }: { list: Draw[]; cards: Card[]; testid: string }) {
+  const { lang, t } = useLang();
   if (!list.length) return null;
   return (
     <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 4 }} data-testid={testid}>
       {list.map((x) => (
         <div key={x.id} style={{ display: 'flex', gap: 10, fontSize: 12.5, alignItems: 'baseline' }} data-testid={`${testid}-row`}>
           <span className="tnum" style={{ color: 'var(--text2)', whiteSpace: 'nowrap' }}>{mdOf(x.week)}</span>
-          <span style={{ flex: 1, minWidth: 0 }}>{x.title}</span>
+          <span style={{ flex: 1, minWidth: 0 }}>{drawTitle(x.title, cards.find((c) => c.id === x.card), lang)}</span>
           <b className="tnum" style={{ whiteSpace: 'nowrap' }}>{t(`${x.score} 分`, `${x.score}`)}</b>
         </div>
       ))}
@@ -130,7 +130,7 @@ function CardsInner({ data, act, who, onWho }: { data: CardData; act: CardActFn;
           {p && p.recent.length > 0 && (
             <div className="panel" style={{ padding: '12px 16px' }}>
               <b style={{ fontSize: 13, color: 'var(--navy900)' }}>{t(`${p.name} 最近答过的题`, `Cards ${p.name} answered recently`)}</b>
-              <DrawList list={p.recent} testid="cards-recent" />
+              <DrawList list={p.recent} cards={data.cards} testid="cards-recent" />
             </div>
           )}
         </>
@@ -141,7 +141,7 @@ function CardsInner({ data, act, who, onWho }: { data: CardData; act: CardActFn;
         <div className="panel" style={{ padding: '12px 16px' }} data-testid="cards-mine-panel">
           <b style={{ fontSize: 13, color: 'var(--navy900)' }}>{t('我答过的题', 'Cards I have answered')}</b>
           <span style={{ fontSize: 11.5, color: 'var(--text2)', marginLeft: 8 }}>{scoreLine(data.rules, lang)}</span>
-          <DrawList list={data.mine} testid="cards-mine" />
+          <DrawList list={data.mine} cards={data.cards} testid="cards-mine" />
         </div>
       )}
 

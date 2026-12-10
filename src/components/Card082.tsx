@@ -4,14 +4,14 @@
    - useCards        读 /api/coach-cards、发操作
    - CardView        一张卡:情况、怎么解释、两个方案、来自哪个项目
    - DrawBox         「抽一题」:随机出一张 → 对方先答(参考答案先收着)→ 带教人打 0 – 3 分 → 写进这个人本周的带教记录
-   - CoachDraw       「每周带教」页签里用的那一块(自己读数据;没有权限时什么都不显示)
+   - titleOf         历史记录里的卡片标题(按界面语言)
    - CardRulesPanel  规则设置 → 每周带教 → 0 – 3 分的说明(只有 PD / BD)
    - CardsLink       知识库「★ 所有业务通用 · 重点注意」里的入口 */
 import React, { useCallback, useEffect, useState } from 'react';
 import { useStore } from './store';
 import { useLang } from '@/lib/i18n';
 import { bizLabel } from '@/lib/train';
-import { DEFAULT_CARD_RULES, SCORE_TEXT_MAX, cardText, scoreLine, scoreText, type Card, type CardRules, type Draw } from '@/lib/card082';
+import { DEFAULT_CARD_RULES, SCORE_TEXT_MAX, cardText, drawTitle, scoreLine, scoreText, type Card, type CardRules, type Draw } from '@/lib/card082';
 
 export interface CardPerson { name: string; draw: Draw | null; recent: Draw[] }
 export interface CardData {
@@ -126,12 +126,8 @@ export function DrawBox({ data, act, user, onScored }: { data: CardData; act: Ca
   );
 }
 
-/* 「每周带教」页签里的那一块 */
-export function CoachDraw({ user, onScored }: { user: string; onScored?: (score: number) => void }) {
-  const { data, act } = useCards();
-  if (!data) return null;
-  return <DrawBox data={data} act={act} user={user} onScored={onScored} />;
-}
+/* 历史记录里的卡片标题(按界面语言;卡片改过字 / 没有英文时照原样) */
+export const titleOf = (data: CardData | null, cardId: string, title: string, lang: 'zh' | 'en') => drawTitle(title, data?.cards.find((c) => c.id === cardId), lang);
 
 /* ── 规则设置:0 – 3 分的说明 ── */
 export function CardRulesPanel() {
