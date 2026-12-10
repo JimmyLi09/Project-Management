@@ -24,6 +24,7 @@ import { ensure070, markSince070, migratePromo070, rename070 } from './kpi070sto
 import { ensure074, rename074 } from './nudges';
 import { ensure076, rename076 } from './weekly076';
 import { ensure080, rename080 } from './coach080';
+import { ensure081, rename081 } from './skill081';
 import { migrateMaker077, stampProjectMakers } from './maker077';
 import { APPROVE_058, apply058, LEGACY_058, MIG_058, plan058, report058, SYN_KEY as SYN_KEY_058 } from '@/lib/mig058';
 import { isApproach } from '@/lib/approach';
@@ -1088,6 +1089,8 @@ function migrateSchema(d: Database.Database) {
   ensure076(d);
   /* REQ-080: 每周带教 —— 只加 4 张表(周记录、随手记、带教名单、提醒的「知道了」) */
   ensure080(d);
+  /* REQ-081: 能力矩阵的 8 个动作明细 —— 只加 3 张表(动作等级、改动记录、带教人的升级申请);skill_levels / skill_log 不动 */
+  ensure081(d);
   /* REQ-037: KPI 规则。和积分规则同一套做法 —— 只增不改,带生效日。 */
   d.exec(`CREATE TABLE IF NOT EXISTS kpi_rules (
     version INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1766,6 +1769,7 @@ function propagateRename(oldName: string, newName: string) {
     rename074(d, oldName, newName);   // REQ-074:提醒里谁提醒的、发给谁
     rename076(d, oldName, newName);   // REQ-076:周报草稿的负责 PM、谁确认的
     rename080(d, oldName, newName);   // REQ-080:每周带教的记录、随手记、名单、知道了
+    rename081(d, oldName, newName);   // REQ-081:动作明细、改动记录、升级申请
     const cr = d.prepare("SELECT value FROM tr_config WHERE key = 'courses'").get() as { value: string } | undefined;
     if (cr && cr.value.includes(JSON.stringify(oldName))) {
       try {

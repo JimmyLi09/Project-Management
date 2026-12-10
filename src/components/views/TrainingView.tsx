@@ -70,7 +70,7 @@ export default function TrainingView() {
       {cur === 'mine' && <MyTraining b={b} onData={setB} legacy={<LegacyTraining only="mine" />} />}
       {cur === 'review' && <Review b={b} onData={setB} />}
       {cur === 'coach' && <Coach who={subWho} onWho={(n) => setTab('coach', n)} onMatrix={() => setTab('matrix')} />}
-      {cur === 'matrix' && <Matrix b={b} onData={setB} />}
+      {cur === 'matrix' && <Matrix b={b} onData={setB} focus={subWho} />}
       {cur === 'paths' && <Paths b={b} onData={setB} />}
       {cur === 'courses' && <Courses b={b} onData={setB} />}
       {cur === 'legacy' && <LegacyTraining only="admin" />}

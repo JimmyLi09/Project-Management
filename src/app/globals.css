@@ -418,8 +418,15 @@ textarea.in { width: 100%; min-height: 46px; resize: vertical }
 .coach-pair i { font-style: normal; color: var(--text2) }
 .coach-num { width: 84px; height: 40px; font-size: 16px; text-align: center }
 .coach-rules-grid { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 10px 14px; align-items: center; font-size: 12.5px }
+/* REQ-081:8 个动作一行一个 —— 文字在左,4 个等级按钮在右;窄屏时按钮换到下一行 */
+.acts-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; align-items: center; padding: 7px 0; border-top: 1px solid var(--row-line2) }
+.acts-btns { display: flex; gap: 5px; flex-wrap: wrap; justify-content: flex-end }
+.acts-btns .chip { height: 30px; padding: 0 10px; font-size: 12px }
 @media (max-width: 780px) {
   .tr-tabs { flex-wrap: wrap }
+  .acts-row { grid-template-columns: 1fr }
+  .acts-btns { justify-content: flex-start }
+  .acts-btns .chip { height: 40px; flex: 1 1 calc(50% - 5px); justify-content: center }
   .tr-tabs .detail-tab { padding: 10px 12px }
   .coach-intro { display: none }
   .coach-charts { grid-template-columns: 1fr }
