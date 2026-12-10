@@ -148,7 +148,7 @@ export function PersonActs({ user, onLevel }: { user: string; onLevel?: () => vo
           const c = p.cells[b.key];
           return (
             <button key={b.key} className={`chip${cur === b.key ? ' active' : ''}`} data-testid={`acts-biz-${b.key}`} data-suggest={c?.suggest ?? ''} data-req={c?.req ? '1' : '0'} onClick={() => setBiz(b.key)}>
-              {lang === 'zh' ? b.zh : b.en} · {lvName(p.levels[b.key] || 0, lang)}{c?.req ? ` · ${t('已申请', 'requested')}` : c?.suggest ? ` · ↑ ${lvName(c.suggest, lang)}` : c && hasActs(c.acts) ? ' ·' : ''}
+              {lang === 'zh' ? b.zh : b.en} · {lvName(p.levels[b.key] || 0, lang)}{c?.req ? ` · ${t('已申请', 'requested')}` : c?.suggest ? ` · ↑ ${lvName(c.suggest, lang)}` : c && hasActs(c.acts) ? ` · ${t('有明细', 'details')}` : ''}
             </button>
           );
         })}
