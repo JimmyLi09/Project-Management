@@ -9,7 +9,7 @@
    权限:点动作 —— PD / BD、带教人(只对自己带的人);申请升级 —— 带教人(有建议时才能申请);采纳 / 不采纳 —— 只有 PD / BD;
         看 —— PD / BD、带教人、本人(只读);其他人 403。系统不自动升级,也不自动降级。 */
 import type Database from 'better-sqlite3';
-import { levelsOf, reconcile, setLevel, trainUsers, type TUser } from './trainStore';
+import { levelsOf, readBizx, reconcile, setLevel, trainUsers, type TUser } from './trainStore';
 import { TrainError, bad, deny } from './trainErr';
 import { isTrainBiz } from '@/lib/train';
 import {
@@ -122,7 +122,8 @@ export function skillAct(d: Db, user: { name: string; role: string }, b: Body, n
     if (!u) throw bad('没有这个人', 'No such user');
     return u;
   };
-  const bizOf = () => { const biz = s(b.biz, 20); if (!isTrainBiz(biz)) throw bad('业务不对', 'Unknown service'); return biz as string; };
+  /* REQ-086:新加的业务(停用了的也算,矩阵里这一列还在)也有 8 个动作 */
+  const bizOf = () => { const biz = s(b.biz, 20); if (!isTrainBiz(biz) && !readBizx(d).some((x) => x.key === biz)) throw bad('业务不对', 'Unknown service'); return biz as string; };
   const needEdit = (u: TUser) => { if (!canEdit(me, u)) throw deny('动作明细只有带教人和 PD / BD 能改;本人只读', 'Only the mentor and PD / BD can change the action details; the person can only read them'); };
   const needAdmin = () => { if (!me.admin) throw deny('只有 PD / BD 能改能力矩阵的等级;带教人可以申请', 'Only PD / BD can change a competency level; the mentor can request it'); };
   const state = (u: TUser, biz: string) => {

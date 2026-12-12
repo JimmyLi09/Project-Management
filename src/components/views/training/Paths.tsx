@@ -3,13 +3,14 @@
 /* ===== REQ-062 · 路径与评分表 =====
    新人主线(关 0、关 1)、7 条业务路径(各关 2 – 4)、三张评分表、及格线、晋级条件(REQ-085:每个有「下一级」的职位一条)。
    PD / BD 可以编辑;测验题库由 PD / BD 和带教人(Senior PM / PM Director)维护,题目由 Audax 自己出,系统不预置。
-   标红:还没出题的测验(这一关过不了,PD / BD 可以把它从关卡里去掉)、一篇文档都没有的板块(这一步自动算完成)。 */
+   标红:还没出题的测验(这一关过不了,PD / BD 可以把它从关卡里去掉)、一篇文档都没有的板块(这一步自动算完成)。
+   REQ-086:业务按钮最后「+ 添加业务」;选中 PD / BD 加的业务时有「改名 / 停用 / 删除」;「读资料」步骤可以选几篇知识库文档。 */
 import React, { useEffect, useState } from 'react';
 import { useLang } from '@/lib/i18n';
 import { useStore } from '../../store';
 import { KB_SECS } from '@/lib/bizMap';
 import {
-  LEVELS, RUBRIC_KEYS, STEP_KINDS, TRAIN_BIZ, TRAIN_BIZ_KEYS, bizLabel,
+  LEVELS, RUBRIC_KEYS, STEP_KINDS, TRAIN_BIZ_KEYS, bizLabel, bizList,
   type Promo, type RubricKey, type StepKind, type TStage, type TStep, type TrainConfig,
 } from '@/lib/train';
 import { BOOL_OPTIONS, QUESTION_KINDS, type QuestionKind, type QuizQuestion } from '@/lib/training';
@@ -17,6 +18,7 @@ import { stageNo } from '@/lib/train';
 import { posName } from '@/lib/pos085';
 import { AssessorsCard, ContentCard, ExitCard } from './Paths068';
 import { card, fieldL, td, th, trainAct, type Bundle } from './shared';
+import { BizModal, BizTools } from './Biz086';
 
 const rid = () => Math.random().toString(36).slice(2, 8);
 
@@ -86,6 +88,54 @@ function QuizEditor({ stepKey, admin, onClose, onSaved }: { stepKey: string; adm
   );
 }
 
+/* REQ-086 ·「读资料」选几篇知识库文档(任何分类都可以;都打开过学员才能勾) */
+function DocPicker({ ids, onChange }: { ids: string[]; onChange: (ids: string[]) => void }) {
+  const { lang, t } = useLang();
+  const [open, setOpen] = useState(false);
+  const [docs, setDocs] = useState<{ id: string; title: string; titleEn?: string }[] | null>(null);
+  const [q, setQ] = useState('');
+  const [sel, setSel] = useState<string[]>(ids);
+  const start = async () => {
+    setSel(ids); setQ(''); setOpen(true);
+    if (!docs) {
+      const r = await fetch('/api/kb').catch(() => null);
+      const j = r?.ok ? await r.json().catch(() => ({})) : {};
+      setDocs(((j.docs || []) as { id: string; title: string; titleEn?: string }[]).map((d) => ({ id: d.id, title: d.title, titleEn: d.titleEn })));
+    }
+  };
+  const name = (d: { title: string; titleEn?: string }) => (lang === 'en' && d.titleEn ? d.titleEn : d.title);
+  const shown = (docs || []).filter((d) => !q.trim() || `${d.title} ${d.titleEn || ''}`.toLowerCase().includes(q.trim().toLowerCase()));
+  return (
+    <>
+      <button className="btn-line sm" data-testid="doc-pick" onClick={start}>📄 {t(`选文档(${ids.length})`, `Documents (${ids.length})`)}</button>
+      {open && (
+        <div className="overlay" onClick={(e) => { if (e.target === e.currentTarget) setOpen(false); }}>
+          <div className="modal" style={{ maxWidth: 560, maxHeight: '84vh', display: 'flex', flexDirection: 'column' }} data-testid="doc-picker">
+            <h2>{t('读资料 · 选知识库文档', 'Reading · choose knowledge-base documents')}</h2>
+            <div className="msub">{t('学员要把选中的每一篇都打开过,才能勾「我读完了」。一篇都不选,这一步在页面顶部标红。', 'Learners must open every chosen document before ticking “I have read it”. With none chosen the step is flagged at the top.')}</div>
+            <input className="in" style={{ margin: '8px 0' }} value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('搜文档标题', 'Search titles')} data-testid="doc-search" />
+            <div style={{ overflow: 'auto', flex: 1, borderTop: '1px solid var(--row-line)' }}>
+              {!docs && <div style={{ padding: 12, fontSize: 12.5, color: 'var(--text2)' }}>{t('加载中…', 'Loading…')}</div>}
+              {docs && shown.length === 0 && <div style={{ padding: 12, fontSize: 12.5, color: 'var(--text2)' }}>{t('没有找到文档。', 'No documents found.')}</div>}
+              {shown.map((d) => (
+                <label key={d.id} style={{ display: 'flex', gap: 8, alignItems: 'center', padding: '6px 4px', fontSize: 13, borderBottom: '1px solid var(--row-line2)' }}>
+                  <input type="checkbox" data-testid="doc-option" data-title={d.title} checked={sel.includes(d.id)} onChange={() => setSel(sel.includes(d.id) ? sel.filter((x) => x !== d.id) : [...sel, d.id])} />
+                  {name(d)}
+                </label>
+              ))}
+            </div>
+            <div className="modal-actions">
+              <span style={{ fontSize: 12.5, color: 'var(--text2)', marginRight: 'auto' }}>{t(`已选 ${sel.length} 篇`, `${sel.length} selected`)}</span>
+              <button className="btn-line" onClick={() => setOpen(false)}>{t('取消', 'Cancel')}</button>
+              <button className="btn-navy" data-testid="doc-ok" onClick={() => { onChange(sel); setOpen(false); }}>{t('确定', 'OK')}</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
 function StepEditor({ st, gate, onChange, onRemove }: { st: TStep; gate: boolean; onChange: (s: TStep) => void; onRemove: () => void }) {
   const { lang, t } = useLang();
   const kinds = (Object.keys(STEP_KINDS) as StepKind[]).filter((k) => STEP_KINDS[k].gate === gate);
@@ -108,6 +158,7 @@ function StepEditor({ st, gate, onChange, onRemove }: { st: TStep; gate: boolean
           </select>
         </>
       )}
+      {st.kind === 'doc' && !st.map && <DocPicker ids={st.docIds || []} onChange={(docIds) => onChange({ ...st, docIds })} />}
       {(st.kind === 'present' || st.kind === 'sim') && (
         <select className="in sm" value={st.rubric || 'present'} onChange={(e) => onChange({ ...st, rubric: e.target.value as RubricKey })}>
           {RUBRIC_KEYS.map((k) => <option key={k} value={k}>{k}</option>)}
@@ -142,7 +193,8 @@ function StageCard({ track, s, b, edit, onEdit, onQuiz }: { track: string; s: TS
         <span>{STEP_KINDS[st.kind].icon} {lang === 'zh' ? st.zh : st.en || st.zh}</span>
         {st.kind === 'docset' && <span style={{ color: 'var(--text2)' }}>({bizLabel(st.biz === 'cur' ? track : st.biz || '', lang)} · {st.sec})</span>}
         {noq && <span className="badge" data-testid="warn-noquiz" style={{ background: '#fdecea', color: '#98342b' }}>{t('还没出题', 'No questions yet')}</span>}
-        {empty && <span className="badge" data-testid="warn-empty" style={{ background: '#fdecea', color: '#98342b' }}>{t('空板块', 'Empty section')}</span>}
+        {st.kind === 'doc' && Array.isArray(st.docIds) && st.docIds.length > 0 && <span style={{ color: 'var(--text2)' }} data-testid="doc-count">({t(`${st.docIds.length} 篇文档`, `${st.docIds.length} document(s)`)})</span>}
+        {empty && <span className="badge" data-testid="warn-empty" style={{ background: '#fdecea', color: '#98342b' }}>{st.kind === 'doc' ? t('还没选文档', 'No documents chosen') : t('空板块', 'Empty section')}</span>}
         {st.kind === 'quiz' && b.me.quiz && <button className="btn-line sm" data-testid="quiz-maint" onClick={() => onQuiz(k)}>{t('维护题库', 'Maintain quiz')} ({b.quizInfo[k]?.n || 0})</button>}
       </div>
     );
@@ -179,7 +231,9 @@ export default function Paths({ b, onData, focus }: { b: Bundle; onData: (b: Bun
   const [edit, setEdit] = useState(false);
   const [draft, setDraft] = useState<TrainConfig>(b.config);
   const [quiz, setQuiz] = useState<string | null>(null);
+  const [addBiz, setAddBiz] = useState(false);   // REQ-086
   useEffect(() => { if (!edit) setDraft(b.config); }, [b.config, edit]);
+  const xbiz = (b.config.bizx || []).find((x) => x.key === track);   // 选中的是 PD / BD 加的业务
   const save = async (part: string, value: unknown) => {
     const r = await trainAct({ op: 'config', part, value });
     if (!r.ok) { setToast(r.error); return false; }
@@ -188,18 +242,35 @@ export default function Paths({ b, onData, focus }: { b: Bundle; onData: (b: Bun
   const stages = track === 'main' ? draft.main : draft.biz[track] || [];
   const setStages = (ss: TStage[]) => setDraft((d) => (track === 'main' ? { ...d, main: ss } : { ...d, biz: { ...d.biz, [track]: ss } }));
   const refresh = async () => { const r = await fetch('/api/train'); if (r.ok) onData(await r.json()); };
+  /* 顶部标红:板块阅读的空板块 / REQ-086「读资料」还没选文档(key = 业务.关.步骤,新人主线是 关.步骤) */
+  const kindOf = (key: string) => {
+    const p = key.split('.');
+    const [tk, sid, id] = p.length === 3 ? p : ['main', p[0], p[1]];
+    const st = (tk === 'main' ? b.config.main : b.config.biz[tk] || []).find((s) => s.id === sid);
+    return [...(st?.steps || []), ...(st?.gate || [])].find((x) => x.id === id)?.kind;
+  };
+  const docEmpty = b.warn.empty.filter((k) => kindOf(k) === 'doc');
+  const secEmpty = b.warn.empty.filter((k) => kindOf(k) !== 'doc');
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       {(b.warn.noquiz.length > 0 || b.warn.empty.length > 0) && admin && (
         <div className="panel" style={{ ...card, background: '#fdecea', color: '#98342b', fontSize: 12.5 }} data-testid="path-warn">
           {b.warn.noquiz.length > 0 && <div>⚠ {t(`${b.warn.noquiz.length} 份测验还没出题 —— 这些关过不了。可以出题,或者在路径里把测验去掉。`, `${b.warn.noquiz.length} quizzes have no questions — those stages cannot be passed. Add questions or remove the quiz.`)}</div>}
-          {b.warn.empty.length > 0 && <div>⚠ {t(`${b.warn.empty.length} 个板块阅读步骤对应的板块一篇文档都没有(这一步自动算完成)。`, `${b.warn.empty.length} section-reading steps point at empty sections (they count as done).`)}</div>}
+          {secEmpty.length > 0 && <div>⚠ {t(`${secEmpty.length} 个板块阅读步骤对应的板块一篇文档都没有(这一步自动算完成)。`, `${secEmpty.length} section-reading steps point at empty sections (they count as done).`)}</div>}
+          {/* REQ-086:PD / BD 加的业务,关 2「读资料」还没选文档 */}
+          {docEmpty.length > 0 && <div data-testid="warn-doc-empty">⚠ {t(`${docEmpty.length} 个「读资料」步骤还没选文档(${docEmpty.map((k) => bizLabel(k.split('.')[0], 'zh')).join('、')})—— 这一步自动算完成。点业务 →「编辑路径」→「选文档」。`,
+            `${docEmpty.length} “Reading” step(s) have no documents yet (${docEmpty.map((k) => bizLabel(k.split('.')[0], 'en')).join(', ')}) — they count as done. Pick the service → Edit → Documents.`)}</div>}
         </div>
       )}
       <div className="panel" style={{ ...card, display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
         <button className={`chip ${track === 'main' ? 'active' : ''}`} onClick={() => setTrack('main')} data-testid="path-main">{t('新人主线', 'Main track')}</button>
-        {TRAIN_BIZ.map((bz) => <button key={bz.key} className={`chip ${track === bz.key ? 'active' : ''}`} onClick={() => setTrack(bz.key)} data-testid="path-biz" data-biz={bz.key}>{lang === 'zh' ? bz.zh : bz.en}</button>)}
+        {bizList(b.config.bizx || []).map((bz) => (
+          <button key={bz.key} className={`chip ${track === bz.key ? 'active' : ''}`} onClick={() => setTrack(bz.key)} data-testid="path-biz" data-biz={bz.key}
+            style={bz.off ? { opacity: 0.65 } : undefined}>{lang === 'zh' ? bz.zh : bz.en}{bz.off ? t('(已停用)', ' (disabled)') : ''}</button>
+        ))}
+        {/* REQ-086:PD / BD 加业务 */}
+        {admin && !edit && <button className="chip" style={{ borderStyle: 'dashed' }} data-testid="path-biz-add" onClick={() => setAddBiz(true)}>＋ {t('添加业务', 'Add a service')}</button>}
         <div style={{ flex: 1 }} />
         {admin && !edit && <button className="btn-line sm" data-testid="path-edit" onClick={() => setEdit(true)}>✎ {t('编辑路径', 'Edit')}</button>}
         {admin && edit && <>
@@ -207,6 +278,8 @@ export default function Paths({ b, onData, focus }: { b: Bundle; onData: (b: Bun
           <button className="btn-navy sm" data-testid="path-save" onClick={async () => { if (await save(track === 'main' ? 'main' : 'biz', track === 'main' ? draft.main : draft.biz)) setEdit(false); }}>{t('保存路径', 'Save')}</button>
         </>}
       </div>
+      {admin && xbiz && !edit && <BizTools b={b} x={xbiz} onData={onData} onDeleted={() => setTrack('main')} />}
+      {addBiz && <BizModal list={b.config.bizx || []} onClose={() => setAddBiz(false)} onDone={(nb, key) => { onData(nb); setAddBiz(false); setTrack(key); }} />}
       <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
         {stages.map((s, i) => <StageCard key={s.id} track={track} s={s} b={b} edit={edit} onQuiz={setQuiz} onEdit={(x) => setStages(stages.map((y, k) => (k === i ? x : y)))} />)}
       </div>
@@ -315,14 +388,15 @@ function PromoCard({ b, admin, save, focus }: { b: Bundle; admin: boolean; save:
               <span>·</span>
               {edit ? (
                 <>
-                  {TRAIN_BIZ_KEYS.map((k) => (
+                  {/* REQ-086:PD / BD 加的业务也能选(停用了的只在已经选了时出现) */}
+                  {[...TRAIN_BIZ_KEYS, ...(b.config.bizx || []).filter((x) => !x.off || r.bizs.includes(x.key)).map((x) => x.key)].map((k) => (
                     <label key={k} style={{ display: 'flex', gap: 3, alignItems: 'center' }}>
                       <input type="checkbox" checked={r.bizs.includes(k)} onChange={() => up(i, { ...p, matrix: p.matrix.map((x, jj) => (jj === j ? { ...x, bizs: x.bizs.includes(k) ? x.bizs.filter((y) => y !== k) : [...x.bizs, k] } : x)) })} />
                       {bizLabel(k, lang)}
                     </label>
                   ))}
                   <span>{t('至少', 'at least')}</span>
-                  <input className="in sm" type="number" min={1} max={7} style={{ width: 50 }} value={r.need} onChange={(e) => up(i, { ...p, matrix: p.matrix.map((x, jj) => (jj === j ? { ...x, need: Number(e.target.value) || 1 } : x)) })} />
+                  <input className="in sm" type="number" min={1} max={TRAIN_BIZ_KEYS.length + (b.config.bizx || []).length} style={{ width: 50 }} value={r.need} onChange={(e) => up(i, { ...p, matrix: p.matrix.map((x, jj) => (jj === j ? { ...x, need: Number(e.target.value) || 1 } : x)) })} />
                   <span>{t('个到', 'at')}</span>
                   <select className="in sm" value={r.level} onChange={(e) => up(i, { ...p, matrix: p.matrix.map((x, jj) => (jj === j ? { ...x, level: Number(e.target.value) as never } : x)) })}>
                     {LEVELS.filter((l) => l.v > 0).map((l) => <option key={l.v} value={l.v}>{lang === 'zh' ? l.zh : l.en}</option>)}

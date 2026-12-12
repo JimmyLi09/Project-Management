@@ -15,6 +15,9 @@ import { NoviceBoard, RubricXForm } from './Exit068';
 import { CoachPeek } from '../../Coach080';
 import { findStep, fmtDay, stageLabel, trainAct, type Bundle, type QueueItem } from './shared';
 import { AddPersonModal } from './Positions085';
+import { BizModal } from './Biz086';
+
+const ADD_BIZ = '__add__';   // REQ-086:「选业务」下拉里的「+ 添加业务…」
 
 /* REQ-068:到第 N 周还没出关的人 —— PD / BD 决定延长还是结束试用 */
 function ProbationRow({ a, run }: { a: ProbAlert; run: (body: Record<string, unknown>) => Promise<boolean> }) {
@@ -134,6 +137,7 @@ export default function Review({ b, onData }: { b: Bundle; onData: (b: Bundle) =
   const [who, setWho] = useState<string | null>(null);
   const [sel, setSel] = useState<string | null>(null);
   const [newBiz, setNewBiz] = useState('');
+  const [addBiz, setAddBiz] = useState(false);   // REQ-086
   const [addOpen, setAddOpen] = useState(false);   // REQ-085:添加人员
   const run = async (body: Record<string, unknown>) => {
     const r = await trainAct(body);
@@ -243,14 +247,18 @@ export default function Review({ b, onData }: { b: Bundle; onData: (b: Bundle) =
           {b.me.admin && <button className="chip" data-testid="add-open" style={{ borderStyle: 'dashed' }} onClick={() => setAddOpen(true)}>＋ {t('添加', 'Add')}</button>}
         </div>
       </div>
+      {addBiz && <BizModal list={b.config.bizx || []} onClose={() => setAddBiz(false)} onDone={(nb, key) => { onData(nb); setAddBiz(false); setNewBiz(key); }} />}
       {person && (
         <>
           <PersonHeader v={person} />
           <div className="panel" style={{ padding: '10px 14px', display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
             <span style={{ fontSize: 12.5, color: 'var(--text2)' }}>{t('开下一级业务路径(新人期之外加开业务):', 'Open another service track (outside the induction): ')}</span>
-            <select className="in sm" value={newBiz} onChange={(e) => setNewBiz(e.target.value)} data-testid="open-track-biz">
+            <select className="in sm" value={newBiz} onChange={(e) => { if (e.target.value === ADD_BIZ) setAddBiz(true); else setNewBiz(e.target.value); }} data-testid="open-track-biz">
               <option value="">{t('— 选业务 —', '— service —')}</option>
               {TRAIN_BIZ_KEYS.filter((k) => !person.tracks.includes(k)).map((k) => <option key={k} value={k}>{bizLabel(k, lang)}</option>)}
+              {/* REQ-086:PD / BD 加的业务(停用了的不能再开)排在 7 个后面;最下面「+ 添加业务…」只给 PD / BD */}
+              {(b.config.bizx || []).filter((x) => !x.off && !person.tracks.includes(x.key)).map((x) => <option key={x.key} value={x.key}>{bizLabel(x.key, lang)}</option>)}
+              {b.me.admin && <option value={ADD_BIZ} data-testid="open-track-add">{t('+ 添加业务…', '+ Add a service…')}</option>}
             </select>
             <button className="btn-line sm" disabled={!newBiz} data-testid="open-track" onClick={async () => { if (await run({ op: 'openTrack', user: person.user, biz: newBiz })) setNewBiz(''); }}>＋ {t('开路径', 'Open track')}</button>
             <span style={{ flex: 1 }} />

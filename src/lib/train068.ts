@@ -122,7 +122,8 @@ export function exitView(cfg: TrainConfig, d: Pick<TrainData, 'noviceStart' | 'a
   const overdueDays = status === 'novice' && due != null && now > due ? Math.floor((now - due) / DAY) + 1 : 0;
 
   const hist = (key: string) => d.assess.filter((a) => a.key === key).sort((a, b) => a.at - b.at || a.id - b.id);
-  const rotation: RotRow[] = v.stages.filter((s) => s.sid === 's2' && s.track !== 'main').map((s) => {
+  /* REQ-086:新加的业务不算轮岗(开了路径的人,它的关 2 也不进这张表) */
+  const rotation: RotRow[] = v.stages.filter((s) => s.sid === 's2' && s.track !== 'main' && (TRAIN_BIZ_KEYS as string[]).includes(s.track)).map((s) => {
     const quiz = s.gate.find((g) => g.def.kind === 'quiz');
     const site = s.steps.find((g) => g.def.id === 'site' && g.def.kind === 'task');
     const scores = (quiz?.history || []).map((a) => a.score).filter((n): n is number => n != null);

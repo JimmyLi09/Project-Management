@@ -15,7 +15,7 @@
 import type Database from 'better-sqlite3';
 import {
   DEFAULT_COURSES_NOTE, LEVELS, RUBRIC_KEYS, STAGE_TARGET, TRAIN_BIZ_KEYS, defaultBizStages, defaultConfig, isTrainBiz,
-  personView, pmLevelFromPosition, readyToPass, rotStage,
+  personView, pmLevelFromPosition, readyToPass, rotStage, setBizNames,
   type Assess, type Course, type KbIndex, type PersonView, type Placement, type Promo, type QuizInfo, type StageId, type StepKind,
   type TStage, type TStep, type TrainConfig, type TrainData,
 } from '@/lib/train';
@@ -23,6 +23,7 @@ import { BANK_SETS, bankKeyOf, exitView, type ExamAttempt, type ExitData, type P
 import { DEFAULT_ASSESSORS, DEFAULT_EXIT, DEFAULT_MODULES, type Assessors, type Bi, type ExitCfg, type RubricX, type TModule } from '@/lib/train068cfg';
 import type { QuizQuestion } from '@/lib/training';
 import { ENGINEER, defaultPositions, normPositions, posName, posNext, type Position } from '@/lib/pos085';
+import { BIZX_CFG_KEY, customStages, isBizxKey, type XBizRow } from '@/lib/biz086';
 
 type Db = Database.Database;
 const j = <T,>(s: string | null | undefined, d: T): T => { try { return s ? (JSON.parse(s) as T) : d; } catch { return d; } };
@@ -90,19 +91,40 @@ export function seed062(d: Db, now: number, by = '系统 System'): string[] {
   return added;
 }
 
+/* ── REQ-086:7 个以外加的业务。tr_config 里 key = 'bizx' 的一行(旧代码不认这个 key,读配置时会跳过):
+   [{ key, zh, en, off, stages, at, by }] —— 名字、停用、它自己的路径都在这一行里,7 个业务的 biz / rot 两行不碰 ── */
+const normXRow = (x: Partial<XBizRow>): XBizRow | null => (x && isBizxKey(x.key) && typeof x.zh === 'string' && x.zh
+  ? { key: x.key, zh: x.zh, en: String(x.en || '') || x.zh, ...(x.off ? { off: true } : {}), stages: Array.isArray(x.stages) && x.stages.length ? x.stages : customStages(x.zh, String(x.en || '')), at: Number(x.at) || 0, by: String(x.by || '') }
+  : null);
+const parseBizx = (v: string | undefined): XBizRow[] => j<Partial<XBizRow>[]>(v, []).map(normXRow).filter((x): x is XBizRow => !!x);
+export function readBizx(d: Db): XBizRow[] {
+  return parseBizx((d.prepare('SELECT value FROM tr_config WHERE key = ?').get(BIZX_CFG_KEY) as { value: string } | undefined)?.value);
+}
+export function writeBizx(d: Db, list: XBizRow[], by: string, now: number) {
+  d.prepare('INSERT INTO tr_config (key, value, updated_at, updated_by) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at, updated_by = excluded.updated_by')
+    .run(BIZX_CFG_KEY, JSON.stringify(list.map((x) => ({ key: x.key, zh: x.zh, en: x.en, ...(x.off ? { off: true } : {}), stages: x.stages, at: x.at, by: x.by }))), now, by);
+  setBizNames(list);
+}
+
 export function getConfig(d: Db): TrainConfig {
   const def = defaultConfig();
   const rows = d.prepare('SELECT key, value FROM tr_config').all() as { key: string; value: string }[];
   const cfg = { ...def } as TrainConfig;
   let rot: Record<string, TStage> = {};
+  let bizx: XBizRow[] = [];
   for (const r of rows) {
     if (r.key === 'rot') rot = j(r.value, {});
+    else if (r.key === BIZX_CFG_KEY) bizx = parseBizx(r.value);
     else if (isConfigPart(r.key)) (cfg as unknown as Record<string, unknown>)[r.key] = j(r.value, (def as unknown as Record<string, unknown>)[r.key]);
   }
   for (const b of TRAIN_BIZ_KEYS) {
     const st = cfg.biz[b] || defaultBizStages(b);
     cfg.biz[b] = [rot[b] || rotStage(b), ...st.filter((x) => x.id !== 's2')];
   }
+  /* REQ-086:新加的业务排在 7 个后面;它们的路径放进 cfg.biz(页面、题库表、Excel 模板都按 cfg.biz 走) */
+  cfg.bizx = bizx.map((x) => ({ key: x.key, zh: x.zh, en: x.en, ...(x.off ? { off: true } : {}) }));
+  if (bizx.length) cfg.biz = { ...cfg.biz, ...Object.fromEntries(bizx.map((x) => [x.key, x.stages])) };
+  setBizNames(cfg.bizx);
   if (!Array.isArray(cfg.modules) || !cfg.modules.length) cfg.modules = def.modules;
   cfg.exit = { ...def.exit, ...cfg.exit, exam: { ...def.exit.exam, ...(cfg.exit?.exam || {}) }, case: { ...def.exit.case, ...(cfg.exit?.case || {}) }, retro: { ...def.exit.retro, ...(cfg.exit?.retro || {}) } };
   cfg.assessors = { ...def.assessors, ...(cfg.assessors || {}) };
@@ -116,7 +138,11 @@ function cleanStep(x: unknown, gate: boolean): TStep {
   const s = (x || {}) as Partial<TStep>;
   const kind = STEP_KIND_SET.has(s.kind as StepKind) ? (s.kind as StepKind) : gate ? 'present' : 'doc';
   const out: TStep = { id: str(s.id, 30) || Math.random().toString(36).slice(2, 8), kind, zh: str(s.zh), en: str(s.en) };
-  if (kind === 'doc') { if (s.map) out.map = true; else out.docId = str(s.docId, 40); }
+  if (kind === 'doc') {
+    if (s.map) out.map = true;
+    else if (Array.isArray(s.docIds)) out.docIds = [...new Set(s.docIds.map((x) => str(x, 40)).filter(Boolean))].slice(0, 20);   // REQ-086:几篇文档
+    else out.docId = str(s.docId, 40);
+  }
   if (kind === 'docset') { out.biz = str(s.biz, 20) || 'cur'; out.sec = str(s.sec, 2); }
   if (kind === 'present' || kind === 'sim') out.rubric = (RUBRIC_KEYS as string[]).includes(String(s.rubric)) ? s.rubric : kind === 'present' ? 'present' : 'simBrief';
   if (kind === 'task' && (s.project === 'shadow' || s.project === 'assist' || s.project === 'owner')) out.project = s.project;
@@ -152,8 +178,9 @@ const int = (x: unknown, lo: number, hi: number, what: string) => {
   return n;
 };
 const names = (x: unknown) => [...new Set((Array.isArray(x) ? x : []).map((n) => str(n, 60)).filter(Boolean))].slice(0, 30);
-/* positions:REQ-085 的职位清单(晋级条件的 from / to 要在清单里)。不传 = 出厂的 4 个 */
-export function cleanPart(part: ConfigPart, v: unknown, positions: Position[] = defaultPositions()): unknown {
+/* positions:REQ-085 的职位清单(晋级条件的 from / to 要在清单里)。不传 = 出厂的 4 个
+   bizx:REQ-086 新加的业务的 key(晋级条件的矩阵条件可以选到)。不传 = 只有 7 个 */
+export function cleanPart(part: ConfigPart, v: unknown, positions: Position[] = defaultPositions(), bizx: string[] = []): unknown {
   switch (part) {
     case 'rot': {
       const o = (v || {}) as Record<string, unknown>;
@@ -240,7 +267,7 @@ export function cleanPart(part: ConfigPart, v: unknown, positions: Position[] = 
         return {
           id: str(p.id, 30) || `${from}-${to}`, from, to,
           matrix: (Array.isArray(p.matrix) ? p.matrix : []).slice(0, 10).map((r) => {
-            const bizs = (Array.isArray(r?.bizs) ? r.bizs : []).filter(isTrainBiz);
+            const bizs = (Array.isArray(r?.bizs) ? r.bizs : []).filter((k: unknown) => isTrainBiz(k) || bizx.includes(k as string));
             const level = Math.max(1, Math.min(4, Math.round(Number(r?.level) || 3)));
             return { bizs, level, need: Math.max(1, Math.min(bizs.length || 1, Math.round(Number(r?.need) || 1))) };
           }).filter((r) => r.bizs.length),
@@ -253,17 +280,22 @@ export function cleanPart(part: ConfigPart, v: unknown, positions: Position[] = 
   }
 }
 export function setConfigPart(d: Db, part: ConfigPart, value: unknown, by: string, now: number) {
-  const clean = cleanPart(part, value, getPositions(d));
+  const xs = readBizx(d);
+  const clean = cleanPart(part, value, getPositions(d), xs.map((x) => x.key));
   const put = d.prepare('INSERT INTO tr_config (key, value, updated_at, updated_by) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at, updated_by = excluded.updated_by');
   if (part === 'biz') {
     /* REQ-068:页面交上来的 7 条业务路径里,关 2 存到 rot;biz 这一行里原来的关 2 定义原样留着(旧代码还认它) */
     const next = clean as Record<string, TStage[]>;
     const old = j<Record<string, TStage[]>>((d.prepare("SELECT value FROM tr_config WHERE key = 'biz'").get() as { value: string } | undefined)?.value, {});
+    /* REQ-086:新加的业务的路径(交上来里有的才换),存回 bizx 那一行 */
+    const o = (value || {}) as Record<string, unknown>;
+    const nextX = xs.map((x) => (o[x.key] !== undefined ? { ...x, stages: cleanStages(o[x.key], ['s2', 's3', 's4']) } : x));
     d.transaction(() => {
       put.run('rot', JSON.stringify(Object.fromEntries(TRAIN_BIZ_KEYS.map((b) => [b, next[b].find((x) => x.id === 's2')]))), now, by);
       put.run('biz', JSON.stringify(Object.fromEntries(TRAIN_BIZ_KEYS.map((b) => [b, [(old[b] || []).find((x) => x.id === 's2') || next[b].find((x) => x.id === 's2'), ...next[b].filter((x) => x.id !== 's2')]]))), now, by);
+      if (xs.length && JSON.stringify(nextX) !== JSON.stringify(xs)) writeBizx(d, nextX, by, now);
     })();
-    return clean;
+    return { ...next, ...Object.fromEntries(nextX.map((x) => [x.key, x.stages])) };
   }
   put.run(part, JSON.stringify(clean), now, by);
   return clean;
@@ -444,10 +476,14 @@ export const mapDocId062 = (d: Db) => ((d.prepare("SELECT value FROM meta WHERE 
 
 /* ── 算 + 自动记过关 / 升级 ──
    每次有人改了某个学员的东西,调一次:学习步骤和评估都齐了的关记「过关」,对应业务自动升级(不降)。 */
+/* REQ-086:「读资料」选了几篇文档的,要文档标题(知识库里删掉的那篇不再算) */
+const usesDocIds = (cfg: TrainConfig) => Object.values(cfg.biz).some((ss) => ss.some((s) => s.steps.some((x) => x.kind === 'doc' && Array.isArray(x.docIds))))
+  || cfg.main.some((s) => s.steps.some((x) => x.kind === 'doc' && Array.isArray(x.docIds)));
+export const kbTitles = (d: Db): Record<string, string> => Object.fromEntries((d.prepare('SELECT id, title FROM kb_docs').all() as { id: string; title: string }[]).map((r) => [r.id, r.title]));
 export function viewOf(d: Db, user: string, now: number, cfg = getConfig(d)): PersonView {
   const data = loadData(d, user);
   const qi = quizInfo(d);
-  const v = personView(cfg, data, kbIndex(d), qi, mapDocId062(d), now);
+  const v = personView(cfg, data, kbIndex(d), qi, mapDocId062(d), now, usesDocIds(cfg) ? kbTitles(d) : undefined);
   /* REQ-068:必修模块、出关考核、试用期状态。已转正 / 试用结束的人不再提醒「超过建议时间」 */
   v.exit = exitView(cfg, data, v, loadExit(d, user, qi), now);
   if (v.exit.status === 'confirmed' || v.exit.status === 'ended') for (const st of v.stages) st.overdueDays = 0;

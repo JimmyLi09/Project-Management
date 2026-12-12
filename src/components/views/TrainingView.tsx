@@ -33,15 +33,17 @@ export default function TrainingView() {
   const [b, setB] = useState<Bundle | null>(null);
   const [err, setErr] = useState('');
   /* REQ-080:页签和「每周带教」里选的人记在网址里(view.sub = 'coach' / 'coach:Alice'),别的页面可以直接跳过来 */
-  const { view, setView } = useStore();
+  const { view, setView, setTrainBiz } = useStore();
+  /* REQ-086:数据里带着新加的业务的名字,先放进 bizLabel 再画 */
+  const onData = useCallback((x: Bundle) => { setTrainBiz(x?.config?.bizx); setB(x); }, [setTrainBiz]);
   const [subTab, subWho] = (() => { const x = view.sub || ''; const i = x.indexOf(':'); return i < 0 ? [x, ''] : [x.slice(0, i), x.slice(i + 1)]; })();
   const tab: Tab = (TABS as string[]).includes(subTab) ? (subTab as Tab) : 'mine';
   const setTab = useCallback((k: Tab, who?: string) => setView({ name: 'training', sub: who ? `${k}:${who}` : k }), [setView]);
   const load = useCallback(async () => {
     const r = await fetch('/api/train');
     if (!r.ok) { setErr((await r.json().catch(() => ({}))).error || t('加载失败', 'Could not load')); return; }
-    setB(await r.json());
-  }, [t]);
+    onData(await r.json());
+  }, [t, onData]);
   useEffect(() => { load(); }, [load]);
 
   if (err) return <div className="panel" style={{ padding: 30, color: 'var(--danger)' }}>{err}</div>;
@@ -72,13 +74,13 @@ export default function TrainingView() {
           </button>
         ))}
       </div>
-      {cur === 'mine' && <MyTraining b={b} onData={setB} legacy={<LegacyTraining only="mine" />} />}
-      {cur === 'review' && <Review b={b} onData={setB} />}
+      {cur === 'mine' && <MyTraining b={b} onData={onData} legacy={<LegacyTraining only="mine" />} />}
+      {cur === 'review' && <Review b={b} onData={onData} />}
       {cur === 'coach' && <Coach who={subWho} onWho={(n) => setTab('coach', n)} onMatrix={() => setTab('matrix')} />}
       {cur === 'cards' && <Cards who={subWho} onWho={(n) => setTab('cards', n)} />}
-      {cur === 'matrix' && <Matrix b={b} onData={setB} focus={subWho} />}
-      {cur === 'paths' && <Paths b={b} onData={setB} focus={subWho} />}
-      {cur === 'courses' && <Courses b={b} onData={setB} />}
+      {cur === 'matrix' && <Matrix b={b} onData={onData} focus={subWho} />}
+      {cur === 'paths' && <Paths b={b} onData={onData} focus={subWho} />}
+      {cur === 'courses' && <Courses b={b} onData={onData} />}
       {cur === 'legacy' && <LegacyTraining only="admin" />}
     </div>
   );
