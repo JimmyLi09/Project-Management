@@ -33,6 +33,10 @@ export function ensure080(d: Db) {
     CREATE TABLE IF NOT EXISTS coach_members (user TEXT PRIMARY KEY, mode TEXT NOT NULL, by TEXT NOT NULL DEFAULT '', at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS coach_acks (kind TEXT NOT NULL, user TEXT NOT NULL, ref TEXT NOT NULL, by TEXT NOT NULL DEFAULT '', at INTEGER NOT NULL, PRIMARY KEY (kind, user, ref));
   `);
+  /* REQ-082 加的两列(只加字段):card_title = 打分时那张情境卡的「情况」;draft = 1 表示这一周只有情境题得分、别的还没填 */
+  const cols = new Set((d.prepare('PRAGMA table_info(coach_weeks)').all() as { name: string }[]).map((c) => c.name));
+  if (!cols.has('card_title')) d.exec("ALTER TABLE coach_weeks ADD COLUMN card_title TEXT NOT NULL DEFAULT ''");
+  if (!cols.has('draft')) d.exec('ALTER TABLE coach_weeks ADD COLUMN draft INTEGER NOT NULL DEFAULT 0');
 }
 
 /* ── 规则 ── */
@@ -47,15 +51,19 @@ export function getCoachRules(d: Db): CoachRules {
 export const saveCoachRules = (d: Db, r: CoachRules) => putSetting(d, RULES_KEY_080, JSON.stringify(r));
 
 /* ── 周记录、随手记 ── */
-type WeekRow = { user: string; week: string; rep_ok: number; rep_all: number; intervene: number; self_ok: number; takeover: number; scenario: number | null; card: string; next: string; by: string; at: number };
-const toWeek = (r: WeekRow): CoachWeek => ({ user: r.user, week: r.week, repOk: r.rep_ok, repAll: r.rep_all, intervene: r.intervene, selfOk: r.self_ok, takeover: r.takeover, scenario: r.scenario ?? null, card: r.card || '', next: r.next || '', by: r.by, at: r.at });
+type WeekRow = { user: string; week: string; rep_ok: number; rep_all: number; intervene: number; self_ok: number; takeover: number; scenario: number | null; card: string; next: string; by: string; at: number; card_title?: string; draft?: number };
+const toWeek = (r: WeekRow): CoachWeek => ({ user: r.user, week: r.week, repOk: r.rep_ok, repAll: r.rep_all, intervene: r.intervene, selfOk: r.self_ok, takeover: r.takeover, scenario: r.scenario ?? null, card: r.card || '', cardTitle: r.card_title || '', draft: !!r.draft, next: r.next || '', by: r.by, at: r.at });
 export const weeksOf = (d: Db, user: string): CoachWeek[] => (d.prepare('SELECT * FROM coach_weeks WHERE user = ? ORDER BY week').all(user) as WeekRow[]).map(toWeek);
 export const weekOf = (d: Db, user: string, week: string): CoachWeek | null => { const r = d.prepare('SELECT * FROM coach_weeks WHERE user = ? AND week = ?').get(user, week) as WeekRow | undefined; return r ? toWeek(r) : null; };
+/* REQ-082:保存一周的记录后这一周就不是「只有情境题得分」了(draft = 0);情境题改成「没评」时,抽的哪张卡也清掉 */
 export function upsertWeek(d: Db, user: string, rec: Pick<CoachWeek, 'week' | 'repOk' | 'repAll' | 'intervene' | 'selfOk' | 'takeover' | 'scenario' | 'next'>, by: string, now: number) {
   d.prepare(`INSERT INTO coach_weeks (user, week, rep_ok, rep_all, intervene, self_ok, takeover, scenario, next, by, at, created_by, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(user, week) DO UPDATE SET rep_ok = excluded.rep_ok, rep_all = excluded.rep_all, intervene = excluded.intervene, self_ok = excluded.self_ok,
-      takeover = excluded.takeover, scenario = excluded.scenario, next = excluded.next, by = excluded.by, at = excluded.at`)
+      takeover = excluded.takeover, scenario = excluded.scenario, next = excluded.next, by = excluded.by, at = excluded.at,
+      draft = 0,
+      card = CASE WHEN excluded.scenario IS NULL THEN '' ELSE coach_weeks.card END,
+      card_title = CASE WHEN excluded.scenario IS NULL THEN '' ELSE coach_weeks.card_title END`)
     .run(user, rec.week, rec.repOk, rec.repAll, rec.intervene, rec.selfOk, rec.takeover, rec.scenario, rec.next, by, now, by, now);
 }
 export const tallyOf = (d: Db, user: string, week: string): CoachTally => {
@@ -168,7 +176,7 @@ export function coachTodos(d: Db, user: { name: string; role: string }, now = Da
   const mine = coachees(d).filter((c) => c.coach === me.name && c.name !== me.name);
   const out: CoachTodo[] = [];
   if (remindNow(now, rules)) {
-    const names = mine.filter((c) => !weekOf(d, c.name, thisWeek)).map((c) => c.name);
+    const names = mine.filter((c) => { const w = weekOf(d, c.name, thisWeek); return !w || w.draft; }).map((c) => c.name);   // 只打了情境题的分、别的还没填,也算没填
     if (names.length) out.push({ kind: 'fill', week: thisWeek, names });
   }
   for (const c of mine) {

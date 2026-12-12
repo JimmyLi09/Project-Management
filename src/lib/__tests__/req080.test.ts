@@ -172,7 +172,7 @@ test('REQ-080 验收 · 同一个人同一周保存两次 → 只有一条记录
   save(d, FW, 'Alice', W3, { repOk: 9, repAll: 10, intervene: 1, selfOk: 4, takeover: 1, scenario: 3, next: '文件名标明 WIP / Final' }, FRI);
   const ws = weeksOf(d, 'Alice');
   assert.equal(ws.length, 1);
-  assert.deepEqual({ ...ws[0] }, { user: 'Alice', week: W3, repOk: 9, repAll: 10, intervene: 1, selfOk: 4, takeover: 1, scenario: 3, card: '', next: '文件名标明 WIP / Final', by: 'FW', at: FRI });
+  assert.deepEqual({ ...ws[0] }, { user: 'Alice', week: W3, repOk: 9, repAll: 10, intervene: 1, selfOk: 4, takeover: 1, scenario: 3, card: '', cardTitle: '', draft: false, next: '文件名标明 WIP / Final', by: 'FW', at: FRI });   // cardTitle、draft 是 REQ-082 加的两个字段
   assert.deepEqual(d.prepare('SELECT created_by, created_at FROM coach_weeks').get(), { created_by: 'JM', created_at: THU }, '第一次是谁记的留着');
 });
 

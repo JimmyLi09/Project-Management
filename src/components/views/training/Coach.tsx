@@ -3,7 +3,7 @@
 /* ===== REQ-080 · 新人培训 →「每周带教」页签(带教人、PD / BD)=====
    上半部分是平时随手记(手机上也能点:＋1 / −1 按钮做大),下半部分是这一周的记录、能不能放手、4 张趋势图。
    数据走 /api/coach(这个人能看到谁由后端定);本人看自己的在「我的培训」里,只读。 */
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from '../../store';
 import { useLang } from '@/lib/i18n';
 import { pmLevelName } from '@/lib/train';
@@ -12,19 +12,20 @@ import {
 } from '@/lib/coach080';
 import { CoachCharts, useCoach, type CoachData, type CoachPerson } from '../../Coach080';
 import { PersonActs } from '../../Skill081';
+import { DrawBox, titleOf, useCards } from '../../Card082';
 
 const TALLY_LABEL: Record<TallyField, [string, string]> = { ok: ['复述对了', 'Briefed back right'], bad: ['复述错了', 'Briefed back wrong'], intervene: ['我插手了', 'I stepped in'] };
 const TALLY_COLOR: Record<TallyField, string> = { ok: '#2f7a5b', bad: '#b85c1e', intervene: '#b91c1c' };
 
 export default function Coach({ who, onWho, onMatrix }: { who: string; onWho: (name: string) => void; onMatrix: () => void }) {
   const { t } = useLang();
-  const { data, err, act } = useCoach();
+  const { data, err, act, reload } = useCoach();
   if (err) return <div className="panel" style={{ padding: 24, color: 'var(--danger)', fontSize: 13 }}>{err}</div>;
   if (!data) return <div className="panel" style={{ padding: 30, textAlign: 'center', color: 'var(--text2)', fontSize: 13 }}>{t('加载中…', 'Loading…')}</div>;
-  return <CoachInner data={data} act={act} who={who} onWho={onWho} onMatrix={onMatrix} />;
+  return <CoachInner data={data} act={act} reload={reload} who={who} onWho={onWho} onMatrix={onMatrix} />;
 }
 
-function CoachInner({ data, act, who, onWho, onMatrix }: { data: CoachData; act: ReturnType<typeof useCoach>['act']; who: string; onWho: (name: string) => void; onMatrix: () => void }) {
+function CoachInner({ data, act, reload, who, onWho, onMatrix }: { data: CoachData; act: ReturnType<typeof useCoach>['act']; reload: () => Promise<void>; who: string; onWho: (name: string) => void; onMatrix: () => void }) {
   const { setToast } = useStore();
   const { lang, t } = useLang();
   const [add, setAdd] = useState('');
@@ -59,13 +60,14 @@ function CoachInner({ data, act, who, onWho, onMatrix }: { data: CoachData; act:
           </span>
         )}
       </div>
-      {p && <PersonPanel key={p.name} p={p} data={data} run={run} onMatrix={onMatrix} lang={lang} />}
+      {p && <PersonPanel key={p.name} p={p} data={data} run={run} reload={reload} onMatrix={onMatrix} lang={lang} />}
     </div>
   );
 }
 
-function PersonPanel({ p, data, run, onMatrix, lang }: { p: CoachPerson; data: CoachData; run: (b: Record<string, unknown>, ok?: string) => Promise<boolean>; onMatrix: () => void; lang: 'zh' | 'en' }) {
+function PersonPanel({ p, data, run, reload, onMatrix, lang }: { p: CoachPerson; data: CoachData; run: (b: Record<string, unknown>, ok?: string) => Promise<boolean>; reload: () => Promise<void>; onMatrix: () => void; lang: 'zh' | 'en' }) {
   const { t } = useLang();
+  const cards = useCards();   // REQ-082:情境卡(抽题用;历史记录里的卡片标题按界面语言显示)
   const [busy, setBusy] = useState(false);
   const [week, setWeek] = useState(data.week);
   const saved = p.weeks.find((w) => w.week === week) || null;
@@ -73,7 +75,13 @@ function PersonPanel({ p, data, run, onMatrix, lang }: { p: CoachPerson; data: C
   /* 表单默认值:已经存过的 + 本周随手记(只算本周) */
   const defs = useMemo(() => formDefaults(saved, isThis ? p.tally : { ok: 0, bad: 0, intervene: 0 }), [saved, isThis, p.tally]);
   const [f, setF] = useState(defs);
-  useEffect(() => { setF(defs); }, [defs]);
+  /* REQ-082:抽题打分后周记录重新读一遍 —— 表单里已经改了还没保存的数留着,只把情境题得分换成刚打的 */
+  const keep = useRef(false);
+  useEffect(() => {
+    if (keep.current) { keep.current = false; setF((x) => ({ ...x, scenario: defs.scenario })); return; }
+    setF(defs);
+  }, [defs]);
+  const onScored = async () => { if (isThis) keep.current = true; await reload(); };
   const tallyN = p.tally.ok + p.tally.bad + p.tally.intervene;
   const noviceWeek = p.noviceStart != null ? Math.floor((data.now - p.noviceStart) / (7 * 86400000)) + 1 : null;
   const weeksBack = Array.from({ length: BACKFILL_WEEKS + 1 }, (_, i) => addWeeks(data.week, -i));
@@ -122,16 +130,20 @@ function PersonPanel({ p, data, run, onMatrix, lang }: { p: CoachPerson; data: C
         </div>
       </div>
 
+      {/* REQ-082:本周情境题 —— 抽一题、打分,分数写进本周记录 */}
+      {p.canWrite && cards.data && <DrawBox data={cards.data} act={cards.act} user={p.name} onScored={onScored} />}
+
       {/* 这一周的记录 */}
       <div className="panel" style={{ padding: '14px 16px' }} data-testid="coach-form">
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
           <b style={{ fontSize: 14, color: 'var(--navy900)' }}>{isThis ? t('本周记录', 'This week’s record') : t('补填 / 修改', 'Earlier week')}</b>
           <select className="in sm" value={week} data-testid="coach-week" onChange={(e) => setWeek(e.target.value)} style={{ width: 'auto' }}>
-            {weeksBack.map((w, i) => <option key={w} value={w}>{weekLabel(w)}{i === 0 ? t('（本周）', ' (this week)') : ''}{p.weeks.some((x) => x.week === w) ? ' ✓' : ''}</option>)}
+            {weeksBack.map((w, i) => <option key={w} value={w}>{weekLabel(w)}{i === 0 ? t('（本周）', ' (this week)') : ''}{p.weeks.some((x) => x.week === w && !x.draft) ? ' ✓' : ''}</option>)}
           </select>
           <span style={{ fontSize: 11.5, color: 'var(--text2)' }} data-testid="coach-form-hint">
-            {saved ? t(`已保存 · ${saved.by} · ${new Date(saved.at).toLocaleDateString()}；再保存就是修改这一条`, `Saved · ${saved.by} · ${new Date(saved.at).toLocaleDateString()}; saving again updates it`) : t('这一周还没保存', 'Not saved yet')}
-            {isThis && tallyN > 0 ? t(saved ? ` · 前三项 = 已保存的 + 随手记` : ' · 前三项从上面的随手记带入，可以改', saved ? ' · first three = saved + tally' : ' · first three come from the tally above; edit if needed') : ''}
+            {saved?.draft ? t(`情境题已记 ${saved.scenario} 分；其余几项还没保存`, `Scenario scored ${saved.scenario}; the other items are not saved yet`)
+              : saved ? t(`已保存 · ${saved.by} · ${new Date(saved.at).toLocaleDateString()}；再保存就是修改这一条`, `Saved · ${saved.by} · ${new Date(saved.at).toLocaleDateString()}; saving again updates it`) : t('这一周还没保存', 'Not saved yet')}
+            {isThis && tallyN > 0 ? t(saved && !saved.draft ? ` · 前三项 = 已保存的 + 随手记` : ' · 前三项从上面的随手记带入，可以改', saved && !saved.draft ? ' · first three = saved + tally' : ' · first three come from the tally above; edit if needed') : ''}
           </span>
         </div>
         <div className="coach-form-grid">
@@ -141,7 +153,8 @@ function PersonPanel({ p, data, run, onMatrix, lang }: { p: CoachPerson; data: C
             <span className="coach-pair">{numIn('intervene', 'coach-intervene')}</span></label>
           <label className="coach-field"><span>{t('客户面前：自己处理好的 / 带教人接手的', 'With the client: handled alone / taken over')}</span>
             <span className="coach-pair">{numIn('selfOk', 'coach-selfok')}<i>/</i>{numIn('takeover', 'coach-takeover')}</span></label>
-          <label className="coach-field"><span>{t('情境题得分（没抽题就空着）', 'Scenario score (leave blank if none)')}</span>
+          <label className="coach-field"><span>{t('情境题得分（没抽题就空着）', 'Scenario score (leave blank if none)')}
+            {saved?.cardTitle && f.scenario != null ? <i style={{ fontStyle: 'normal', color: 'var(--text2)', fontWeight: 400 }} data-testid="coach-card-title"> · {t('抽的卡：', 'Card: ')}{titleOf(cards.data, saved.card, saved.cardTitle, lang)}</i> : null}</span>
             <span className="coach-pair" data-testid="coach-scenario">
               {[null, 0, 1, 2, 3].map((s) => (
                 <button key={String(s)} type="button" className={`chip${f.scenario === s ? ' active' : ''}`} style={{ minWidth: 44, justifyContent: 'center' }} disabled={!p.canWrite}
@@ -207,10 +220,14 @@ function PersonPanel({ p, data, run, onMatrix, lang }: { p: CoachPerson; data: C
                   return (
                     <tr key={w.week} className="row-hover" style={{ borderTop: '1px solid var(--row-line)', cursor: 'pointer', background: w.week === week ? '#faf8f4' : undefined }} data-testid="coach-history-row" data-week={w.week} onClick={() => setWeek(w.week)}>
                       <td style={{ padding: '8px 12px', whiteSpace: 'nowrap' }} className="tnum">{mdOf(w.week)}</td>
-                      <td style={{ padding: '8px 12px' }} className="tnum">{w.repOk} / {w.repAll}{rp != null ? ` · ${Math.round(rp)}%` : ''}</td>
-                      <td style={{ padding: '8px 12px' }} className="tnum">{w.intervene}</td>
-                      <td style={{ padding: '8px 12px' }} className="tnum">{w.selfOk} / {w.takeover}</td>
-                      <td style={{ padding: '8px 12px' }} className="tnum">{w.scenario ?? '—'}</td>
+                      {w.draft
+                        ? <td colSpan={3} style={{ padding: '8px 12px', color: 'var(--text2)' }} data-testid="coach-history-draft">{t('只打了情境题的分，其余还没填', 'Only the scenario is scored; the rest is not recorded yet')}</td>
+                        : <>
+                          <td style={{ padding: '8px 12px' }} className="tnum">{w.repOk} / {w.repAll}{rp != null ? ` · ${Math.round(rp)}%` : ''}</td>
+                          <td style={{ padding: '8px 12px' }} className="tnum">{w.intervene}</td>
+                          <td style={{ padding: '8px 12px' }} className="tnum">{w.selfOk} / {w.takeover}</td>
+                        </>}
+                      <td style={{ padding: '8px 12px' }} data-testid="coach-history-scenario"><span className="tnum">{w.scenario ?? '—'}</span>{w.scenario != null && w.cardTitle ? <span style={{ color: 'var(--text2)', fontSize: 11.5 }}> · {titleOf(cards.data, w.card, w.cardTitle, lang)}</span> : null}</td>
                       <td style={{ padding: '8px 12px' }}>{w.next || '—'}</td>
                       <td style={{ padding: '8px 12px', color: 'var(--text2)', whiteSpace: 'nowrap' }}>{w.by}</td>
                     </tr>
