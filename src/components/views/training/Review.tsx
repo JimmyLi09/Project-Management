@@ -14,6 +14,7 @@ import { StageDetail, StageGrid, PersonHeader } from './Mine';
 import { NoviceBoard, RubricXForm } from './Exit068';
 import { CoachPeek } from '../../Coach080';
 import { findStep, fmtDay, stageLabel, trainAct, type Bundle, type QueueItem } from './shared';
+import { AddPersonModal } from './Positions085';
 
 /* REQ-068:到第 N 周还没出关的人 —— PD / BD 决定延长还是结束试用 */
 function ProbationRow({ a, run }: { a: ProbAlert; run: (body: Record<string, unknown>) => Promise<boolean> }) {
@@ -133,6 +134,7 @@ export default function Review({ b, onData }: { b: Bundle; onData: (b: Bundle) =
   const [who, setWho] = useState<string | null>(null);
   const [sel, setSel] = useState<string | null>(null);
   const [newBiz, setNewBiz] = useState('');
+  const [addOpen, setAddOpen] = useState(false);   // REQ-085:添加人员
   const run = async (body: Record<string, unknown>) => {
     const r = await trainAct(body);
     if (!r.ok) { setToast(r.error); return false; }
@@ -237,6 +239,8 @@ export default function Review({ b, onData }: { b: Bundle; onData: (b: Bundle) =
           {mine.map((p) => (
             <button key={p.user} className={`chip ${who === p.user ? 'active' : ''}`} data-testid="mentee" onClick={() => { setWho(p.user); setSel(null); }}>{p.user}</button>
           ))}
+          {/* REQ-085:这一排最后的「+ 添加」—— 把一个已有的账号加进培训名单(只有 PD / BD) */}
+          {b.me.admin && <button className="chip" data-testid="add-open" style={{ borderStyle: 'dashed' }} onClick={() => setAddOpen(true)}>＋ {t('添加', 'Add')}</button>}
         </div>
       </div>
       {person && (
@@ -271,6 +275,7 @@ export default function Review({ b, onData }: { b: Bundle; onData: (b: Bundle) =
           )}
         </>
       )}
+      {addOpen && <AddPersonModal b={b} onClose={() => setAddOpen(false)} onData={onData} />}
     </div>
   );
 }

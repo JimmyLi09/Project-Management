@@ -4,14 +4,15 @@ import React, { useMemo, useState } from 'react';
 import { Q_KEYS, qName, qWeightSum, type QKey, type QualityRules } from '@/lib/qualityRules';
 import { kqPost } from './Kpi070';
 import { useStore } from '../store';
+import { isBuiltinPos } from '@/lib/pos085';
 import { useLang } from '@/lib/i18n';
 import { ROLE_LABEL } from '@/lib/permissions';
 import { roleTerm } from '@/lib/terms';
 import { SVC } from '@/lib/templates';
 import type { Role } from '@/lib/types';
 import {
-  DEFAULT_KPI_RULES, DIMENSIONS, LOWER_BETTER, NEW_DIMS_063, PM_LEVEL_NAME, PM_LEVEL_ORDER, SCORE_MODES, dimName, weightSum,
-  type Dimension, type DimRule, type KpiRuleSet, type KpiRules, type PmLevelKey,
+  DEFAULT_KPI_RULES, DIMENSIONS, LOWER_BETTER, NEW_DIMS_063, SCORE_MODES, dimName, weightSum,
+  type Dimension, type DimRule, type KpiRuleSet, type KpiRules,
 } from '@/lib/kpi';
 import type { CardTargets, RevRules } from '@/lib/revisions';
 import { localDay } from '@/lib/localDate';
@@ -266,10 +267,15 @@ function Rev063({ draft, setDraft, isAdmin, since, onSince }: {
   draft: KpiRules; setDraft: React.Dispatch<React.SetStateAction<KpiRules>>; isAdmin: boolean; since: string; onSince: () => Promise<void>;
 }) {
   const { t } = useLang();
-  const { setToast } = useStore();
+  const { setToast, positions } = useStore();   // REQ-085:区间按职位清单列(原来写死 4 个)
   const [day, setDay] = useState(since);
   React.useEffect(() => { setDay(since); }, [since]);
-  const setBand = (lv: PmLevelKey, v: { lo: number; hi: number } | null) => setDraft((x) => ({ ...x, bands: { ...x.bands, [lv]: v } }));
+  /* 原来的 4 个职位:不设 = null;加出来的职位:不设 = 不存这个 key(和「管理职位」里存的一样) */
+  const setBand = (lv: string, v: { lo: number; hi: number } | null) => setDraft((x) => {
+    const bands = { ...x.bands };
+    if (v || isBuiltinPos(lv)) bands[lv] = v; else delete bands[lv];
+    return { ...x, bands };
+  });
   const setRev = (k: keyof RevRules, v: number) => setDraft((x) => ({ ...x, rev: { ...x.rev, [k]: v } }));
   const setTg = (k: keyof CardTargets, v: number) => setDraft((x) => ({ ...x, targets: { ...x.targets, [k]: v } }));
   const n = (v: string) => Number(v) || 0;
@@ -283,15 +289,15 @@ function Rev063({ draft, setDraft, isAdmin, since, onSince }: {
   const rv = draft.rev, tg = draft.targets;
   return (
     <div className="panel clip" data-testid="rules-063">
-      <div className="panel-head"><span className="panel-title">{t('PM 级别区间 · 修改记录 · 每月看 3 个数', 'PM level ranges · Revisions · Three monthly numbers')}</span></div>
+      <div className="panel-head"><span className="panel-title">{t('职位级别区间 · 修改记录 · 每月看 3 个数', 'Position level ranges · Revisions · Three monthly numbers')}</span></div>
       <div style={{ padding: '12px 18px', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 18, fontSize: 12.5 }}>
         <div>
           <div style={{ fontWeight: 700, marginBottom: 8 }}>{t('每季度项目分值区间', 'Project score range per quarter')}</div>
-          {PM_LEVEL_ORDER.map((lv) => {
-            const b = draft.bands[lv];
+          {positions.map(({ key: lv, name: lvName }) => {
+            const b = draft.bands[lv] || null;
             return (
-              <div key={lv} style={{ display: 'flex', gap: 6, alignItems: 'center', marginBottom: 6 }}>
-                <span style={{ width: 150 }}>{PM_LEVEL_NAME[lv]}</span>
+              <div key={lv} data-testid="band-row" data-key={lv} data-name={lvName} style={{ display: 'flex', gap: 6, alignItems: 'center', marginBottom: 6 }}>
+                <span style={{ width: 150 }}>{lvName}</span>
                 {b ? (
                   <>
                     <input className="in sm" type="number" style={{ width: 70 }} disabled={!isAdmin} data-testid={`band-${lv}-lo`} defaultValue={b.lo} onBlur={(e) => setBand(lv, { lo: n(e.target.value), hi: b.hi })} />
@@ -308,7 +314,7 @@ function Rev063({ draft, setDraft, isAdmin, since, onSince }: {
             );
           })}
           <div style={{ fontSize: 11, color: 'var(--text2)', lineHeight: 1.6 }}>
-            {t('只用来在看板上提示,系统不会自动改级别。', 'Used for hints on the board only — the system never changes anyone’s level.')}
+            {t('只用来在看板上提示,系统不会自动改级别。职位在「新人培训 → 能力矩阵 → 管理职位」里增加;那里填的区间和这里是同一份。', 'Used for hints on the board only — the system never changes anyone’s level. Positions are added under “Training → Matrix → Manage positions”; the ranges there are these same ones.')}
           </div>
         </div>
         <div>

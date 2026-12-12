@@ -1,14 +1,18 @@
 'use client';
 
 /* ===== REQ-062 · 能力矩阵(人 × 业务) =====
-   行是人,列是 7 个业务,格子是级别;另有职位、PM 级别、带教人、新人期进度。
+   行是人,列是 7 个业务,格子是级别;另有职位、职位级别、带教人、新人期进度。
    谁能看:PD / BD 全部;带教人自己和带的人;PM 只看自己(后端给的就是这个范围)。
-   点格子看「凭什么升上来的」;PD / BD 可以手动调(必须写原因)、上线时一次初始化、指定带教人、开始新人期、改 PM 级别、
-   开关「派项目限制」。晋级条件清单只显示满足了哪些,不自动晋级。 */
+   点格子看「凭什么升上来的」;PD / BD 可以手动调(必须写原因)、上线时一次初始化、指定带教人、开始新人期、改职位级别、
+   开关「派项目限制」。晋级条件清单只显示满足了哪些,不自动晋级。
+   REQ-085:右上「管理职位」「+ 添加人员」(只有 PD / BD);「PM 级别」改叫「职位级别」,下拉按职位清单;
+   「开始新人期」对名单里任何人都能用;手动加进来、还没有记录的人行尾有「移出」。 */
 import React, { useEffect, useState } from 'react';
 import { useLang } from '@/lib/i18n';
 import { useStore } from '../../store';
-import { LEVELS, PM_LEVELS, TRAIN_BIZ, bizLabel } from '@/lib/train';
+import { LEVELS, TRAIN_BIZ, bizLabel } from '@/lib/train';
+import { posName } from '@/lib/pos085';
+import { AddPersonModal, PositionsModal } from './Positions085';
 import { LvBadge, ScoreLine, card, fmtDay, sourceName, td, th, trainAct, type Bundle, type MatrixRow } from './shared';
 import { ActsPanel, cellOf, useSkill } from '../../Skill081';
 import { hasActs } from '@/lib/skill081';
@@ -72,12 +76,12 @@ function PromoModal({ b, row, onClose, onData }: { b: Bundle; row: MatrixRow; on
   const { setToast } = useStore();
   const p = row.promo;
   if (!p) return null;
-  const name = (v: string) => PM_LEVELS.find((x) => x.v === v)?.en || v;
+  const name = (v: string) => posName(b.positions, v) || v;
   return (
     <div className="overlay" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="modal" style={{ maxWidth: 560 }} data-testid="promo-modal">
         <h2>{row.name} · {name(p.from)} → {name(p.to)}</h2>
-        <div className="msub">{t('系统只显示满足了哪些,不会自动晋级;PM 级别由 PD / BD 在矩阵里改。', 'This only shows what is met — nobody is promoted automatically; PD / BD change the PM level in the matrix.')}</div>
+        <div className="msub">{t('系统只显示满足了哪些,不会自动晋级;职位级别由 PD / BD 在矩阵里改。', 'This only shows what is met — nobody is promoted automatically; PD / BD change the position level in the matrix.')}</div>
         {p.items.map((it) => (
           <div key={it.id} data-testid="promo-item" data-met={it.met === null ? 'na' : it.met ? '1' : '0'} style={{ display: 'flex', gap: 8, alignItems: 'center', padding: '7px 0', borderTop: '1px solid var(--row-line2)', fontSize: 13 }}>
             <span style={{ width: 20, color: it.met ? '#0f6a48' : it.met === null ? 'var(--text2)' : '#98342b' }}>{it.met === null ? '…' : it.met ? '✓' : '○'}</span>
@@ -104,6 +108,8 @@ export default function Matrix({ b, onData, focus }: { b: Bundle; onData: (b: Bu
   const [cell, setCell] = useState<{ row: MatrixRow; biz: string } | null>(null);
   const [promo, setPromo] = useState<MatrixRow | null>(null);
   const [init, setInit] = useState(false);
+  const [posOpen, setPosOpen] = useState(false);   // REQ-085:管理职位
+  const [addOpen, setAddOpen] = useState(false);   // REQ-085:添加人员
   const [grid, setGrid] = useState<Record<string, number>>({});
   const [reason, setReason] = useState('');
   const rows = b.matrix || [];
@@ -148,6 +154,8 @@ export default function Matrix({ b, onData, focus }: { b: Bundle; onData: (b: Bu
           <div style={{ flex: 1 }} />
           {LEVELS.map((l) => <LvBadge key={l.v} v={l.v} small />)}
           {admin && <button className="btn-line sm" data-testid="init-toggle" onClick={() => { setInit(!init); setGrid({}); }}>{init ? t('退出初始化', 'Leave set-up') : t('初始化矩阵', 'Initialise')}</button>}
+          {admin && <button className="btn-line sm" data-testid="pos-open" onClick={() => setPosOpen(true)}>{t('管理职位', 'Manage positions')}</button>}
+          {admin && <button className="btn-navy sm" data-testid="add-open" onClick={() => setAddOpen(true)}>＋ {t('添加人员', 'Add a person')}</button>}
         </div>
         {init && (
           <div style={{ padding: '10px 16px', display: 'flex', gap: 8, alignItems: 'center', background: '#fbf3e6', flexWrap: 'wrap' }} data-testid="init-bar">
@@ -163,7 +171,7 @@ export default function Matrix({ b, onData, focus }: { b: Bundle; onData: (b: Bu
             <thead>
               <tr>
                 <th style={th}>{t('成员', 'Member')}</th>
-                <th style={th}>{t('PM 级别', 'PM level')}</th>
+                <th style={th}>{t('职位级别', 'Position level')}</th>
                 <th style={th}>{t('带教人', 'Mentor')}</th>
                 <th style={th}>{t('新人期', 'Induction')}</th>
                 {TRAIN_BIZ.map((bz) => <th key={bz.key} style={{ ...th, textAlign: 'center' }}>{lang === 'zh' ? bz.zh : bz.en}</th>)}
@@ -178,14 +186,16 @@ export default function Matrix({ b, onData, focus }: { b: Bundle; onData: (b: Bu
                     {admin
                       ? <select className="in sm" style={{ width: 'auto', minWidth: 120 }} value={r.pmLevel} data-testid="pm-level" onChange={(e) => run({ op: 'setPmLevel', user: r.name, level: e.target.value })}>
                           <option value="">—</option>
-                          {PM_LEVELS.map((l) => <option key={l.v} value={l.v}>{l.en}</option>)}
+                          {b.positions.map((p) => <option key={p.key} value={p.key}>{p.name}</option>)}
                         </select>
-                      : (PM_LEVELS.find((l) => l.v === r.pmLevel)?.en || '—')}
+                      : (posName(b.positions, r.pmLevel) || '—')}
                   </td>
                   <td style={td}>
                     {admin
                       ? <select className="in sm" style={{ width: 'auto', minWidth: 90 }} value={r.mentor} data-testid="mentor-select" onChange={(e) => run({ op: 'setMentor', user: r.name, mentor: e.target.value })}>
                           <option value="">—</option>
+                          {/* REQ-085:现在的带教人已经不能当带教人了(职位的「可当带教人」取消了):照样显示,已经在带的不受影响,只是不能再被新指定 */}
+                          {r.mentor && !mentors.some((m) => m.name === r.mentor) && <option value={r.mentor} data-testid="mentor-kept">{r.mentor}{t('(不能再新指定)', ' (no new mentees)')}</option>}
                           {mentors.filter((m) => m.name !== r.name).map((m) => <option key={m.name} value={m.name}>{m.name}</option>)}
                         </select>
                       : (r.mentor || '—')}
@@ -197,7 +207,7 @@ export default function Matrix({ b, onData, focus }: { b: Bundle; onData: (b: Bu
                           : r.exit?.status === 'novice' && r.selected.length ? <>{t(`第 ${r.exit.week} / ${r.exit.weeks} 周 · ${r.exit.aware} / 7 了解 · ${r.assistCount} / ${r.selected.length} 可协助`, `Week ${r.exit.week} / ${r.exit.weeks} · ${r.exit.aware} / 7 Aware · ${r.assistCount} / ${r.selected.length} Can assist`)}{r.exit.overdueDays > 0 && <b style={{ color: '#98342b' }}> · {t('还没出关', 'not through yet')}</b>}</>
                           : r.noviceDone ? <b style={{ color: '#0f6a48' }}>{t('已完成', 'Done')}</b> : r.selected.length ? t(`${r.selected.length} 个业务 · ${r.assistCount} 个到可协助`, `${r.selected.length} services · ${r.assistCount} at Can assist`) : t(`${fmtDay(r.noviceStart)} 开始 · 待定级`, `Since ${fmtDay(r.noviceStart)} · awaiting placement`)}
                           {r.overdueDays > 0 && <span style={{ color: '#98342b' }}> · {t(`超 ${r.overdueDays} 天`, `${r.overdueDays}d late`)}</span>}</span>
-                      : admin && r.role === 'pm'
+                      : admin
                         ? <button className="btn-line sm" style={{ whiteSpace: 'nowrap' }} data-testid="start-novice" disabled={!r.mentor} title={!r.mentor ? t('先指定带教人', 'Assign a mentor first') : ''}
                             onClick={() => confirm(t(`给 ${r.name} 开始新人期?`, `Start ${r.name}'s induction?`)) && run({ op: 'startNovice', user: r.name })}>{t('开始新人期', 'Start induction')}</button>
                         : <span style={{ color: 'var(--text2)' }}>—</span>}
@@ -224,7 +234,21 @@ export default function Matrix({ b, onData, focus }: { b: Bundle; onData: (b: Bu
                       </td>
                     );
                   })}
-                  <td style={td}>{r.promo && <button className="btn-line sm" style={{ whiteSpace: 'nowrap' }} data-testid="promo-open" onClick={() => setPromo(r)}>{t('晋级条件', 'Promotion')}</button>}</td>
+                  <td style={td}>
+                    <div style={{ display: 'flex', gap: 8, alignItems: 'center', whiteSpace: 'nowrap' }}>
+                      {r.promo ? <button className="btn-line sm" style={{ whiteSpace: 'nowrap' }} data-testid="promo-open" onClick={() => setPromo(r)}>{t('晋级条件', 'Promotion')}</button>
+                        : r.promoState === 'unset' ? <span data-testid="promo-state" data-state="unset" style={{ fontSize: 11.5, color: 'var(--text2)' }}>{t('先选职位级别', 'Choose a position level first')}</span>
+                        : r.promoState === 'todo' ? <span data-testid="promo-state" data-state="todo" style={{ fontSize: 11.5, color: '#a8690b' }} title={t('到「路径与评分表 → 晋级条件」里填', 'Fill it in under “Paths & rubrics → Promotion criteria”')}>{t('还没设置晋级条件', 'No promotion criteria yet')}</span>
+                        : null}
+                      {/* REQ-085:手动加进来、还没有任何培训记录的人可以移出(清掉带教人和新人期开始日,账号不动) */}
+                      {admin && r.removable && (
+                        <button className="btn-line sm danger" data-testid="remove-person" title={t('移出培训名单', 'Remove from the training list')} onClick={async () => {
+                          if (!confirm(t(`把 ${r.name} 移出培训名单?还没有任何培训记录,移出后带教人和新人期会清掉,账号本身不动。`, `Remove ${r.name} from the training list? There are no training records yet; the mentor and induction start are cleared, the account itself is untouched.`))) return;
+                          if (await run({ op: 'removePerson', user: r.name })) setToast(t(`${r.name} 已移出`, `${r.name} removed`));
+                        }}>{t('移出', 'Remove')}</button>
+                      )}
+                    </div>
+                  </td>
                 </tr>
               ))}
               {rows.length === 0 && <tr><td colSpan={12} style={{ ...td, textAlign: 'center', color: 'var(--text2)' }}>{t('还没有人。', 'Nobody yet.')}</td></tr>}
@@ -250,6 +274,8 @@ export default function Matrix({ b, onData, focus }: { b: Bundle; onData: (b: Bu
       </div>
       {cell && <CellModal b={b} row={rows.find((r) => r.name === cell.row.name) || cell.row} biz={cell.biz} onClose={() => setCell(null)} onData={onData} sk={sk} />}
       {promo && <PromoModal b={b} row={rows.find((r) => r.name === promo.name) || promo} onClose={() => setPromo(null)} onData={onData} />}
+      {posOpen && <PositionsModal b={b} onClose={() => setPosOpen(false)} onData={onData} />}
+      {addOpen && <AddPersonModal b={b} onClose={() => setAddOpen(false)} onData={onData} />}
     </div>
   );
 }

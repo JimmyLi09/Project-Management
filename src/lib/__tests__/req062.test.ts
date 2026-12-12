@@ -254,7 +254,10 @@ test('权限:老路径只有 PD / BD 能建 / 改(REQ-083 起 Senior PM / PM Dir
   assert.ok(canSeeAllTraining(PD) && !canSeeAllTraining(PM));
   assert.ok(canEditPath(PD, false) && canEditPath(BD, true) && !canEditPath(PM, false) && !canEditPath(PM, true), 'PM(不管什么职位级别)都改不了路径和题目');
   assert.ok(mentorEligible({ role: 'bd' }) && mentorEligible({ role: 'director' }) && mentorEligible({ role: 'pm', pmLevel: 'senior' }) && mentorEligible({ role: 'pm', pmLevel: 'director' }));
-  assert.ok(!mentorEligible({ role: 'pm', pmLevel: 'coord' }) && !mentorEligible({ role: 'pm', pmLevel: '' }) && !mentorEligible({ role: 'sales', pmLevel: 'senior' }));
+  assert.ok(!mentorEligible({ role: 'pm', pmLevel: 'coord' }) && !mentorEligible({ role: 'pm', pmLevel: '' }) && !mentorEligible({ role: 'sales', pmLevel: 'coord' }) && !mentorEligible({ role: 'sales', pmLevel: '' }));
+  /* REQ-085 改了这一条:带教人资格按职位上的「可当带教人」判断,不再限 PM 角色(原来这里断言的是「sales + Senior PM 不行」)。
+     职位级别是 Senior PM / PM Director 的人,不管系统角色是什么,都可以被指定 */
+  assert.ok(mentorEligible({ role: 'sales', pmLevel: 'senior' }) && mentorEligible({ role: 'member', pmLevel: 'director' }));
 });
 
 test('跟项目 / 协助成员:跟项目能看不能改,协助能改;都不是负责 PM', () => {

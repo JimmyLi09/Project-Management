@@ -6,6 +6,7 @@ import { canAdmin, identityOf } from '@/lib/permissions';
 import { DEFAULT_KPI_RULES, validateKpiRules } from '@/lib/kpi';
 import { getDb } from '@/server/db';
 import { getSwitches, scopeOf, since070Day } from '@/server/kpi070';
+import { getPositions } from '@/server/trainStore';
 
 /* REQ-037: KPI 规则。
    GET  — 所有登录用户(每个人的 KPI 看板都要按规则算分)。REQ-063 起顺带回修改记录的上线日。
@@ -16,7 +17,9 @@ export async function GET() {
   if (!user) return NextResponse.json({ error: '未登录' }, { status: 401 });
   /* REQ-070:上线日、两个开关(PM 看自己一行 / Sales 看全部)、这个人能不能进 KPI 看板 */
   const d = getDb(), sw = getSwitches(d);
-  return NextResponse.json({ versions: kpiRuleVersions(), builtin: DEFAULT_KPI_RULES, since063: since063(), since070: since070Day(d), kpi070: sw, kpiScope: scopeOf(identityOf(user), sw) });
+  /* REQ-085:职位清单(名字、下一级)—— 区间按职位存,显示区间、级别下拉都要它;只是职位的名字,所有登录用户都给 */
+  return NextResponse.json({ versions: kpiRuleVersions(), builtin: DEFAULT_KPI_RULES, since063: since063(), since070: since070Day(d), kpi070: sw, kpiScope: scopeOf(identityOf(user), sw),
+    positions: getPositions(d).map((p) => ({ key: p.key, name: p.name, next: p.next })) });
 }
 
 export async function POST(req: NextRequest) {
@@ -31,7 +34,8 @@ export async function POST(req: NextRequest) {
     setSince063(day);
     return NextResponse.json({ ok: true, since063: day });
   }
-  const v = validateKpiRules(body?.rules);
+  /* REQ-085:加出来的职位也有区间,报错时用职位的名字 */
+  const v = validateKpiRules(body?.rules, Object.fromEntries(getPositions(getDb()).map((p) => [p.key, p.name])));
   if (!v.ok) return NextResponse.json({ error: v.error }, { status: 400 });
   const eff = String(body?.effectiveFrom || '').slice(0, 10);
   if (eff && !/^\d{4}-\d{2}-\d{2}$/.test(eff)) return NextResponse.json({ error: '生效日格式应为 YYYY-MM-DD' }, { status: 400 });

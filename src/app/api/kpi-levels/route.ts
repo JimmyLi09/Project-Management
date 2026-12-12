@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { currentUser } from '@/server/session';
 import { getDb } from '@/server/db';
-import { trainUsers } from '@/server/trainStore';
+import { getPositions, trainUsers } from '@/server/trainStore';
 import { identityOf, isFull } from '@/lib/permissions';
 
 /* REQ-063:KPI 看板的「级别」列 —— 每个人的 PM 级别(REQ-062 的 users.pm_level)。
@@ -12,5 +12,6 @@ export async function GET() {
   if (!user) return NextResponse.json({ error: '未登录' }, { status: 401 });
   if (!isFull(identityOf(user))) return NextResponse.json({ error: '只有 PD / BD 能看 / PD / BD only' }, { status: 403 });
   const levels = Object.fromEntries(trainUsers(getDb()).filter((u) => !u.deleted).map((u) => [u.name, u.pmLevel]));
-  return NextResponse.json({ levels });
+  /* REQ-085:职位清单(名字、下一级)—— 级别下拉、区间横条、区间说明表都按它来 */
+  return NextResponse.json({ levels, positions: getPositions(getDb()).map((p) => ({ key: p.key, name: p.name, next: p.next })) });
 }

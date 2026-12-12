@@ -10,6 +10,10 @@ import {
 import type { ProbAlert } from '@/lib/train068';
 
 export interface TUserLite { name: string; role: string; pmLevel?: string; eligible: boolean }
+/* REQ-085:职位清单。key、名字谁都有;可当带教人、下一级、区间、谁在用、晋级条件填了没有只给 PD / BD(「管理职位」用) */
+export type PromoState = 'unset' | 'nonext' | 'todo' | 'ok';
+export interface PosInfo { key: string; name: string; mentor?: boolean; next?: string; builtin?: boolean; band?: { lo: number; hi: number } | null; users?: string[]; promo?: PromoState }
+export interface Addable { name: string; role: string; position: string; pmLevel: string }
 export interface QueueItem { user: string; kind: string; stage: string; key: string; id?: number; title: { zh: string; en: string }; at: number; project?: string; note?: string; ready?: boolean; self?: Record<string, string> | null }
 export interface MatrixRow {
   name: string; role: string; position: string; pmLevel: string; mentor: string; noviceStart: number | null;
@@ -17,6 +21,8 @@ export interface MatrixRow {
   teachHint: string[];
   exit: { status: string; week: number; weeks: number; overdueDays: number; aware: number; at: number | null } | null;   // REQ-068
   promo: { id: string; from: string; to: string; items: PromoItem[] } | null;
+  /* REQ-085:没有晋级条件时显示什么(先选职位级别 / 还没设置 / 这个职位没有下一级);能不能「移出」 */
+  promoState: PromoState; removable: boolean;
 }
 export interface LogRow { id: number; user: string; biz: string; from_level: number; to_level: number; source: string; reason: string; ref: string; at: number; by: string }
 export interface Bundle {
@@ -41,6 +47,9 @@ export interface Bundle {
   assess: Assess[];
   courses: { attend: { course: string; lesson: string; user: string; status: string; at: number; by: string }[]; exams: Assess[]; autoLevels: Record<string, Record<string, number>> };
   users: TUserLite[];
+  /* REQ-085:职位清单;「+ 添加人员」能选的账号(只给 PD / BD) */
+  positions: PosInfo[];
+  addable: Addable[];
   result?: unknown;
 }
 

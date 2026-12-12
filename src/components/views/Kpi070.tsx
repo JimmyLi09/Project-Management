@@ -10,7 +10,7 @@ import { DelaySentence } from '../Overdue075';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useStore } from '../store';
 import { useLang } from '@/lib/i18n';
-import { BAND_TEXT, PM_LEVEL_NAME, quarterOf, type PmLevelKey } from '@/lib/kpi';
+import { BAND_TEXT, quarterOf } from '@/lib/kpi';
 import { CoachMonthNexts } from '../Coach080';
 import { CARD_DEFS, PROC_KINDS, REVIEW_RESULTS, SALES_FB_Q, type ReviewResult } from '@/lib/quality';
 import { Q_DEFS, Q_KEYS, qName, type QKey, type QualityRules } from '@/lib/qualityRules';
@@ -83,10 +83,12 @@ function CauseBand({ r }: { r: RowOut }) {
 
 function PromoCell({ r, q }: { r: RowOut; q: QualityRules }) {
   const { t } = useLang();
-  if (r.role !== 'pm') return <span style={sub}>—</span>;
+  const { posLabel } = useStore();
+  /* REQ-085:PM 角色,或者有职位级别的人(例如 Engineer)—— 不再只认 PM 角色 */
+  if (r.role !== 'pm' && !posLabel(r.level)) return <span style={sub}>—</span>;
   if (r.novice) return <span style={sub}>{t('新人期', 'Induction')}</span>;
   const p = r.promo;
-  if (!p.next) return <span style={sub}>{r.level ? t('已经是最高一级', 'Already at the top level') : t('未设级别', 'Level not set')}</span>;
+  if (!p.next) return <span style={sub}>{!r.level ? t('未设级别', 'Level not set') : r.level === 'director' ? t('已经是最高一级', 'Already at the top level') : t('这个职位没有下一级', 'No next level for this position')}</span>;
   const line = (ok: boolean | null, zh: string, en: string, k: string) => (
     <div key={k} data-testid="kq-cond" data-key={k} data-met={ok === null ? '' : ok ? '1' : '0'} style={{ fontSize: 11.5, color: ok ? GREEN : 'var(--text2)', whiteSpace: 'nowrap' }}>{ok ? '✓' : '○'} {t(zh, en)}</div>
   );
@@ -260,7 +262,7 @@ export function SalesFbForm({ quarter, pms, mine, onDone }: { quarter: string; p
 
 export function QualityBoard({ period, standalone }: { period?: { from: string; to: string }; standalone?: boolean }) {
   const { lang, t } = useLang();
-  const { setToast, go } = useStore();
+  const { setToast, go, posLabel } = useStore();
   const [b, setB] = useState<Bundle070 | null>(null);
   const [err, setErr] = useState('');
   const [own, setOwn] = useState<{ from: string; to: string } | null>(null);
@@ -389,8 +391,8 @@ export function QualityBoard({ period, standalone }: { period?: { from: string; 
               {rows.map((r) => (
                 <tr key={r.name} data-testid="kq-row" data-name={r.name} data-total={r.total ?? ''} data-novice={r.novice ? '1' : '0'} style={{ cursor: 'pointer', background: openName === r.name ? 'var(--hover-bg)' : undefined }} onClick={() => setOpenName(openName === r.name ? null : r.name)}>
                   <td style={{ ...td, whiteSpace: 'nowrap' }}><b>{r.name}</b>
-                    <div style={sub}>{r.role === 'pm' ? (r.level ? PM_LEVEL_NAME[r.level as PmLevelKey] : t('未设级别', 'Level not set')) : r.role}{r.novice ? t(' · 新人期', ' · induction') : ''}</div></td>
-                  <td style={{ ...td, whiteSpace: 'nowrap' }} data-testid="kq-points">{r.role !== 'pm' ? <span style={sub}>—</span> : <><b className="tnum">{r.quarter.points}</b>
+                    <div style={sub} data-testid="kq-level">{r.role === 'pm' || posLabel(r.level) ? (posLabel(r.level) || t('未设级别', 'Level not set')) : r.role}{r.novice ? t(' · 新人期', ' · induction') : ''}</div></td>
+                  <td style={{ ...td, whiteSpace: 'nowrap' }} data-testid="kq-points">{r.role !== 'pm' && !posLabel(r.level) ? <span style={sub}>—</span> : <><b className="tnum">{r.quarter.points}</b>
                     <div style={sub}>{r.quarter.lo === null ? (lang === 'zh' ? BAND_TEXT[r.quarter.band][0] : BAND_TEXT[r.quarter.band][1]) : `${r.quarter.lo} – ${r.quarter.hi} · ${lang === 'zh' ? BAND_TEXT[r.quarter.band][0] : BAND_TEXT[r.quarter.band][1]}`}</div></>}</td>
                   <td style={td} data-testid="kq-gate"><b className="tnum">{pctText(r.gate.pct)}</b>{r.gate.all ? <div style={sub}>{r.gate.hit} / {r.gate.all}</div> : null}</td>
                   <td style={td} data-testid="kq-pmrounds"><CauseBand r={r} />{r.scores.pmRounds !== null ? <div style={sub}>{t(`PM 原因 ${r.rounds.avg} 轮 / 项目 → ${r.scores.pmRounds} 分`, `PM cause ${r.rounds.avg} per project → ${r.scores.pmRounds}`)}</div> : null}</td>

@@ -68,7 +68,12 @@ export interface KpiRuleSet {
 export type PmLevelKey = 'coord' | 'pm' | 'senior' | 'director';
 export const PM_LEVEL_ORDER: PmLevelKey[] = ['coord', 'pm', 'senior', 'director'];
 export const PM_LEVEL_NAME: Record<PmLevelKey, string> = { coord: 'Project Coordinator', pm: 'PM', senior: 'Senior PM', director: 'PM Director' };
-export type LevelBands = Record<PmLevelKey, { lo: number; hi: number } | null>;
+/* REQ-085:职位可以增加,区间按职位的 key 存(原来 4 个 key 不变;加出来的职位没填 = 这里没有这个 key = 不设区间)。
+   只存这一份 ——「管理职位」里改的也是它,按规则版本保存。 */
+export type LevelBands = Record<string, { lo: number; hi: number } | null>;
+export const BAND_KEY_RE = /^[a-z][a-z0-9_]{1,23}$/;
+/* 出厂的「下一级」:Coordinator → PM → Senior PM → PM Director */
+export const DEFAULT_NEXT: Record<string, string> = { coord: 'pm', pm: 'senior', senior: 'director', director: '' };
 export const DEFAULT_BANDS: LevelBands = { coord: { lo: 40, hi: 70 }, pm: { lo: 60, hi: 90 }, senior: { lo: 90, hi: 120 }, director: null };
 
 /* bands / rev / targets 是 REQ-063 加的,全公司一份(不分角色 / 业务),跟着规则版本走。
@@ -396,14 +401,15 @@ export function recentQuarterPoints(projects: Project[], name: string, n: number
 
 /* 季度分值落在级别区间的哪儿:低于区间 / 区间内 / 区间内 · 已达上一级下限 / 高于区间 · 可考虑晋级 / 不设区间 */
 export type BandState = 'below' | 'in' | 'inNext' | 'above' | 'none';
-export function bandOf(bands: LevelBands, level: string, pts: number): { state: BandState; lo: number | null; hi: number | null } {
-  const lv = PM_LEVEL_ORDER.includes(level as PmLevelKey) ? (level as PmLevelKey) : null;
-  const b = lv ? bands[lv] : null;
-  if (!lv || !b) return { state: 'none', lo: null, hi: null };
+/* next = 每个职位的「下一级」(REQ-085:按职位清单,不再按固定顺序;不传 = 出厂的顺序) */
+export function bandOf(bands: LevelBands, level: string, pts: number, next: Record<string, string> = DEFAULT_NEXT): { state: BandState; lo: number | null; hi: number | null } {
+  const b = level && Object.prototype.hasOwnProperty.call(bands, level) ? bands[level] : null;
+  if (!b) return { state: 'none', lo: null, hi: null };
   if (pts < b.lo) return { state: 'below', lo: b.lo, hi: b.hi };
   if (pts > b.hi) return { state: 'above', lo: b.lo, hi: b.hi };
-  const next = bands[PM_LEVEL_ORDER[PM_LEVEL_ORDER.indexOf(lv) + 1]];
-  return { state: next && pts >= next.lo ? 'inNext' : 'in', lo: b.lo, hi: b.hi };
+  const nk = next[level] || '';
+  const nextBand = nk && Object.prototype.hasOwnProperty.call(bands, nk) ? bands[nk] : null;
+  return { state: nextBand && pts >= nextBand.lo ? 'inNext' : 'in', lo: b.lo, hi: b.hi };
 }
 export const BAND_TEXT: Record<BandState, [string, string]> = {
   below: ['低于区间', 'Below range'],
@@ -440,7 +446,8 @@ export function companyCards(projects: Project[], period: Period, since: string)
 }
 
 /* 落库前的清洗 */
-export function validateKpiRules(raw: unknown): { ok: true; rules: KpiRules } | { ok: false; error: string } {
+/* names:加出来的职位的名字(key → 名称),只用来把报错写清楚 */
+export function validateKpiRules(raw: unknown, names?: Record<string, string>): { ok: true; rules: KpiRules } | { ok: false; error: string } {
   const r = raw as Partial<KpiRules>;
   if (!r || !Array.isArray(r.sets) || !r.sets.length) return { ok: false, error: '规则格式不对:至少要有一套默认规则' };
   if (r.sets.length > 60) return { ok: false, error: '规则最多 60 套' };
@@ -495,6 +502,17 @@ export function validateKpiRules(raw: unknown): { ok: true; rules: KpiRules } | 
     const lo = num(x.lo, 0, 0, 1e6), hi = num(x.hi, 0, 0, 1e6);
     if (hi <= lo) return { ok: false, error: `「${PM_LEVEL_NAME[lv]}」的区间上限要大于下限` };
     bands[lv] = { lo, hi };
+  }
+  /* REQ-085:加出来的职位的区间(key 不是原来 4 个的)。空着 = 不设,不存 */
+  if (rb && typeof rb === 'object') {
+    let extra = 0;
+    for (const [k, x0] of Object.entries(rb as Record<string, { lo?: unknown; hi?: unknown } | null>)) {
+      if ((PM_LEVEL_ORDER as string[]).includes(k) || !BAND_KEY_RE.test(k) || !x0 || typeof x0 !== 'object') continue;
+      if (++extra > 40) break;
+      const lo = num(x0.lo, 0, 0, 1e6), hi = num(x0.hi, 0, 0, 1e6);
+      if (hi <= lo) return { ok: false, error: `「${names?.[k] || k}」的区间上限要大于下限` };
+      bands[k] = { lo, hi };
+    }
   }
   const rr = ((r as { rev?: Partial<RevRules> }).rev || {}) as Partial<RevRules>;
   const rev: RevRules = {

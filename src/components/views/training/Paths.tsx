@@ -1,7 +1,7 @@
 'use client';
 
 /* ===== REQ-062 · 路径与评分表 =====
-   新人主线(关 0、关 1)、7 条业务路径(各关 2 – 4)、三张评分表、及格线、PM 晋级条件。
+   新人主线(关 0、关 1)、7 条业务路径(各关 2 – 4)、三张评分表、及格线、晋级条件(REQ-085:每个有「下一级」的职位一条)。
    PD / BD 可以编辑;测验题库由 PD / BD 和带教人(Senior PM / PM Director)维护,题目由 Audax 自己出,系统不预置。
    标红:还没出题的测验(这一关过不了,PD / BD 可以把它从关卡里去掉)、一篇文档都没有的板块(这一步自动算完成)。 */
 import React, { useEffect, useState } from 'react';
@@ -9,11 +9,12 @@ import { useLang } from '@/lib/i18n';
 import { useStore } from '../../store';
 import { KB_SECS } from '@/lib/bizMap';
 import {
-  LEVELS, PM_LEVELS, RUBRIC_KEYS, STEP_KINDS, TRAIN_BIZ, TRAIN_BIZ_KEYS, bizLabel,
+  LEVELS, RUBRIC_KEYS, STEP_KINDS, TRAIN_BIZ, TRAIN_BIZ_KEYS, bizLabel,
   type Promo, type RubricKey, type StepKind, type TStage, type TStep, type TrainConfig,
 } from '@/lib/train';
 import { BOOL_OPTIONS, QUESTION_KINDS, type QuestionKind, type QuizQuestion } from '@/lib/training';
 import { stageNo } from '@/lib/train';
+import { posName } from '@/lib/pos085';
 import { AssessorsCard, ContentCard, ExitCard } from './Paths068';
 import { card, fieldL, td, th, trainAct, type Bundle } from './shared';
 
@@ -170,7 +171,7 @@ function StageCard({ track, s, b, edit, onEdit, onQuiz }: { track: string; s: TS
   );
 }
 
-export default function Paths({ b, onData }: { b: Bundle; onData: (b: Bundle) => void }) {
+export default function Paths({ b, onData, focus }: { b: Bundle; onData: (b: Bundle) => void; focus?: string }) {
   const { lang, t } = useLang();
   const { setToast } = useStore();
   const admin = b.me.admin;
@@ -220,7 +221,7 @@ export default function Paths({ b, onData }: { b: Bundle; onData: (b: Bundle) =>
       <ExitCard b={b} admin={admin} save={save} onQuiz={setQuiz} onData={onData} />
       <ContentCard b={b} admin={admin} save={save} />
       <AssessorsCard b={b} admin={admin} save={save} />
-      <PromoCard b={b} admin={admin} save={save} />
+      <PromoCard b={b} admin={admin} save={save} focus={focus === 'promo'} />
       {quiz && <QuizEditor stepKey={quiz} admin={admin} onClose={() => setQuiz(null)} onSaved={refresh} />}
     </div>
   );
@@ -270,28 +271,45 @@ function RubricsCard({ b, admin, save }: { b: Bundle; admin: boolean; save: (par
   );
 }
 
-function PromoCard({ b, admin, save }: { b: Bundle; admin: boolean; save: (part: string, v: unknown) => Promise<boolean> }) {
+function PromoCard({ b, admin, save, focus }: { b: Bundle; admin: boolean; save: (part: string, v: unknown) => Promise<boolean>; focus?: boolean }) {
   const { lang, t } = useLang();
   const [edit, setEdit] = useState(false);
   const [ps, setPs] = useState<Promo[]>(b.config.promo);
   useEffect(() => { if (!edit) setPs(b.config.promo); }, [b.config, edit]);
-  const name = (v: string) => PM_LEVELS.find((x) => x.v === v)?.en || v;
-  const up = (i: number, p: Promo) => setPs(ps.map((x, k) => (k === i ? p : x)));
+  const name = (v: string) => posName(b.positions, v) || v;
+  /* REQ-085:每个有「下一级」的职位一条(原来固定 3 条)。还没填的职位也列出来(显示「还没填」,编辑时可以直接加条件);
+     下一级被改成「没有下一级」的职位,原来填的那一条留在配置里不显示(改回来还在)。 */
+  const slots = b.positions.filter((p) => p.next && b.positions.some((x) => x.key === p.next));
+  const blank = (from: string, to: string): Promo => ({ id: `${from}-${to}`, from, to, matrix: [], mentees: 0, kpi: null, manual: [] });
+  const empty = (p: Promo) => !p.matrix.length && !p.mentees && !p.kpi && !p.manual.length;
+  const upFrom = (from: string, p: Promo) => setPs((cur) => (cur.some((x) => x.from === from) ? cur.map((x) => (x.from === from ? p : x)) : [...cur, p]));
+  const ref = React.useRef<HTMLDivElement>(null);
+  useEffect(() => { if (focus) ref.current?.scrollIntoView({ block: 'start' }); }, [focus]);
+  /* 存的时候:这次新加、但一条条件都没填的不存(还是「还没填」) */
+  const toSave = () => ps.filter((p) => b.config.promo.some((x) => x.from === p.from) || !empty(p));
   return (
-    <div className="panel clip" data-testid="promo-rules">
-      <div className="panel-head" style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-        <span className="panel-title">{t('PM 晋级条件', 'PM promotion criteria')}</span>
-        <span style={{ fontSize: 11.5, color: 'var(--text2)' }}>{t('系统只显示哪些已满足,不自动晋级', 'Only shows what is met — never promotes automatically')}</span>
+    <div className="panel clip" data-testid="promo-rules" ref={ref}>
+      <div className="panel-head" style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+        <span className="panel-title">{t('晋级条件', 'Promotion criteria')}</span>
+        <span style={{ fontSize: 11.5, color: 'var(--text2)' }}>{t('每个有「下一级」的职位一条(下一级在「能力矩阵 → 管理职位」里设)· 系统只显示哪些已满足,不自动晋级', 'One per position that has a next level (set under “Matrix → Manage positions”) · only shows what is met — never promotes automatically')}</span>
         <div style={{ flex: 1 }} />
         {admin && !edit && <button className="btn-line sm" onClick={() => setEdit(true)} data-testid="promo-edit">✎ {t('编辑', 'Edit')}</button>}
         {admin && edit && <>
           <button className="btn-line sm" onClick={() => setEdit(false)}>{t('取消', 'Cancel')}</button>
-          <button className="btn-navy sm" data-testid="promo-save" onClick={async () => { if (await save('promo', ps)) setEdit(false); }}>{t('保存', 'Save')}</button>
+          <button className="btn-navy sm" data-testid="promo-save" onClick={async () => { if (await save('promo', toSave())) setEdit(false); }}>{t('保存', 'Save')}</button>
         </>}
       </div>
-      {ps.map((p, i) => (
-        <div key={p.id} style={{ padding: '10px 16px', borderTop: '1px solid var(--row-line)', fontSize: 12.5 }}>
-          <b>{name(p.from)} → {name(p.to)}</b>
+      {slots.map((slot) => {
+        const found = ps.find((x) => x.from === slot.key);
+        const p = found || blank(slot.key, slot.next!);
+        const up = (_i: number, np: Promo) => upFrom(slot.key, np);
+        const i = 0;
+        const todo = !found || (!b.config.promo.some((x) => x.from === slot.key) && empty(p));
+        return (
+        <div key={slot.key} data-testid="promo-rule" data-from={slot.key} data-state={todo ? 'todo' : 'ok'} style={{ padding: '10px 16px', borderTop: '1px solid var(--row-line)', fontSize: 12.5 }}>
+          <b>{name(slot.key)} → {name(slot.next!)}</b>
+          {todo && !edit && <span className="badge" style={{ marginLeft: 8, background: '#fbf0dc', color: '#a8690b', fontSize: 11 }}>{t('还没填', 'Not set')}</span>}
+          {todo && !edit && <div style={{ color: 'var(--text2)', marginTop: 4 }}>{t('还没设置晋级条件。这个职位的人在能力矩阵里显示「还没设置晋级条件」。点右上「编辑」来填。', 'No promotion criteria yet — people in this position see “No promotion criteria yet” in the matrix. Click “Edit” to fill them in.')}</div>}
           {p.matrix.map((r, j) => (
             <div key={j} style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', marginTop: 4 }}>
               <span>·</span>
@@ -333,7 +351,9 @@ function PromoCard({ b, admin, save }: { b: Bundle; admin: boolean; save: (part:
           ))}
           {edit && <button className="btn-line sm" style={{ marginTop: 4 }} onClick={() => up(i, { ...p, manual: [...p.manual, { id: rid(), zh: '', en: '' }] })}>＋ {t('手动条件', 'Manual condition')}</button>}
         </div>
-      ))}
+        );
+      })}
+      {slots.length === 0 && <div style={{ padding: '14px 16px', fontSize: 12.5, color: 'var(--text2)' }}>{t('没有职位设了「下一级」。', 'No position has a next level.')}</div>}
     </div>
   );
 }

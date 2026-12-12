@@ -77,7 +77,7 @@ export default function TrainingView() {
       {cur === 'coach' && <Coach who={subWho} onWho={(n) => setTab('coach', n)} onMatrix={() => setTab('matrix')} />}
       {cur === 'cards' && <Cards who={subWho} onWho={(n) => setTab('cards', n)} />}
       {cur === 'matrix' && <Matrix b={b} onData={setB} focus={subWho} />}
-      {cur === 'paths' && <Paths b={b} onData={setB} />}
+      {cur === 'paths' && <Paths b={b} onData={setB} focus={subWho} />}
       {cur === 'courses' && <Courses b={b} onData={setB} />}
       {cur === 'legacy' && <LegacyTraining only="admin" />}
     </div>

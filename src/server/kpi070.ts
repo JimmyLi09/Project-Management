@@ -27,7 +27,8 @@ import { kpiRuleVersions, pointRulesFor, since063 } from './kpiRules';
 import { getMeetingRules, since064 } from './meetingRules';
 import { getTpRules } from './teamTrain';
 import { getSwitches, saveSwitches, since070, since070Day, type Switches } from './kpi070store';
-import { getConfig, getProbation, levelsOf, trainUsers } from './trainStore';
+import { getConfig, getPositions, getProbation, levelsOf, trainUsers } from './trainStore';
+import { nextMap, posOf } from '@/lib/pos085';
 import { allThird } from '@/lib/maker077';
 
 type Db = Database.Database;
@@ -107,15 +108,20 @@ function rowsFor(d: Db, period: Period, now: number, names?: string[]): { rows: 
   const prevRows = computeQuality({ ...base, users, period: prevQ, q: prevRules.quality, rev: prevRules.rev });
   const cfg = getConfig(d);
   const prf = pointRulesFor();
+  /* REQ-085:职位清单。看板列哪些人、分数怎么算都不变;只是「只认 PM 角色」放宽成「PM 角色,或者有职位级别」——
+     有职位级别的人按他的职位显示区间和晋级条件;「上一级」按职位清单里的「下一级」,不再按固定顺序。 */
+  const positions = getPositions(d);
+  const next = nextMap(positions);
   const rows: RowOut[] = qrows.map((r, i) => {
     const u = users[i];
-    const pts = u.role === 'pm' ? pointsIn(projects, u.name, quarter, prf) : 0;
-    const band = bandOf(rules.bands, u.pmLevel, pts);
-    const promoDef = u.role === 'pm' && u.pmLevel ? promoFor(cfg, u.pmLevel) : null;
+    const leveled = u.role === 'pm' || !!posOf(positions, u.pmLevel);
+    const pts = leveled ? pointsIn(projects, u.name, quarter, prf) : 0;
+    const band = bandOf(rules.bands, u.pmLevel, pts, next);
+    const promoDef = leveled && u.pmLevel ? promoFor(cfg, u.pmLevel, positions) : null;
     const matrixItems = promoDef ? promoChecklist(promoDef, { levels: levelsOf(d, u.name), menteesDone: 0, manual: {} }).filter((x) => /^m\d+$/.test(x.id)) : [];
     const promo = promoCheck({
-      level: u.role === 'pm' ? u.pmLevel : '', bands: rules.bands, q, quality: r.total,
-      quarterPts: u.role === 'pm' ? recentQuarterPoints(projects, u.name, q.quarters, today, prf) : [],
+      level: leveled ? u.pmLevel : '', bands: rules.bands, q, quality: r.total, next,
+      quarterPts: leveled ? recentQuarterPoints(projects, u.name, q.quarters, today, prf) : [],
       matrix: promoDef ? (matrixItems.length ? matrixItems.every((x) => x.met) : null) : null,
     });
     return {
@@ -149,6 +155,8 @@ export function bundle070(d: Db, me: Identity, o: { from?: string; to?: string; 
     me: { name: me.name, role: me.role, admin, scope },
     since070: since070Day(d), today, period, quarter, switches: sw,
     q, bands: rules.bands,
+    /* REQ-085:职位的名字和下一级(看板上显示职位级别、晋级到哪一级) */
+    positions: getPositions(d).map((p) => ({ key: p.key, name: p.name, next: p.next })),
     rows: out,
     /* 制作一次通过率:PD / BD(含 FW)看 */
     firstPass: admin ? firstPassMonths(projects, today, 6) : [],

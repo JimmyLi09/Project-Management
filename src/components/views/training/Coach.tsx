@@ -6,7 +6,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from '../../store';
 import { useLang } from '@/lib/i18n';
-import { pmLevelName } from '@/lib/train';
 import {
   BACKFILL_WEEKS, NEXT_MAX, TALLY_FIELDS, addWeeks, formDefaults, mdOf, readyRuleText, stallText, valueOf, weekLabel, type CoachWeek, type TallyField,
 } from '@/lib/coach080';
@@ -67,6 +66,7 @@ function CoachInner({ data, act, reload, who, onWho, onMatrix }: { data: CoachDa
 
 function PersonPanel({ p, data, run, reload, onMatrix, lang }: { p: CoachPerson; data: CoachData; run: (b: Record<string, unknown>, ok?: string) => Promise<boolean>; reload: () => Promise<void>; onMatrix: () => void; lang: 'zh' | 'en' }) {
   const { t } = useLang();
+  const { posLabel } = useStore();   // REQ-085:职位的名字按职位清单(不只原来 4 个)
   const cards = useCards();   // REQ-082:情境卡(抽题用;历史记录里的卡片标题按界面语言显示)
   const [busy, setBusy] = useState(false);
   const [week, setWeek] = useState(data.week);
@@ -103,7 +103,7 @@ function PersonPanel({ p, data, run, reload, onMatrix, lang }: { p: CoachPerson;
       <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }} data-testid="coach-head">
         <b style={{ fontSize: 16, color: 'var(--navy900)' }}>{p.name}</b>
         <span style={{ fontSize: 12.5, color: 'var(--text2)' }}>
-          {[pmLevelName(p.pmLevel) || p.position, p.novice && noviceWeek ? t(`新人期第 ${noviceWeek} 周`, `induction week ${noviceWeek}`) : p.manual ? t('手动加入', 'added manually') : '', p.mentor ? t(`带教人 ${p.mentor}`, `mentor ${p.mentor}`) : t('矩阵里还没指定带教人', 'no mentor set in the matrix')].filter(Boolean).join(' · ')}
+          {[posLabel(p.pmLevel) || p.position, p.novice && noviceWeek ? t(`新人期第 ${noviceWeek} 周`, `induction week ${noviceWeek}`) : p.manual ? t('手动加入', 'added manually') : '', p.mentor ? t(`带教人 ${p.mentor}`, `mentor ${p.mentor}`) : t('矩阵里还没指定带教人', 'no mentor set in the matrix')].filter(Boolean).join(' · ')}
         </span>
       </div>
 

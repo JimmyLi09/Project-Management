@@ -9,13 +9,14 @@ import { SVC, svcColor } from '@/lib/templates';
 import { fmtDate, parseISO, projPoints } from '@/lib/project';
 import { Avatar, Icon, ProgressBar } from '../ui';
 import {
-  BAND_TEXT, DIMENSIONS, LOWER_BETTER, NEW_DIMS_063, PM_LEVEL_NAME, PM_LEVEL_ORDER,
+  BAND_TEXT, DIMENSIONS, LOWER_BETTER, NEW_DIMS_063,
   actualFinish, bandOf, companyCards, computeKpi, firstPassOf, kpiRulesForPeriod, onTimeOf,
   periodOf, pointsIn, quarterOf, ruleSetFor, weightSum,
   type BandState, type Dimension, type KpiRules, type LevelBands, type PeriodKey, type PersonKpi,
 } from '@/lib/kpi';
 import { clientRounds, type FeeCount } from '@/lib/revisions';
 import { localDay } from '@/lib/localDate';
+import { nextMap, type PosLite } from '@/lib/pos085';
 import type { KbDoc } from '@/lib/kb';
 import { QualityBoard } from './Kpi070';
 
@@ -30,7 +31,7 @@ import { QualityBoard } from './Kpi070';
    ③ 两个新维度 平均修改轮数 / 修改费回收率(默认不计入总分)。
    一个周期用哪一版规则:周期结束日在上线日之后的,用周期结束那天生效的版本(kpiRulesForPeriod)。 */
 export default function KpiView() {
-  const { projects, allUsers, kpiRuleVersions, rulesFor, since063, since070, go, setToast, me } = useStore();
+  const { projects, allUsers, kpiRuleVersions, rulesFor, since063, since070, go, setToast, me, positions, posLabel } = useStore();
   /* REQ-051: KPI 是绩效记录,停用的人照旧算(和以前一样);已删除的不再出现 */
   const users = useMemo(() => allUsers.filter((u) => !u.deletedAt), [allUsers]);
   const { lang, t } = useLang();
@@ -55,7 +56,7 @@ export default function KpiView() {
     }).catch(() => {});
   }, []);
 
-  /* REQ-063:PM 级别(REQ-062 的 pm_level)。只有 PD / BD 拿得到 */
+  /* REQ-063:职位级别(REQ-062 的 pm_level;REQ-085 起按职位清单,不只原来 4 个)。只有 PD / BD 拿得到 */
   const loadLevels = useCallback(async () => {
     const r = await fetch('/api/kpi-levels').catch(() => null);
     if (r?.ok) setLevels((await r.json()).levels || {});
@@ -67,7 +68,7 @@ export default function KpiView() {
     const j = await r.json().catch(() => ({}));
     if (!r.ok) { setToast(`⚠ ${j.error || t('保存失败', 'Save failed')}`); return; }
     setLevels((x) => ({ ...x, [name]: level }));
-    setToast(t(`已把 ${name} 的级别改为 ${level ? PM_LEVEL_NAME[level as keyof typeof PM_LEVEL_NAME] : '未设'}`, `${name}'s level set to ${level ? PM_LEVEL_NAME[level as keyof typeof PM_LEVEL_NAME] : 'not set'}`));
+    setToast(t(`已把 ${name} 的职位级别改为 ${level ? posLabel(level) : '未设'}`, `${name}'s position level set to ${level ? posLabel(level) : 'not set'}`));
   }
 
   const period = useMemo(
@@ -97,12 +98,15 @@ export default function KpiView() {
     });
   }, [people, sort]);
 
-  /* PM 的季度项目分值(现算,不落库)。不随业务筛选:级别区间看的是这个人整个季度的分 */
+  /* 季度项目分值(现算,不落库)。不随业务筛选:级别区间看的是这个人整个季度的分。
+     REQ-085:看板列哪些人不变;PM 角色,或者有职位级别的人(例如 Engineer),按他的职位显示区间 —— 不再只认 PM 角色 */
+  const leveled = useCallback((r: { name: string; role: string }) => r.role === 'pm' || !!levels[r.name], [levels]);
   const qPts = useMemo(() => {
     const m: Record<string, number> = {};
-    rows.filter((r) => r.role === 'pm').forEach((r) => { m[r.name] = pointsIn(projects, r.name, quarter, rulesFor); });
+    rows.filter(leveled).forEach((r) => { m[r.name] = pointsIn(projects, r.name, quarter, rulesFor); });
     return m;
-  }, [rows, projects, quarter, rulesFor]);
+  }, [rows, projects, quarter, rulesFor, leveled]);
+  const posNextMap = useMemo(() => nextMap(positions), [positions]);
 
   const open = rows.find((r) => r.name === openName) || null;
   /* REQ-070:周期结束日在质量分上线日(含)之后 → 看质量分(5 个指标);之前的周期照旧显示原来的加权总分(历史数字不变) */
@@ -181,7 +185,7 @@ export default function KpiView() {
             <thead>
               <tr>
                 <th style={{ ...th, width: 170 }}>{t('成员', 'Member')}</th>
-                <th style={{ ...th, width: 160 }}>{t('级别', 'Level')}</th>
+                <th style={{ ...th, width: 160 }}>{t('职位级别', 'Position level')}</th>
                 <th style={{ ...th, width: 200 }}>
                   {t('本季度项目分值 / 级别区间', 'Quarter project score / level range')}
                   <span style={{ display: 'block', fontWeight: 400 }}>{quarter.label}</span>
@@ -212,17 +216,17 @@ export default function KpiView() {
                     </span>
                   </td>
                   <td style={cell} onClick={(e) => e.stopPropagation()}>
-                    {r.role !== 'pm' ? <span style={{ color: 'var(--text2)' }}>—</span>
+                    {!leveled(r) ? <span style={{ color: 'var(--text2)' }}>—</span>
                       : admin ? (
                         <select className="in sm" style={{ width: 'auto', maxWidth: 160 }} data-testid="kpi-level" value={levels[r.name] || ''} onChange={(e) => setLevel(r.name, e.target.value)}>
                           <option value="">{t('未设级别', 'Not set')}</option>
-                          {PM_LEVEL_ORDER.map((l) => <option key={l} value={l}>{PM_LEVEL_NAME[l]}</option>)}
+                          {positions.map((p) => <option key={p.key} value={p.key}>{p.name}</option>)}
                         </select>
-                      ) : <span>{levels[r.name] ? PM_LEVEL_NAME[levels[r.name] as keyof typeof PM_LEVEL_NAME] : t('未设级别', 'Not set')}</span>}
+                      ) : <span>{(levels[r.name] && posLabel(levels[r.name])) || t('未设级别', 'Not set')}</span>}
                   </td>
                   <td style={cell} data-testid="kpi-band">
-                    {r.role !== 'pm' ? <span style={{ color: 'var(--text2)' }}>—</span>
-                      : <BandBar bands={rules.bands} level={levels[r.name] || ''} pts={qPts[r.name] ?? 0} />}
+                    {!leveled(r) ? <span style={{ color: 'var(--text2)' }}>—</span>
+                      : <BandBar bands={rules.bands} level={levels[r.name] || ''} pts={qPts[r.name] ?? 0} next={posNextMap} />}
                   </td>
                   {DIMENSIONS.map(([d]) => (
                     <td key={d} style={{ ...cell, whiteSpace: 'nowrap' }}>
@@ -250,7 +254,7 @@ export default function KpiView() {
         </div>
       )}
 
-      <BandTable bands={rules.bands} />
+      <BandTable bands={rules.bands} positions={positions} />
       <div style={{ fontSize: 11.5, color: 'var(--text2)', lineHeight: 1.75, padding: '0 4px' }}>
         {t('· 项目分值 = 这个人在所选周期所在那个季度的积分(REQ-038 积分规则),现算不存档;不随业务筛选。级别由 PD / BD 设(上表下拉,或在「新人培训 · 能力矩阵」里),系统只提示,不自动晋级。',
            '· Project score = the person’s points for the quarter containing the selected period (REQ-038 rules), computed live and not stored; not filtered by service. Levels are set by PD / BD (dropdown above, or Training · Competency matrix); the system only hints — no automatic promotion.')}
@@ -308,13 +312,13 @@ function feeLine(f: FeeCount, word: string, t: (zh: string, en: string) => strin
 
 /* ===== REQ-063 ② 季度项目分值 / 级别区间横条 ===== */
 const BAND_COLOR: Record<BandState, string> = { below: 'var(--danger)', in: 'var(--success)', inNext: '#2c5aa0', above: '#2c5aa0', none: 'var(--text2)' };
-function BandBar({ bands, level, pts }: { bands: LevelBands; level: string; pts: number }) {
+function BandBar({ bands, level, pts, next }: { bands: LevelBands; level: string; pts: number; next: Record<string, string> }) {
   const { lang, t } = useLang();
   if (!level) {
     return <span data-testid="kpi-band-text" data-state="unset" style={{ fontSize: 12, color: 'var(--text2)' }}><b className="tnum" style={{ color: 'var(--text)' }}>{pts}</b> · {t('未设级别', 'Level not set')}</span>;
   }
-  const b = bandOf(bands, level, pts);
-  const maxHi = Math.max(...PM_LEVEL_ORDER.map((l) => bands[l]?.hi || 0));
+  const b = bandOf(bands, level, pts, next);   // REQ-085:「上一级」按职位清单里的下一级
+  const maxHi = Math.max(0, ...Object.values(bands).map((x) => x?.hi || 0));
   const scale = Math.max(130, maxHi * 1.1, pts * 1.05);
   const color = BAND_COLOR[b.state];
   const text = lang === 'zh' ? BAND_TEXT[b.state][0] : BAND_TEXT[b.state][1];
@@ -344,25 +348,25 @@ const LEVEL_CAN: Record<string, [string, string]> = {
   senior: ['掌控会议节奏 · 带新人 · 全套项目 · 开发业务', 'Runs meetings · mentors new joiners · full projects · business development'],
   director: ['带团队 · 开发业务 · 创新', 'Leads the team · business development · innovation'],
 };
-function BandTable({ bands }: { bands: LevelBands }) {
+function BandTable({ bands, positions }: { bands: LevelBands; positions: PosLite[] }) {
   const { lang, t } = useLang();
   return (
     <div className="panel clip" data-testid="kpi-band-table">
-      <div className="panel-head"><span className="panel-title">{t('级别区间(规则设置里可改)', 'Level ranges (editable in KPI rules)')}</span></div>
+      <div className="panel-head"><span className="panel-title">{t('职位级别区间(规则设置里可改)', 'Position level ranges (editable in KPI rules)')}</span></div>
       <table style={{ width: '100%', borderCollapse: 'collapse' }}>
         <thead>
           <tr>
-            <th style={{ ...th, width: 200 }}>{t('级别', 'Level')}</th>
+            <th style={{ ...th, width: 200 }}>{t('职位级别', 'Position level')}</th>
             <th style={{ ...th, width: 170 }}>{t('每季度项目分值', 'Project score per quarter')}</th>
             <th style={th}>{t('能独立做的(流程地图 G)', 'Can do independently (process map G)')}</th>
           </tr>
         </thead>
         <tbody>
-          {PM_LEVEL_ORDER.map((l) => (
-            <tr key={l}>
-              <td style={cell}>{PM_LEVEL_NAME[l]}</td>
+          {positions.map(({ key: l, name }) => (
+            <tr key={l} data-testid="kpi-band-row" data-key={l}>
+              <td style={cell}>{name}</td>
               <td style={cell} className="tnum">{bands[l] ? `${bands[l]!.lo} – ${bands[l]!.hi}` : t('不设', 'none')}</td>
-              <td style={{ ...cell, color: 'var(--text2)', fontSize: 12 }}>{lang === 'zh' ? LEVEL_CAN[l][0] : LEVEL_CAN[l][1]}</td>
+              <td style={{ ...cell, color: 'var(--text2)', fontSize: 12 }}>{LEVEL_CAN[l] ? (lang === 'zh' ? LEVEL_CAN[l][0] : LEVEL_CAN[l][1]) : '—'}</td>
             </tr>
           ))}
         </tbody>

@@ -18,6 +18,7 @@ import { setJobFormatSource, type JobFormatMap } from '@/lib/jobFormat';
 import { formalProjects, isClosedApproach } from '@/lib/approach';
 import { useLang } from '@/lib/i18n';
 import { goneLabel, goneNames, isGoneKey } from '@/lib/gone088';
+import { BUILTIN_POSITIONS, posName, type PosLite } from '@/lib/pos085';
 
 export interface View {
   name: 'overview' | 'projects' | 'team' | 'mytasks' | 'dupdate' | 'stats' | 'contacts' | 'finance' | 'registers' | 'avhome' | 'avconfig' | 'avcostquote' | 'avlibrary' | 'avinquiry' | 'ledingest' | 'ledstudio' | 'prjstudio' | 'elvstudio' | 'pvstudio' | 'avcost' | 'avquote' | 'avcases' | 'avprices' | 'users' | 'templates' | 'rules' | 'knowledge' | 'training' | 'teamtrain' | 'kpi' | 'project';
@@ -154,6 +155,9 @@ interface Store {
   kpiRuleVersions: KpiRuleVersion[];
   kpiRules: KpiRules;
   refreshKpiRules: () => Promise<void>;
+  /* REQ-085:职位清单(key、名字、下一级)。级别下拉、区间、显示某人的职位级别都用它;跟 KPI 规则一起取(refreshKpiRules) */
+  positions: PosLite[];
+  posLabel: (key: string) => string;
   /* REQ-063:修改记录的上线日(YYYY-MM-DD,空 = 还没取到) */
   since063: string;
   /* REQ-070:质量分的上线日(YYYY-MM-DD)、两个开关(PM 看自己一行 / Sales 看全部)、这个人能不能进 KPI 看板(all = 全部,own = 只有自己一行,null = 不能) */
@@ -203,6 +207,8 @@ export function StoreProvider({ user, permTable: initialPerm, children }: { user
   const [pointRuleVersions, setPointRuleVersions] = useState<PointRuleVersion[]>([]);
   const [kpiRuleVersions, setKpiRuleVersions] = useState<KpiRuleVersion[]>([]);
   const [since063, setSince063] = useState('');
+  const [positions, setPositions] = useState<PosLite[]>(() => BUILTIN_POSITIONS.map((p) => ({ key: p.key, name: p.name, next: p.next })));
+  const posLabel = useCallback((key: string) => posName(positions, key), [positions]);
   const [k070, setK070] = useState<{ since070: string; kpi070: { pmOwn: boolean; salesAll: boolean }; kpiScope: 'all' | 'own' | null }>({ since070: '', kpi070: { pmOwn: false, salesAll: false }, kpiScope: null });
   const [meetingRules, setMeetingRules] = useState<MeetingRules>(DEFAULT_MEETING_RULES);
   const [since064, setSince064] = useState(0);
@@ -321,6 +327,10 @@ export function StoreProvider({ user, permTable: initialPerm, children }: { user
     const j = await res.json();
     setKpiRuleVersions((j.versions || []) as KpiRuleVersion[]);
     setSince063(typeof j.since063 === 'string' ? j.since063 : '');
+    if (Array.isArray(j.positions) && j.positions.length) {
+      const next = (j.positions as PosLite[]).map((p) => ({ key: String(p.key), name: String(p.name), next: String(p.next || '') }));
+      setPositions((cur) => (JSON.stringify(cur) === JSON.stringify(next) ? cur : next));
+    }
     setK070({ since070: typeof j.since070 === 'string' ? j.since070 : '', kpi070: { pmOwn: !!j.kpi070?.pmOwn, salesAll: !!j.kpi070?.salesAll }, kpiScope: j.kpiScope === 'all' || j.kpiScope === 'own' ? j.kpiScope : null });
   }, []);
 
@@ -480,9 +490,9 @@ export function StoreProvider({ user, permTable: initialPerm, children }: { user
     kpiRuleVersions,
     kpiRules: kpiRuleVersions.length ? kpiRulesAt(kpiRuleVersions, Date.now()) : DEFAULT_KPI_RULES,
     refreshKpiRules,
-    since063, ...k070,
+    since063, ...k070, positions, posLabel,
     meetingRules, since064, refreshMeetingRules, roundRules, refreshRoundRules,
-  }), [user, projects, formal, avProjects, approachOp, users, allUsers, permTable, setPermTable, view, histIdx, setView, setLedProjectId, toast, dispatch, createProject, removeProject, refresh, refreshUsers, recordFields, refreshRecordFields, jobFormats, refreshJobFormats, avDerived, refreshAvDerived, pointRuleVersions, refreshPointRules, kpiRuleVersions, refreshKpiRules, since063, k070, meetingRules, since064, refreshMeetingRules, roundRules, refreshRoundRules, ledProjectId, ledIngest, ledHandoff]);
+  }), [user, projects, formal, avProjects, approachOp, users, allUsers, permTable, setPermTable, view, histIdx, setView, setLedProjectId, toast, dispatch, createProject, removeProject, refresh, refreshUsers, recordFields, refreshRecordFields, jobFormats, refreshJobFormats, avDerived, refreshAvDerived, pointRuleVersions, refreshPointRules, kpiRuleVersions, refreshKpiRules, since063, k070, positions, posLabel, meetingRules, since064, refreshMeetingRules, roundRules, refreshRoundRules, ledProjectId, ledIngest, ledHandoff]);
 
   return <Ctx.Provider value={store}>{children}</Ctx.Provider>;
 }
