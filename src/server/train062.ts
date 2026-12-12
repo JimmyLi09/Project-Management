@@ -8,7 +8,8 @@
    - 手动调级别、初始化矩阵、指定带教人、开始新人期、改 pm_level、编辑路径 / 评分表 / 及格线 / 晋级条件、开关派项目限制:PD / BD
    - 开下一级业务路径:PD / BD;带教人只对自己带的人
    - 维护测验题库:PD / BD 和能当带教人的(Senior PM / PM Director)
-   - REQ-086:加业务、改名、停用 / 启用、删除:PD / BD(其他人接口 403) */
+   - REQ-086:加业务、改名、停用 / 启用、删除:PD / BD(其他人接口 403)
+   - REQ-087:额外培训内容 —— 加、改、删、签核、打分:PD / BD 和这个人的带教人;「我读完了」只有本人(其他人接口 403);看:本人、带教人、PD / BD */
 import type Database from 'better-sqlite3';
 import { getDb, listProjects } from './db';
 import {
@@ -18,6 +19,7 @@ import {
 } from './trainStore';
 import { addPerson, addable, checkMentor, positionInfos, removable, removePerson, savePositions } from './pos085';
 import { addBiz, delBiz, renameBiz, setBizOff } from './biz086';
+import { OPS_087, act087, extrasOf, lateOf } from './extra087';
 import { isPosKey, promoStateOf } from '@/lib/pos085';
 import {
   ASSIST, INDEPENDENT, TRAIN_BIZ_KEYS, allBizKeys, canAct, isCfgBiz, isTrainBiz, mentorEligible, projectBizs, promoChecklist, promoFor,
@@ -67,6 +69,8 @@ function matrixPeople(d: Database.Database, users: TUser[]): TUser[] {
   return users.filter((u) => !u.disabled && !u.deleted && u.role !== 'director' && u.role !== 'bd'
     && (u.role === 'pm' || u.mentor || u.noviceStart != null || withData.has(u.name)));
 }
+/* REQ-087:「待我评估」里能选到的人(培训名单里、有新人期 / 带教人 / 业务路径的) —— 额外培训内容只能加给这些人 */
+const inTraining = (d: Database.Database, u: TUser) => u.noviceStart != null || !!u.mentor || !!d.prepare('SELECT 1 FROM tr_tracks WHERE user = ?').get(u.name);
 const visibleNames = (me: Me, people: TUser[]) => people.filter((u) => me.admin || u.name === me.name || me.mentees.includes(u.name)).map((u) => u.name);
 
 /* 学员提交实操时能关联的项目:跟项目 / 协助 / 负责 PM,而且项目里有这个业务(主线的不限业务) */
@@ -160,6 +164,9 @@ export function bundle(user: Pick<User, 'name' | 'role'>, now = Date.now()) {
       if (names.includes(me.name)) queue.push({ user: a.user, kind: 'retro', stage: 'exit', key: RETRO_KEY, id: a.id, title: { zh: `出关考核 · ${cfg.exit.retro.zh}`, en: `Exit assessment · ${cfg.exit.retro.en}` }, at: a.at, note: a.note });
     }
   }
+  /* REQ-087:额外培训内容 —— 我能管的人的(PD / BD:名单里所有人;带教人:带的人)、我自己的。
+     超过建议完成日期的单独放 extraLate(「超过建议时间」里多几行),原来的 overdue 一个字段不动。停用 / 删除的人不在 views 里,不再提醒 */
+  const extras = extrasOf(d, reviewable.map((v) => v.user), today);
   const overdue = views.filter((v) => canReview(me, v.user)).flatMap((v) => v.stages.filter((s) => s.overdueDays > 0).map((s) => ({ user: v.user, stage: s.key, track: s.track, sid: s.sid, title: { zh: s.def.zh, en: s.def.en }, days: s.overdueDays, due: s.due })));
 
   /* 能力矩阵 */
@@ -228,6 +235,9 @@ export function bundle(user: Pick<User, 'name' | 'role'>, now = Date.now()) {
     config: me.admin ? keyed : configForLearner(keyed, me.name, tracks),
     bank: me.admin ? bankCounts(qi) : {},
     probation: me.admin ? probAlerts(views) : [],
+    extras,
+    extraLate: lateOf(extras),
+    myExtras: extrasOf(d, [me.name], today),
     exitQueue: exitQ.filter((x) => me.admin || x.names.includes(me.name) || x.user === me.name),
     quizInfo: me.admin ? qi : {},
     warn,
@@ -579,6 +589,11 @@ export function act(user: Pick<User, 'name' | 'role'>, b: Body, now = Date.now()
       break;
     }
     default:
+      if (OPS_087.has(op)) {   // REQ-087:额外培训内容(不 reconcile:不影响过关、级别)
+        const list = new Set(matrixPeople(d, trainUsers(d)).filter((u) => inTraining(d, u)).map((u) => u.name));
+        result = act087(d, { me, cfg, canManage: (w) => canReview(me, w), inList: (w) => list.has(w) }, op, b, now);
+        break;
+      }
       if (!OPS_068.has(op)) throw bad('不认识的操作', 'Unknown action');
       result = act068(d, me, cfg, op, b, now, touched);   // REQ-068:必修模块、出关考核、试用期
   }

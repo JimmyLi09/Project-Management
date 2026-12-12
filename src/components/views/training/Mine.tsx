@@ -7,15 +7,14 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useLang } from '@/lib/i18n';
 import { useStore } from '../../store';
-import Markdown from '../../Markdown';
-import KbReader from '../../KbReader';
 import { INDEPENDENT, TRAIN_BIZ, bizColor, bizLabel, isTrainBiz, stageNo, type Course, type PersonView, type StageView, type StepView } from '@/lib/train';
 import { biSplit } from '@/lib/train068';
 import { NoviceBoard } from './Exit068';
 import { MyCoach } from '../../Coach080';
 import { MyActs } from '../../Skill081';
-import type { KbDoc } from '@/lib/kb';
 import type { QuizQuestion } from '@/lib/training';
+import { DocPeek } from './DocPeek';
+import { MyExtras } from './Extra087';
 import { KindTag, LvBadge, ScoreLine, StatusTag, fmtDay, stageLabel, stepStateText, trainAct, type Bundle } from './shared';
 
 export function StageGrid({ v, sel, onSel }: { v: PersonView; sel: string | null; onSel: (key: string) => void }) {
@@ -51,34 +50,6 @@ export function StageGrid({ v, sel, onSel }: { v: PersonView; sel: string | null
           </div>
         );
       })}
-    </div>
-  );
-}
-
-function DocPeek({ id, onClose }: { id: string; onClose: () => void }) {
-  const { t } = useLang();
-  const [doc, setDoc] = useState<KbDoc | null>(null);
-  const [reader, setReader] = useState<number | null>(null);
-  useEffect(() => { fetch(`/api/kb/${id}`).then((r) => (r.ok ? r.json() : null)).then((j) => setDoc(j?.doc || null)).catch(() => {}); }, [id]);
-  return (
-    <div className="overlay" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="modal" style={{ maxWidth: 860, maxHeight: '86vh', overflow: 'auto' }} data-testid="doc-peek">
-        {!doc ? <div style={{ padding: 20, color: 'var(--text2)' }}>{t('加载中…', 'Loading…')}</div> : (
-          <>
-            <h2 style={{ marginBottom: 10 }}>{doc.title}</h2>
-            {doc.body.trim() ? <Markdown src={doc.body} /> : <div style={{ color: 'var(--text2)', fontSize: 13 }}>{t('这篇没有正文,看下面的附件。', 'No body text — see the attachments below.')}</div>}
-            {doc.attachments.length > 0 && (
-              <div style={{ marginTop: 14, borderTop: '1px solid var(--row-line)', paddingTop: 10 }}>
-                {doc.attachments.map((f, i) => (
-                  <div key={f.id} style={{ padding: '4px 0' }}><button className="btn-line sm" onClick={() => setReader(i)}>👁 {f.name}</button></div>
-                ))}
-              </div>
-            )}
-          </>
-        )}
-        <div className="modal-actions"><button className="btn-navy" onClick={onClose} data-testid="doc-peek-close">{t('看完了', 'Done')}</button></div>
-        {reader != null && doc && <KbReader files={doc.attachments} start={reader} onClose={() => setReader(null)} />}
-      </div>
     </div>
   );
 }
@@ -383,6 +354,8 @@ export default function MyTraining({ b, onData, legacy }: { b: Bundle; onData: (
       {/* REQ-081:自己的动作明细(只读;没填过的不显示) */}
       <MyActs />
       {b.myLevels && !v?.novice && <MyLevels levels={b.myLevels} />}
+      {/* REQ-087:带教人 / PD / BD 只给我加的额外培训内容(没有就不显示;不影响过关) */}
+      <MyExtras b={b} onData={onData} />
       {v ? (
         <>
           <PersonHeader v={v} />

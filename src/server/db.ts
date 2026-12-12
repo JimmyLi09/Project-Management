@@ -26,6 +26,7 @@ import { ensure076, rename076 } from './weekly076';
 import { ensure080, rename080 } from './coach080';
 import { ensure081, rename081 } from './skill081';
 import { ensure082, rename082 } from './card082';
+import { ensure087, rename087 } from './extra087';
 import { migrateMaker077, stampProjectMakers } from './maker077';
 import { APPROVE_058, apply058, LEGACY_058, MIG_058, plan058, report058, SYN_KEY as SYN_KEY_058 } from '@/lib/mig058';
 import { isApproach } from '@/lib/approach';
@@ -1098,6 +1099,8 @@ function migrateSchema(d: Database.Database) {
   ensure084(d);
   /* REQ-085:职位清单(tr_config 里多一行 positions)。第一次启动写入「原来的 4 个 + Engineer」;不改任何人的职位级别 */
   ensure085(d);
+  /* REQ-087:只给某一个人加的额外培训内容 —— 只加一张表 tr_extra(不影响过关、转正、级别、晋级、派项目限制) */
+  ensure087(d);
   /* REQ-037: KPI 规则。和积分规则同一套做法 —— 只增不改,带生效日。 */
   d.exec(`CREATE TABLE IF NOT EXISTS kpi_rules (
     version INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1778,6 +1781,7 @@ function propagateRename(oldName: string, newName: string) {
     rename080(d, oldName, newName);   // REQ-080:每周带教的记录、随手记、名单、知道了
     rename081(d, oldName, newName);   // REQ-081:动作明细、改动记录、升级申请
     rename082(d, oldName, newName);   // REQ-082:抽题记录、情境卡的修改人
+    rename087(d, oldName, newName);   // REQ-087:额外培训内容的本人、谁加的、谁完成的、每次打分的人
     const cr = d.prepare("SELECT value FROM tr_config WHERE key = 'courses'").get() as { value: string } | undefined;
     if (cr && cr.value.includes(JSON.stringify(oldName))) {
       try {
