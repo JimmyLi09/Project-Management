@@ -26,6 +26,7 @@ import { isApproach } from '@/lib/approach';
 import { recentQuarterPoints } from '@/lib/kpi';
 import { localDay } from '@/lib/localDate';
 import { goneNames } from '@/lib/gone088';
+import { canManageTraining, configForLearner } from '@/lib/train083';
 import { pointRulesFor } from './kpiRules';
 import type { Project, User } from '@/lib/types';
 
@@ -48,8 +49,10 @@ export function meOf(d: Database.Database, u: Pick<User, 'name' | 'role'>): Me {
   };
 }
 export const canReview = (me: Me, student: string) => me.admin || me.mentees.includes(student);
-export const canSeeMatrix = (me: Me) => me.admin || me.role === 'pm' || me.mentees.length > 0 || me.eligible;
-export const canMaintainQuiz = (me: Me) => me.admin || me.eligible;
+/* REQ-083:能力矩阵、题库只有 PD / BD(含 FW)。以前 PM 看得到自己那一行、带教人看得到带的人、Senior PM / PM Director 能改题 —— 都收回。
+   me.eligible(能不能当带教人)还在,只用来决定谁能被指定为带教人,不再让人多看到任何东西。 */
+export const canSeeMatrix = (me: Me) => canManageTraining(me);
+export const canMaintainQuiz = (me: Me) => canManageTraining(me);
 
 /* 能力矩阵的行:PM 角色 + 任何有级别 / 带教 / 新人期 / 业务路径的人(停用 / 删除的不列) */
 function matrixPeople(d: Database.Database, users: TUser[]): TUser[] {
@@ -124,7 +127,8 @@ export function bundle(user: Pick<User, 'name' | 'role'>, now = Date.now()) {
   /* 6 个月课程的考核:名单里、课都上了(或没有课)、还没有考核结果的 */
   const attend = listAttend(d);
   const courseExams = (d.prepare("SELECT * FROM tr_assess WHERE key LIKE 'course.%' ORDER BY at, id").all() as Record<string, unknown>[]).map(rowToAssess);
-  for (const c of cfg.courses) {
+  /* REQ-083:课程的点名和考核以后只有 PD / BD 录,所以只进 PD / BD 的「待我评估」 */
+  for (const c of me.admin ? cfg.courses : []) {
     if (c.exam !== 'pass' && c.exam !== 'rubric') continue;
     for (const n of c.participants) {
       if (gone.has(n) || !canReview(me, n)) continue;   // REQ-088: 账号已删除的学员不进「待我评估」
@@ -180,19 +184,19 @@ export function bundle(user: Pick<User, 'name' | 'role'>, now = Date.now()) {
   const assessForMatrix = matrix ? (d.prepare("SELECT * FROM tr_assess WHERE status IN ('passed','approved','failed','returned') ORDER BY at DESC LIMIT 3000").all() as Record<string, unknown>[])
     .filter((r) => visible.has(r.user as string)).map(rowToAssess) : [];
 
-  /* 课程:名单里看得到的人的点名和考核 */
-  const seeCourse = (n: string) => me.admin || me.eligible || n === me.name || me.mentees.includes(n);
+  /* 课程:点名和考核。REQ-083:PD / BD 看全部;其他人只拿自己的(「我的培训 → 我参加的课程」,只读),别人的不发 */
+  const seeCourse = (n: string) => me.admin || n === me.name;
   const courses = {
     attend: attend.filter((a) => seeCourse(a.user)),
     exams: courseExams.filter((r) => seeCourse(r.user)),
     autoLevels: Object.fromEntries(cfg.courses.filter((c) => c.exam === 'auto').map((c) => [c.id, Object.fromEntries(c.participants.filter(seeCourse).map((n) => [n, levelsOf(d, n)[c.autoBiz || 'model'] || 0]))])),
   };
 
-  /* 「路径与评分表」页上给 PD / BD 标红的:空板块、还没出题 */
+  /* 「路径与评分表」页上给 PD / BD 标红的:空板块、还没出题(REQ-083:只算给 PD / BD,别人拿到的是空的) */
   const qi = quizInfo(d);
   const warn = { noquiz: [] as string[], empty: [] as string[] };
   const kb = kbIndex(d);
-  for (const [track, stages] of [['main', cfg.main] as const, ...Object.entries(cfg.biz)]) {
+  for (const [track, stages] of me.admin ? [['main', cfg.main] as const, ...Object.entries(cfg.biz)] : []) {
     for (const s of stages) for (const st of [...s.steps, ...s.gate]) {
       const key = `${track === 'main' ? s.id : `${track}.${s.id}`}.${st.id}`;
       if (st.kind === 'quiz' && !(qi[key]?.n)) warn.noquiz.push(key);
@@ -203,16 +207,24 @@ export function bundle(user: Pick<User, 'name' | 'role'>, now = Date.now()) {
   const lists = cfg.assessors;
   const seeKeys = me.admin || me.mentees.length > 0 || lists.case.includes(me.name) || lists.retro.includes(me.name) || lists.mentors.includes(me.name);
   const canMentor = (u: { name: string; role: string; pmLevel?: string }) => (lists.mentors.length ? lists.mentors.includes(u.name) : mentorEligible(u));
+  /* REQ-083:不是 PD / BD 的人,路径配置只给「我的培训」「待我评估」用得到的部分 ——
+     自己和带的人正在走的路径(打分时按步骤找评分表)、自己参加的课程;晋级条件、带教人名单、别人的课程名单不给。
+     答案和评分要点照 REQ-068 原来的规则(seeKeys / redactKeys),一个字没改。 */
+  const keyed = seeKeys ? cfg : redactKeys(cfg, !(myView.exit?.status === 'novice' && !myView.exit.unlocked));
+  const tracks = new Set([...(mine ? mine.stages : []), ...views.flatMap((v) => v.stages)].map((st) => st.track));
   return {
     me: { ...me, noviceStart: meRow?.noviceStart ?? null, mentor: meRow?.mentor || '', matrix: canSeeMatrix(me), quiz: canMaintainQuiz(me), keys: seeKeys },
-    gateOn: gateOn(d),
-    config: seeKeys ? cfg : redactKeys(cfg, !(myView.exit?.status === 'novice' && !myView.exit.unlocked)),
-    bank: bankCounts(qi),
+    gateOn: me.admin ? gateOn(d) : false,
+    config: me.admin ? keyed : configForLearner(keyed, me.name, tracks),
+    bank: me.admin ? bankCounts(qi) : {},
     probation: me.admin ? probAlerts(views) : [],
     exitQueue: exitQ.filter((x) => me.admin || x.names.includes(me.name) || x.user === me.name),
-    quizInfo: qi,
+    quizInfo: me.admin ? qi : {},
     warn,
     mine,
+    /* REQ-083:自己 7 个业务的级别(只读)。原来 PM 在能力矩阵里看自己那一行,矩阵只给 PD / BD 以后放到「我的培训」。
+       只有自己的,而且只给原来矩阵里有他那一行的人(PM 角色,或者有级别 / 带教人 / 新人期 / 业务路径的人);PD / BD 看矩阵,不需要。 */
+    myLevels: !me.admin && people.some((u) => u.name === me.name) ? Object.fromEntries(TRAIN_BIZ_KEYS.map((k) => [k, myView.levels[k] || 0])) : null,
     myProjects: projectsFor(me.name, projects),
     people: views,
     queue: queue.sort((a, b) => a.at - b.at),
@@ -221,7 +233,8 @@ export function bundle(user: Pick<User, 'name' | 'role'>, now = Date.now()) {
     log,
     assess: assessForMatrix,
     courses,
-    users: users.filter((u) => !u.deleted && !u.disabled).map((u) => ({ name: u.name, role: u.role, pmLevel: me.admin || visible.has(u.name) ? u.pmLevel : undefined, eligible: canMentor(u) })),
+    /* 指定带教人、评审人用的名单:只有 PD / BD 用得到(REQ-083) */
+    users: me.admin ? users.filter((u) => !u.deleted && !u.disabled).map((u) => ({ name: u.name, role: u.role, pmLevel: u.pmLevel, eligible: canMentor(u) })) : [],
   };
 }
 
@@ -397,8 +410,8 @@ export function act(user: Pick<User, 'name' | 'role'>, b: Body, now = Date.now()
       touched.add(who);
       break;
     }
-    case 'attend': {   // 课程点名:PD / BD 或带教人(讲师)
-      if (!me.admin && !me.eligible) throw deny('只有 PD / BD 或带教人可以点名', 'Only PD / BD or mentors can take attendance');
+    case 'attend': {   // 课程点名:只有 PD / BD(REQ-083;以前带教人也能点)
+      if (!me.admin) throw deny('只有 PD / BD 可以点名', 'Only PD / BD can take attendance');
       const c = cfg.courses.find((x) => x.id === s(b.course, 20));
       if (!c) throw bad('没有这门课', 'No such course');
       const lesson = c.lessons.find((l) => l.id === s(b.lesson, 20));
@@ -410,12 +423,12 @@ export function act(user: Pick<User, 'name' | 'role'>, b: Body, now = Date.now()
       else setAttend(d, c.id, lesson.id, who, status, me.name, now);
       break;
     }
-    case 'courseExam': {
+    case 'courseExam': {   // 课程考核:只有 PD / BD 录(REQ-083;以前带教人能给自己带的人录)
+      if (!me.admin) throw deny('只有 PD / BD 可以录课程考核', 'Only PD / BD can record a course assessment');
       const c = cfg.courses.find((x) => x.id === s(b.course, 20));
       if (!c || (c.exam !== 'pass' && c.exam !== 'rubric')) throw bad('这门课没有考核', 'This course has no assessment');
       const who = s(b.user, 60);
       if (!c.participants.includes(who)) throw bad('这个人不在这门课的名单里', 'Not on this course\'s list');
-      needReview(who);
       const key = `course.${c.id}.exam`;
       if (c.exam === 'rubric') {
         const raw = Array.isArray(b.scores) ? b.scores : [];
@@ -539,7 +552,7 @@ export function quizForLearner(user: Pick<User, 'name' | 'role'>, key: string, n
 export function quizForMaintainer(user: Pick<User, 'name' | 'role'>, key: string, now = Date.now()) {
   const d = getDb();
   const me = meOf(d, user);
-  if (!canMaintainQuiz(me)) throw deny('只有 PD / BD 和带教人可以维护题库', 'Only PD / BD and mentors can maintain quizzes');
+  if (!canMaintainQuiz(me)) throw deny('只有 PD / BD 可以看和维护题库', 'Only PD / BD can view and maintain the question banks');
   const cfg = getConfig(d);
   const myView = viewOf(d, me.name, now, cfg);
   /* REQ-068:自己还在新人期(还要考综合笔试)的人,题库的答案都不给看 */

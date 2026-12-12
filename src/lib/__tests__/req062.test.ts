@@ -11,7 +11,7 @@ import {
   addAssess, addTrack, ensure062, ensure068, finishAssess, gateOn, getConfig, levelsOf, loadData, markRead, prefillPmLevels, reconcile,
   saveQuiz, savePlacement, seed062, setConfigPart, setLevel, setMark, setMentor, setNoviceStart, skillLog, viewOf,
 } from '../../server/trainStore.ts';
-import { canEdit, canEditQuizOnly, canEditTraining, canSeeAllTraining, canSeeProject, isOnProject } from '../permissions.ts';
+import { canEdit, canEditPath, canEditTraining, canSeeAllTraining, canSeeProject, isOnProject } from '../permissions.ts';
 import type { Project } from '../types.ts';
 
 const T0 = new Date(2026, 10, 2, 9).getTime();
@@ -246,17 +246,15 @@ test('配置保存会清洗:评分表必须 4 项;步骤 id 不能重复;及格�
   assert.deepEqual(getConfig(d).main[1].gate.map((g) => g.id), ['talk']);
 });
 
-test('权限:老路径只有 PD / BD 能建 / 改;Senior PM / PM Director 只改题目;带教人资格', () => {
+/* REQ-083(JM 1209)改了这一条:原来断言 Senior PM / PM Director 能「只改题目」(canEditQuizOnly),这次收回 ——
+   题库只有 PD / BD(含 FW)。函数删了,这里改成断言「Senior PM 也不能改路径」;带教人资格那几条没动。 */
+test('权限:老路径只有 PD / BD 能建 / 改(REQ-083 起 Senior PM / PM Director 也不能改题目);带教人资格', () => {
   const PD = { name: 'PD', role: 'director' as const }, BD = { name: 'BD', role: 'bd' as const }, PM = { name: 'Alice', role: 'pm' as const };
   assert.ok(canEditTraining(PD) && canEditTraining(BD) && !canEditTraining(PM));
   assert.ok(canSeeAllTraining(PD) && !canSeeAllTraining(PM));
-  assert.equal(canEditQuizOnly({ ...PM, pmLevel: 'senior' }), true);
-  assert.equal(canEditQuizOnly({ ...PM, pmLevel: 'director' }), true);
-  assert.equal(canEditQuizOnly({ ...PM, pmLevel: 'pm' }), false);
-  assert.equal(canEditQuizOnly({ ...PD, pmLevel: 'senior' }), false, 'PD / BD 是全权,不走「只改题目」');
+  assert.ok(canEditPath(PD, false) && canEditPath(BD, true) && !canEditPath(PM, false) && !canEditPath(PM, true), 'PM(不管什么职位级别)都改不了路径和题目');
   assert.ok(mentorEligible({ role: 'bd' }) && mentorEligible({ role: 'director' }) && mentorEligible({ role: 'pm', pmLevel: 'senior' }) && mentorEligible({ role: 'pm', pmLevel: 'director' }));
   assert.ok(!mentorEligible({ role: 'pm', pmLevel: 'coord' }) && !mentorEligible({ role: 'pm', pmLevel: '' }) && !mentorEligible({ role: 'sales', pmLevel: 'senior' }));
-  assert.equal(canEditQuizOnly({ name: 'C', role: 'sales', pmLevel: 'senior' }), false);
 });
 
 test('跟项目 / 协助成员:跟项目能看不能改,协助能改;都不是负责 PM', () => {

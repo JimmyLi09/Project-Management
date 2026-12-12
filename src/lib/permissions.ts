@@ -256,13 +256,11 @@ export const canUpdateKbMap = (u: Identity) => isFull(u);
 export const canManageKbPreviews = (u: Identity) => isFull(u);   // 「生成全部预览」、失败重试
 
 /* REQ-036: 新人培训 —— 学员进度所有人都能看自己的,管理视图另判。
-   REQ-062 起统一按新规则(JM 1112 确认):建 / 改 / 删路径只有 PD / BD;
-   题库(老路径的考核题)由 PD / BD 和能当带教人的(Senior PM / PM Director)维护 —— 见 canEditQuizOnly;
-   看全部人的进度只有 PD / BD,带教人看自己带的人(接口里另判)。 */
+   REQ-062 起统一按新规则(JM 1112 确认):建 / 改 / 删路径只有 PD / BD。
+   REQ-083(JM 1209):题库也只有 PD / BD(含 FW)维护 —— 原来 Senior PM / PM Director 能「只改题目」(canEditQuizOnly),收回了,函数也删了;
+   看别人的进度只有 PD / BD,带教人也不再看得到自己带的人在旧路径上的进度。 */
 export const canEditTraining = (u: Identity) => isFull(u);
 export const canSeeAllTraining = (u: Identity) => isFull(u);
-/* 只改题目(不动标题、步骤、指派、及格线):能当带教人的 PM。pmLevel 由服务端查好传进来 */
-export const canEditQuizOnly = (u: Identity & { pmLevel?: string }) => u.role === 'pm' && (u.pmLevel === 'senior' || u.pmLevel === 'director');
 /* 具体到某一条路径:勾了「仅总监维护」的,PM 就碰不了了。
    题库和学员在同一批人里(全体 PM)的时候,这是唯一能真正把答案挡住的办法。 */
 export const canEditPath = (u: Identity, adminOnly: boolean) =>

@@ -16,7 +16,9 @@ import type { KbDoc } from '@/lib/kb';
 
 /* ===== REQ-036: 新人培训(老路径)=====
    REQ-062 起放在「其他培训」:学员在「我的培训」最下面看到指派给自己的老路径(only='mine');
-   PD / BD 在「其他培训管理」里建 / 改 / 删(only='admin'),Senior PM / PM Director 只能改题目(quizOnly)。
+   PD / BD(含 FW)在「其他培训管理」里建 / 改 / 删(only='admin')。
+   REQ-083:管理只有 PD / BD —— Senior PM / PM Director 原来能改题目、带教人原来看得到自己带的人的进度,都收回了;
+   接口对其他人只发指派给他自己的路径和他自己的进度。
    功能不变:培训材料引用知识库文档,正确答案从来不出服务端,判分在 /api/training/[id]/quiz 里做。 */
 export default function LegacyTraining({ only }: { only: 'mine' | 'admin' }) {
   const { user, users } = useStore();
@@ -25,8 +27,7 @@ export default function LegacyTraining({ only }: { only: 'mine' | 'admin' }) {
   const [paths, setPaths] = useState<TrainingPath[]>([]);
   const [progress, setProgress] = useState<TrainingProgress[]>([]);
   const [docs, setDocs] = useState<KbDoc[]>([]);
-  const [maint, setMaint] = useState<'full' | 'quiz' | 'none'>('none');
-  const [mentees, setMentees] = useState<string[]>([]);
+  const [maint, setMaint] = useState<'full' | 'none'>('none');
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<'mine' | 'manage' | 'people'>(only === 'mine' ? 'mine' : 'manage');
   const [openId, setOpenId] = useState<string | null>(null);
@@ -34,7 +35,7 @@ export default function LegacyTraining({ only }: { only: 'mine' | 'admin' }) {
 
   const load = useCallback(async () => {
     const [a, b] = await Promise.all([fetch('/api/training'), fetch('/api/kb')]);
-    if (a.ok) { const j = await a.json(); setPaths(j.paths); setProgress(j.progress); setMaint(j.maint || (j.admin ? 'full' : 'none')); setMentees(j.mentees || []); }
+    if (a.ok) { const j = await a.json(); setPaths(j.paths); setProgress(j.progress); setMaint(j.maint === 'full' || j.admin ? 'full' : 'none'); }
     if (b.ok) setDocs((await b.json()).docs as KbDoc[]);
     setLoading(false);
   }, []);
@@ -43,7 +44,6 @@ export default function LegacyTraining({ only }: { only: 'mine' | 'admin' }) {
   const myProgress = (pid: string) => progress.find((p) => p.pathId === pid && p.user === user.name);
   const mine = useMemo(() => paths.filter((p) => isAssigned(p, { name: user.name, role: user.role })), [paths, user]);
   const open = paths.find((p) => p.id === openId) || null;
-  const peopleUsers = admin ? users : users.filter((u) => mentees.includes(u.name));
 
   if (loading) return <div className="panel" style={{ padding: 34, textAlign: 'center', color: 'var(--text2)', fontSize: 13 }}>{t('加载中…', 'Loading…')}</div>;
 
@@ -57,7 +57,7 @@ export default function LegacyTraining({ only }: { only: 'mine' | 'admin' }) {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       {only === 'admin' && (
         <div className="detail-tabs" style={{ borderTop: 'none' }}>
-          {([['manage', admin ? t('路径管理', 'Paths') : t('路径题库', 'Path quizzes')], ...(admin || mentees.length ? [['people', t('学员进度', 'Trainees')]] : [])] as [string, string][]).map(([k, label]) => (
+          {(admin ? [['manage', t('路径管理', 'Paths')], ['people', t('学员进度', 'Trainees')]] : [] as [string, string][]).map(([k, label]) => (
             <button key={k} className={`detail-tab${tab === k ? ' active' : ''}`} onClick={() => setTab(k as 'manage')}>{label}</button>
           ))}
         </div>
@@ -97,12 +97,12 @@ export default function LegacyTraining({ only }: { only: 'mine' | 'admin' }) {
         </>
       )}
 
-      {tab === 'manage' && maint !== 'none' && (
+      {tab === 'manage' && admin && (
         <ManageList paths={paths} progress={progress} onOpen={setOpenId} onChanged={load} canCreate={admin} />
       )}
 
-      {tab === 'people' && (admin || mentees.length > 0) && (
-        <People paths={paths} progress={progress} users={peopleUsers} />
+      {tab === 'people' && admin && (
+        <People paths={paths} progress={progress} users={users} />
       )}
     </div>
   );
@@ -442,7 +442,6 @@ function PathEditor({ path, docs, users, onBack, onSaved }: {
   const [d, setD] = useState<TrainingPath>(() => JSON.parse(JSON.stringify(path)) as TrainingPath);
   const [busy, setBusy] = useState(false);
   const [denied, setDenied] = useState(false);
-  const [quizOnly, setQuizOnly] = useState(false);   // REQ-062:Senior PM / PM Director 只能改题目
 
   /* 列表接口不带正确答案(防止题目和答案一起进浏览器),
      所以编辑器打开时单独取一次全量。取不到 = 没权限改这条。 */
@@ -451,7 +450,7 @@ function PathEditor({ path, docs, users, onBack, onSaved }: {
     fetch(`/api/training/${path.id}`)
       .then(async (r) => {
         if (!alive) return;
-        if (r.ok) { const j = await r.json(); setD(j.path as TrainingPath); setQuizOnly(!!j.quizOnly); }
+        if (r.ok) { const j = await r.json(); setD(j.path as TrainingPath); }
         else setDenied(true);
       })
       .catch(() => {});
@@ -503,12 +502,7 @@ function PathEditor({ path, docs, users, onBack, onSaved }: {
         <button className="btn-navy sm" disabled={busy} onClick={save}>{busy ? t('保存中…', 'Saving…') : t('保存', 'Save')}</button>
       </div>
 
-      {quizOnly && (
-        <div className="panel" style={{ padding: '10px 16px', fontSize: 12.5, background: '#fbf0dc', color: '#8a5a08' }}>
-          {t('你可以维护这条路径的题目;名称、步骤、指派和及格线只有 PD / BD 能改。', 'You can maintain this path\'s questions; the name, steps, assignees and pass mark are PD / BD only.')}
-        </div>
-      )}
-      <fieldset disabled={quizOnly} style={{ border: 'none', padding: 0, margin: 0, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <fieldset style={{ border: 'none', padding: 0, margin: 0, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 14 }}>
       <div className="panel" style={{ padding: '16px 18px', display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(200px,1fr))', gap: 12 }}>
         <label style={fieldL}>{t('名称', 'Name')}
           <input className="in sm" value={d.title} maxLength={120} onChange={(e) => setD({ ...d, title: e.target.value })} />
