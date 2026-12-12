@@ -132,6 +132,7 @@ export function findStep(cfg: TrainConfig, key: string) {
 }
 export const sourceName = (s: string, lang: 'zh' | 'en') => ({
   init: ['初始化', 'Initial set-up'], placement: ['入职定级', 'Placement'], auto: ['过关自动升级', 'Passed a stage'], manual: ['手动调整', 'Manual change'],
+  acts: ['采纳动作明细的建议', 'Adopted from action details'],   // REQ-081
 } as Record<string, [string, string]>)[s]?.[lang === 'zh' ? 0 : 1] || s;
 
 export const card: React.CSSProperties = { padding: '14px 18px' };

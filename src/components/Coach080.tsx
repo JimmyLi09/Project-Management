@@ -11,6 +11,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useStore } from './store';
 import { useLang } from '@/lib/i18n';
+import { bizLabel, lvName } from '@/lib/train';
 import {
   DEFAULT_COACH_RULES, LINES, LINE_LABEL, LINE_UNIT, WEEKDAY, lineMax, lowIsGood, mdOf, nextsOfMonth, readyRuleText, series, stallText, targetOf, weekLabel,
   type CoachRules, type CoachTally, type CoachWeek, type LineKey, type Ready, type Stall, type TrendPoint,
@@ -139,11 +140,13 @@ export function CoachTodos() {
   const { setView, setToast } = useStore();
   const { lang, t } = useLang();
   const [todos, setTodos] = useState<CoachTodo[]>([]);
+  /* REQ-081:PD / BD 多一种 —— 带教人的升级申请 */
+  const [reqs, setReqs] = useState<{ id: number; user: string; biz: string; from: number; to: number; by: string; at: number }[]>([]);
   const load = useCallback(() => {
-    fetch('/api/coach/todos').then((r) => (r.ok ? r.json() : null)).then((j) => { if (j) setTodos(j.todos || []); }).catch(() => {});
+    fetch('/api/coach/todos').then((r) => (r.ok ? r.json() : null)).then((j) => { if (j) { setTodos(j.todos || []); setReqs(j.reqs || []); } }).catch(() => {});
   }, []);
   useEffect(() => { load(); }, [load]);
-  if (!todos.length) return null;
+  if (!todos.length && !reqs.length) return null;
   const open = (who?: string) => setView({ name: 'training', sub: who ? `coach:${who}` : 'coach' });
   async function ack(x: CoachTodo) {
     const r = await fetch('/api/coach', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op: 'ack', user: x.user, kind: x.kind === 'ready' ? 'ready' : `stall.${x.line}`, ref: x.ref }) });
@@ -153,7 +156,19 @@ export function CoachTodos() {
   const sep = lang === 'zh' ? '、' : ', ';
   return (
     <div className="panel clip" style={{ marginBottom: 18, borderColor: '#f0d9a8' }} data-testid="coach-todos">
-      <div className="panel-head"><span className="panel-title">🧭 {t('每周带教', 'Weekly coaching')}</span><span style={{ fontSize: 11.5, color: 'var(--text2)' }}>{t('只给带教人；系统只提示，不改任何等级', 'For the mentor only; reminders never change a level')}</span></div>
+      <div className="panel-head"><span className="panel-title">🧭 {t('每周带教', 'Weekly coaching')}</span><span style={{ fontSize: 11.5, color: 'var(--text2)' }}>{t('系统只提示，不改任何等级；等级由 PD / BD 采纳后才变', 'Reminders never change a level; a level changes only when PD / BD adopt it')}</span></div>
+      {reqs.map((x) => (
+        <div key={`r${x.id}`} className="row-hover" data-testid="coach-todo" data-kind="req" data-user={x.user}
+          style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 22px', borderTop: '1px solid var(--row-line)', flexWrap: 'wrap' }}>
+          <span className="badge" style={{ flexShrink: 0, background: '#e8eff9', color: '#2c5aa0' }}>{t('升级申请', 'Upgrade request')}</span>
+          <div style={{ minWidth: 0, flex: 1, fontSize: 13 }}>
+            <b>{x.user} · {bizLabel(x.biz, lang)}</b>{lang === 'zh' ? '：' : ': '}
+            {t(`${x.by} 申请从「${lvName(x.from, 'zh')}」升到「${lvName(x.to, 'zh')}」`, `${x.by} requests “${lvName(x.from, 'en')}” → “${lvName(x.to, 'en')}”`)}
+            <span style={{ color: 'var(--text2)', marginLeft: 8 }}>{t('依据：动作明细；采纳才改等级', 'Based on the action details; the level changes only if adopted')}</span>
+          </div>
+          <button className="btn-line sm" data-testid="coach-todo-go" onClick={() => setView({ name: 'training', sub: `matrix:${x.user}:${x.biz}` })}>{t('去看 →', 'Open →')}</button>
+        </div>
+      ))}
       {todos.map((x, i) => (
         <div key={i} className="row-hover" data-testid="coach-todo" data-kind={x.kind} data-user={x.user || ''}
           style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 22px', borderTop: '1px solid var(--row-line)', flexWrap: 'wrap' }}>

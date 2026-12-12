@@ -11,6 +11,7 @@ import {
   BACKFILL_WEEKS, NEXT_MAX, TALLY_FIELDS, addWeeks, formDefaults, mdOf, readyRuleText, stallText, valueOf, weekLabel, type CoachWeek, type TallyField,
 } from '@/lib/coach080';
 import { CoachCharts, useCoach, type CoachData, type CoachPerson } from '../../Coach080';
+import { PersonActs } from '../../Skill081';
 
 const TALLY_LABEL: Record<TallyField, [string, string]> = { ok: ['复述对了', 'Briefed back right'], bad: ['复述错了', 'Briefed back wrong'], intervene: ['我插手了', 'I stepped in'] };
 const TALLY_COLOR: Record<TallyField, string> = { ok: '#2f7a5b', bad: '#b85c1e', intervene: '#b91c1c' };
@@ -167,7 +168,10 @@ function PersonPanel({ p, data, run, onMatrix, lang }: { p: CoachPerson; data: C
             : <span className="badge" style={{ background: '#fbf0dc', color: '#a8690b', fontSize: 12.5 }} data-testid="coach-ready-badge">{rd.state === 'short' ? t(`记录不足 ${rd.need} 周`, `Fewer than ${rd.need} weeks recorded`) : t('还没到', 'Not yet')}</span>}
           <span style={{ fontSize: 12, color: 'var(--text2)' }}>{readyRuleText(data.rules, lang)}</span>
           <span style={{ flex: 1 }} />
-          {rd.state === 'ready' && <button className="btn-line sm" data-testid="coach-ready-go" onClick={onMatrix}>{t('去能力矩阵升级 →', 'Go to the competency matrix →')}</button>}
+          {/* REQ-081:等级只有 PD / BD 能改 —— PD / BD 去能力矩阵;带教人到下面的动作明细里申请 */}
+          {rd.state === 'ready' && (data.me.admin
+            ? <button className="btn-line sm" data-testid="coach-ready-go" onClick={onMatrix}>{t('去能力矩阵升级 →', 'Go to the competency matrix →')}</button>
+            : <button className="btn-line sm" data-testid="coach-ready-acts" onClick={() => document.getElementById('coach-acts')?.scrollIntoView({ behavior: 'smooth' })}>{t('去动作明细申请升级 ↓', 'Request an upgrade in the action details ↓')}</button>)}
           {rd.state === 'ready' && rd.remind && p.canWrite && <button className="btn-line sm" data-testid="coach-ready-ack" onClick={() => run({ op: 'ack', user: p.name, kind: 'ready', ref: rd.from })}>{t('知道了', 'Got it')}</button>}
         </div>
         <div style={{ fontSize: 11.5, color: 'var(--text2)', marginTop: 6 }}>
@@ -182,6 +186,9 @@ function PersonPanel({ p, data, run, onMatrix, lang }: { p: CoachPerson; data: C
           </div>
         ))}
       </div>
+
+      {/* REQ-081:这个人各业务的 8 个动作明细(带教人在这里点动作、申请升级;PD / BD 在这里或能力矩阵里采纳) */}
+      <PersonActs user={p.name} />
 
       <CoachCharts weeks={p.weeks} rules={data.rules} until={data.week} />
 
