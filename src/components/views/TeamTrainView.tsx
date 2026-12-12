@@ -89,7 +89,7 @@ function PlanFields({ d, set, months, members, noContent }: { d: PlanDraft; set:
 
 function BlockPanel({ b, block, run }: { b: TpBundle; block: Block; run: (body: Record<string, unknown>) => Promise<boolean> }) {
   const { lang, t } = useLang();
-  const { go, setView } = useStore();
+  const { go, setView, me } = useStore();
   const v = b.blocks[block];
   const mine = b.me.owns.includes(block);
   const months = [...new Set([...monthsOfQuarter(b.quarter), ...monthsOfQuarter(shiftQuarter(b.quarter, 1))])];
@@ -312,6 +312,9 @@ function BlockPanel({ b, block, run }: { b: TpBundle; block: Block; run: (body: 
                     {tr.status === 'confirmed' ? t('新人培训:已转正', 'Training: confirmed') : tr.status === 'novice' ? t(`新人培训:第 ${tr.week} / ${tr.weeks} 周 · ${tr.aware} / 7 个业务到了解`, `Training: week ${tr.week} of ${tr.weeks} · ${tr.aware} / 7 services at Aware`) : tr.status === 'ended' ? t('新人培训:试用结束', 'Training: probation ended') : t(`${tr.aware} / 7 个业务到了解`, `${tr.aware} / 7 services at Aware`)}
                     {tr.pmLevel ? ` · ${PM_LEVELS.find((l) => l.v === tr.pmLevel)?.en || ''}` : ''}
                     <button className="btn-line sm" style={{ marginLeft: 6, padding: '1px 8px' }} onClick={() => go('training')}>{t('看 →', 'Open →')}</button>
+                    {/* REQ-080:每周带教的记录和趋势在「新人培训」里,这里不另外填(本人跳到「我的培训」) */}
+                    <button className="btn-line sm" style={{ marginLeft: 6, padding: '1px 8px' }} data-testid="tp-member-coach"
+                      onClick={() => setView({ name: 'training', sub: m.id === me.name ? 'mine' : `coach:${m.id}` })}>{t('每周带教 →', 'Weekly coaching →')}</button>
                   </div>
                 )}
               </div>

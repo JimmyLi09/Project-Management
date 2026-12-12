@@ -11,6 +11,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useStore } from '../store';
 import { useLang } from '@/lib/i18n';
 import { BAND_TEXT, PM_LEVEL_NAME, quarterOf, type PmLevelKey } from '@/lib/kpi';
+import { CoachMonthNexts } from '../Coach080';
 import { CARD_DEFS, PROC_KINDS, REVIEW_RESULTS, SALES_FB_Q, type ReviewResult } from '@/lib/quality';
 import { Q_DEFS, Q_KEYS, qName, type QKey, type QualityRules } from '@/lib/qualityRules';
 import type { Card, Monthly, RowOut, SalesFb } from '@/server/kpi070';
@@ -180,6 +181,8 @@ function Breakdown({ b, r, act, onClose }: { b: Bundle070; r: RowOut; act: (body
           )}
           {b.monthly.filter((m) => m.pm === r.name).slice(0, 6).map((m) => <div key={m.month} style={{ fontSize: 12, padding: '2px 0' }} data-testid="kq-monthly-row"><b>{monthText(m.month, lang)}</b> · {m.item} <span style={sub}>({m.by})</span></div>)}
           {!b.monthly.some((m) => m.pm === r.name) && <div style={sub}>{t('还没有记过', 'Nothing recorded yet')}</div>}
+          {/* REQ-080:每周带教里这个月定过的「下周只改一件事」—— 只读,给当月改进项做参考(没有带教记录的人不显示) */}
+          {r.role === 'pm' && <CoachMonthNexts user={r.name} month={month} />}
           {cards.filter((c) => c.kind === 'pm').map((c) => (
             <div key={c.id} style={{ fontSize: 12, marginTop: 8 }} data-testid="kq-pmcard"><b>{t('自评', 'Self-review')} · {c.projectName}</b>
               <div style={sub}>{CARD_DEFS.pm.q.map((x, i) => `${lang === 'zh' ? x.zh : x.en} ${c.s[i]}`).join(' · ')}</div><div>{c.text}</div></div>
