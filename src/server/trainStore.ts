@@ -377,6 +377,25 @@ export function saveQuiz(d: Db, key: string, questions: QuizQuestion[], passScor
     .run(key, JSON.stringify(questions), passScore, now, by);
 }
 
+/* REQ-084 · 题库用 Excel 上传:只加一张备份表。每份题库每次被上传 / 恢复改动之前的题原样存一行(不删、不改) */
+export interface BakRow { id: number; batch: string; key: string; kind: 'append' | 'replace' | 'restore'; questions: string; had: number; n_before: number; n_after: number; file: string; at: number; by: string }
+export function ensure084(d: Db) {
+  d.exec(`
+    CREATE TABLE IF NOT EXISTS tr_quiz_bak (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      batch TEXT NOT NULL,                 -- 同一次上传 / 恢复改到的几份题库是同一个 batch
+      key TEXT NOT NULL,                   -- 哪一份题库(tr_quiz.key)
+      kind TEXT NOT NULL,                  -- append 加在后面 / replace 整份替换 / restore 恢复
+      questions TEXT NOT NULL,             -- 改动之前的题(tr_quiz.questions 原样)
+      had INTEGER NOT NULL DEFAULT 1,      -- 改动之前 tr_quiz 里有没有这一行
+      n_before INTEGER NOT NULL, n_after INTEGER NOT NULL,
+      file TEXT NOT NULL DEFAULT '',       -- 上传的文件名
+      at INTEGER NOT NULL, by TEXT NOT NULL DEFAULT ''
+    );
+    CREATE INDEX IF NOT EXISTS tr_quiz_bak_key ON tr_quiz_bak(key, id);
+  `);
+}
+
 /* ── 知识库「业务 × 板块」的文档清单(板块阅读用) ── */
 export function kbIndex(d: Db): KbIndex {
   const has = (d.prepare('PRAGMA table_info(kb_docs)').all() as { name: string }[]).some((c) => c.name === 'biz');
