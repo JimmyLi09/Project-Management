@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
-import { useStore } from '../store';
+import { useGone, useStore } from '../store';
+import { liveOnly } from '@/lib/gone088';
 import { canAdmin, canEditRecordIn, isFull } from '@/lib/permissions';
 import { svcName, svcColor } from '@/lib/templates';
 import { todayMid, fmtDate, pkgSuffix } from '@/lib/project';
@@ -64,11 +65,13 @@ export default function RegisterTable({ svc }: { svc: string }) {
     return out;
   }, [projects, svc]);
 
+  /* REQ-088: PM 下拉不列已删除的账号 */
+  const { gone } = useGone();
   const pms = useMemo(() => {
     const s = new Set<string>();
     all.forEach((r) => (r.p.owners || []).forEach((n) => s.add(n)));
-    return [...s].sort();
-  }, [all]);
+    return liveOnly(s, gone).sort();
+  }, [all, gone]);
   /* REQ-020: 客户下拉 —— 只列当前这张登记表里真实出现过的客户,
      选项直接取项目的 client 字段,不新建客户主数据。 */
   const clients = useMemo(() => {

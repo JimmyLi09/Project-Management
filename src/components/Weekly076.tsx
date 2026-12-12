@@ -8,7 +8,8 @@
    · WeeklyRulesTab:规则设置 ·「周报与进展」(PD / BD)。
    只在平台内,不发邮件、不发消息。 */
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { useStore, useWho } from './store';
+import { useGone, useStore, useWho } from './store';
+import { groupFolded, isGoneKey } from '@/lib/gone088';
 import { useLang } from '@/lib/i18n';
 import { isFull } from '@/lib/permissions';
 import {
@@ -198,9 +199,9 @@ export function IdleRiskRow() {
   const who = useWho();
   const { idle } = useWeekly();
   const [open, setOpen] = useState(false);
+  const { gone, label: goneText } = useGone();   // REQ-088: 负责 PM 是已删除账号的并成一组
   if (!isFull(me) || !idle.length) return null;
-  const byPm = new Map<string, IdleItem[]>();
-  idle.forEach((x) => byPm.set(x.lead, [...(byPm.get(x.lead) || []), x]));
+  const byPm = groupFolded(idle, (x) => x.lead, gone);
   return (
     <div data-testid="risk-item" data-type="idle">
       <div className="row-hover" style={{ display: 'flex', gap: 12, padding: '12px 22px', borderTop: '1px solid var(--row-line)', cursor: 'pointer', alignItems: 'center' }} onClick={() => setOpen(!open)} data-testid="idle-risk-head">
@@ -208,9 +209,9 @@ export function IdleRiskRow() {
         <span style={{ flex: 1, fontSize: 13, fontWeight: 600 }} data-testid="idle-risk-text">{t(`${idle.length} 个项目两周没有进展`, `${idle.length} project${idle.length > 1 ? 's have' : ' has'} had no progress for two weeks`)}</span>
         <span style={{ fontSize: 12, color: 'var(--text2)' }}>{open ? '▲' : '▼'}</span>
       </div>
-      {open && [...byPm.entries()].map(([pm, xs]) => (
-        <div key={pm || '—'} style={{ padding: '6px 22px 8px 40px', background: 'var(--hover-bg)', borderTop: '1px solid var(--row-line)' }}>
-          <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 4 }}>{pm ? who(pm) : t('未指派', 'Unassigned')}</div>
+      {open && byPm.map(([pm, xs]) => (
+        <div key={pm || '—'} data-testid={`idle-group-${isGoneKey(pm) ? 'gone' : pm || 'none'}`} style={{ padding: '6px 22px 8px 40px', background: 'var(--hover-bg)', borderTop: '1px solid var(--row-line)' }}>
+          <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 4 }}>{isGoneKey(pm) ? goneText : pm ? who(pm) : t('未指派', 'Unassigned')}</div>
           {xs.map((x) => (
             <div key={x.pid} className="row-hover" data-testid={`idle-risk-${x.pid}`} style={{ display: 'flex', gap: 10, fontSize: 12.5, padding: '3px 0', cursor: 'pointer' }}
               onClick={() => setView({ name: 'project', pid: x.pid, tab: 'schedule', pkg: 0 })}>

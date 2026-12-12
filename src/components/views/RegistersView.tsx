@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
-import { useStore } from '../store';
+import { useGone, useStore } from '../store';
+import { liveOnly } from '@/lib/gone088';
 import { canAdmin, canEditRecordIn, isFull } from '@/lib/permissions';
 import { SVC, svcName, svcColor } from '@/lib/templates';
 import { todayMid, fmtDate, projCode } from '@/lib/project';
@@ -69,7 +70,9 @@ export default function RegistersView() {
   const hwTab = svc !== 'all' && !!svc && isHw(svc, jobFormats);
   const all = useMemo(() => (svc === 'all' ? every : every.filter((x) => x.svc === svc)), [every, svc]);
 
-  const pms = useMemo(() => [...new Set(all.flatMap((x) => x.p.owners || []))].sort(), [all]);
+  /* REQ-088: PM 下拉不列已删除的账号 */
+  const { gone } = useGone();
+  const pms = useMemo(() => liveOnly(new Set(all.flatMap((x) => x.p.owners || [])), gone).sort(), [all, gone]);
   /* REQ-020: 客户下拉 —— 只列真实出现过的客户 */
   const clients = useMemo(() => [...new Set(all.map((x) => (x.p.client || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'zh-Hans-CN')), [all]);
   const years = useMemo(() => [...new Set(all.map((x) => yearOf(x.p)))].sort().reverse(), [all]);

@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
-import { useStore } from '../store';
+import { useGone, useStore } from '../store';
+import { liveOnly } from '@/lib/gone088';
 import { awaitingPayment, fmtDate, overdueItems, projectHealth, projStage, staleInfo, todayMid } from '@/lib/project';
 import { canDecide, canEdit, canEditIn } from '@/lib/permissions';
 import { useLang } from '@/lib/i18n';
@@ -33,11 +34,13 @@ export default function DirectorUpdateView() {
   const [edit, setEdit] = useState<string | null>(null);
   const now = Date.now();
 
+  /* REQ-088: 负责人筛选不列已删除的账号(名字是从所有项目里收集的,归档项目不转交,所以他们还在) */
+  const { gone } = useGone();
   const pms = useMemo(() => {
     const s = new Set<string>();
     projects.forEach((p) => (p.owners || []).forEach((n) => s.add(n)));
-    return [...s];
-  }, [projects]);
+    return liveOnly(s, gone);
+  }, [projects, gone]);
 
   const list = (filter === 'all' ? projects : projects.filter((p) => (p.owners || []).includes(filter))).filter((p) => !p.archived);
 
