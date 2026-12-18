@@ -97,8 +97,8 @@ E.contacts = [contact('developer', 'Example Development Pte Ltd', 'Ms Ong', '+65
 sched(E, 0, [['出片', day(-70), day(-62)]]);
 E.archived = true; E.archivedAt = new Date(`${day(-50)}T10:00:00`).getTime(); E.archiveReason = 'invoiced';
 
-/* F · 已归档(手动);同一个月(和 E 同一个交付日)*/
-const F = mk({ name: 'Dover Scale Model', client: 'Qingjian', services: ['scale'], delivery: day(-60), owners: ['Kai Sheng'] });
+/* F · 已归档(手动);同一个月(和 E 同一个交付日);项目名里带公司自己的编号「165-」(平台编号另有一个)*/
+const F = mk({ name: '165-Dover Marketing Rendering', client: 'Qingjian', services: ['scale'], delivery: day(-60), owners: ['Kai Sheng'] });
 F.archived = true; F.archivedAt = new Date(`${day(-45)}T10:00:00`).getTime(); F.archiveReason = 'manual';
 
 /* G · 没有任何交付日、没有负责 PM、只有后备 PM;电话以「+」开头、内容以「=」开头(Excel 里要是文字);周报草稿上线前 PM 写过 p.update */
@@ -174,9 +174,23 @@ test('月份:项目交付日的月份;没有就取业务交付日里最晚的;�
   for (const [i, n] of spans) for (let k = i + 1; k < i + n; k++) assert.ok(zh.rows[k - 1].day <= zh.rows[k].day);
 });
 
-test('B 编号-项目名;C 报价单号;D 客户', () => {
-  assert.equal(row(zh, A).job, `${String(A.serial).padStart(3, '0')}-Angullia Prive`);
-  assert.equal(row(zh, H).job, '嘉義川城建設', '没有编号就只有项目名');
+test('B Job No = 项目名(和项目页显示的一样,不加平台编号 —— REQ-028 追加;1218 修)', () => {
+  /* 有平台编号、项目名里又带公司自己编号的:只写项目名,不会变成「206-165-…」 */
+  assert.ok(F.serial && F.serial > 0);
+  assert.equal(row(zh, F).job, '165-Dover Marketing Rendering');
+  assert.equal(row(en, F).job, '165-Dover Marketing Rendering');
+  assert.equal(row(zh, A).job, 'Angullia Prive', '有平台编号的项目:Job No = 项目名');
+  assert.equal(row(zh, H).job, '嘉義川城建設');
+  /* 每一行都是项目名本身;平台的 3 位编号哪一栏都不出现 */
+  for (const b of [zh, en]) for (const r of b.rows) {
+    const p = stored(ALL.find((x) => x.id === r.pid)!);
+    assert.equal(r.job, p.name);
+    const code = String(p.serial || 0).padStart(3, '0');
+    if (p.serial) for (const k of L.REPORT_KEYS) assert.ok(!r[k].startsWith(`${code}-`) && !r[k].includes(` ${code}-`), `${p.name} ${k}: ${r[k]}`);
+  }
+});
+
+test('C 报价单号;D 客户', () => {
   assert.equal(row(zh, A).qn, 'QN26-210');
   assert.equal(row(zh, B).qn, '');
   assert.equal(row(zh, A).client, 'ANGULLIA PRIME PTE LTD');
@@ -377,7 +391,9 @@ test('Excel:14 栏、月份合并、冻结、筛选、底色、表头颜色、A3
   /* 「+65 …」「=…」「-Mr Lee」是文字,不是公式 */
   const gi = zh.rows.findIndex((r) => r.pid === G.id) + 2;
   assert.equal(ws.getCell(`B${gi}`).type, ExcelJS.ValueType.String);
-  assert.equal(ws.getCell(`B${gi}`).value, `${String(G.serial).padStart(3, '0')}-=Woodlands LED Screen`);
+  assert.equal(ws.getCell(`B${gi}`).value, '=Woodlands LED Screen');
+  const fi = zh.rows.findIndex((r) => r.pid === F.id) + 2;
+  assert.equal(ws.getCell(`B${fi}`).value, '165-Dover Marketing Rendering', 'Excel 里 Job No 也是项目名');
   assert.equal(ws.getCell(`F${gi}`).value, '-Mr Lee\n+65 6123 0209');
   assert.equal(ws.getCell(`F${gi}`).type, ExcelJS.ValueType.String);
   const raw = L.reportRow({ ...stored(G), serial: 0, name: '=SUM(1,2)' } as Project, { lang: 'zh', rulesPoints: () => 0 });

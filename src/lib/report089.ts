@@ -4,7 +4,7 @@
    表头固定英文;格子里的内容跟着导出时的界面语言;日期一律「22 Dec 2026」这种写法。
    只读:不写任何数据。 */
 import type { Project } from './types';
-import { listHealth, parseISO, pkgStart, pkgSuffix, planDates, projCode, type Health } from './project';
+import { listHealth, parseISO, pkgStart, pkgSuffix, planDates, type Health } from './project';
 import { localDay } from './localDate';
 import { isApproach } from './approach';
 import { svcName } from './templates';
@@ -83,8 +83,9 @@ export const deadlineDate = (p: Project): Date | null => latestPkgDelivery(p) ||
 const nameOf = (n: string, lang: L, gone?: ReadonlySet<string>) => (n && gone?.has(n) ? n + pick(lang, '（已删除）', ' (deleted)') : n);
 
 /* ---------- 各栏 ---------- */
-/* B:「编号-项目名」(示例和公司原来的总表都是这样写);没有编号就只有项目名 */
-export const jobNo = (p: Project) => (projCode(p) ? `${projCode(p)}-${p.name}` : p.name);
+/* B:只写项目名,和项目页显示的完全一样。REQ-028 追加(9/29)界面上全面隐藏平台编号 ——
+   项目名里本来就带公司自己的编号(如「165-Dover Marketing Rendering」)。平台编号 serial 只用来排序,不显示。 */
+export const jobNo = (p: Project) => p.name;
 
 /* E / F:联系人里公司名和客户一样(不分大小写、去掉首尾空格)的第一位 */
 const norm = (s: string | undefined) => String(s ?? '').trim().toLowerCase();
