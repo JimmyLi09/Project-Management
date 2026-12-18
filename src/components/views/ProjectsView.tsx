@@ -5,10 +5,11 @@ import { CONTACT_ROLES as CONTACT_ROLE_DEFS, roleBilingual } from '@/lib/contact
 import { INTERIOR_OPT_SVCS, interiorAuto } from '@/lib/interior';
 import { useGone, useStore, useWho } from '../store';
 import { liveOnly } from '@/lib/gone088';
-import { fmtDate, isoDate, missingInvoiceRef, parseISO, projectHealth, projPoints, projStage, schedProgress } from '@/lib/project';
+import { fmtDate, isoDate, listHealth, missingInvoiceRef, parseISO, projPoints, projStage, schedProgress } from '@/lib/project';
 import { canAssign, canCreate, canSeeModule, isArchivedFor, isScopedRole, pmLocked } from '@/lib/permissions';
 import { APPROACH_BADGE, approachProjects, approachTag } from '@/lib/approach';
 import { ApproachTable } from './ApproachList';
+import ReportButton from './ProjectReport089';
 import InvoiceModal, { invoiceTag } from '../InvoiceModal';
 import { focusLabel, focusWantsArchived, matchFocus } from '@/lib/focus';
 import { DIFF, SVC, stageIdx, svcColor, svcName } from '@/lib/templates';
@@ -148,6 +149,8 @@ export default function ProjectsView({ search = '' }: { search?: string }) {
             <button key={k} className={`chip ${tab === k ? 'active' : ''}`} onClick={() => setTab(k)} data-testid={`proj-tab-${k}`}>{lb} <span style={{ opacity: 0.65 }}>{n}</span></button>
           ))}
           <span style={{ fontSize: 12, color: 'var(--text2)', marginLeft: 6 }}>{t('售前接洽 = AV 立项询价建的、还没转正式的记录,没有编号', 'Approach = records opened from an AV inquiry, not yet a formal project (no number)')}</span>
+          {/* REQ-089:这一排最右边;只有 PD / BD(含 FW)看得到 */}
+          <span style={{ marginLeft: 'auto' }}><ReportButton /></span>
         </div>
       )}
       {showTabs && tab !== 'formal' ? (
@@ -194,6 +197,8 @@ export default function ProjectsView({ search = '' }: { search?: string }) {
               </button>
             ))}
           </div>
+          {/* REQ-089:上面那排(正式项目 / 售前接洽)不出来时(从统计数字点进来等),按钮放这里 */}
+          {!showTabs && <ReportButton />}
         </div>
       </div>
 
@@ -241,9 +246,7 @@ function CompactCard({ p, onOpen }: { p: Project; onOpen: () => void }) {
   const { lang, t } = useLang();
   const who = useWho();
   const sp = schedProgress(p);
-  const stage = projStage(p);
-  const done = stage === 'complete' || stage === 'invoice';
-  const h = done ? 'completed' : projectHealth(p);
+  const h = listHealth(p);   // REQ-089:和项目总表同一个判断
   const pm = (p.owners || [])[0];
   const del = parseISO(p.delivery);
   return (
@@ -299,10 +302,7 @@ function ProjectList({ list, onOpen }: { list: Project[]; onOpen: (id: string) =
         case 'progress': return schedProgress(p).pct;
         /* 没填交付日的一律排到最后 —— 空值夹在中间最难扫 */
         case 'delivery': return p.delivery || '9999-99-99';
-        case 'health': {
-          const done = stage === 'complete' || stage === 'invoice';
-          return HEALTH_ORDER[done ? 'completed' : projectHealth(p)] ?? 9;
-        }
+        case 'health': return HEALTH_ORDER[listHealth(p)] ?? 9;
       }
     };
     return [...list].sort((a, b) => {
@@ -341,7 +341,7 @@ function ProjectList({ list, onOpen }: { list: Project[]; onOpen: (id: string) =
         const sp = schedProgress(p);
         const stage = projStage(p);
         const done = stage === 'complete' || stage === 'invoice';
-        const h = done ? 'completed' : projectHealth(p);
+        const h = listHealth(p);   // REQ-089:和项目总表同一个判断
         const pm = (p.owners || [])[0];
         const del = parseISO(p.delivery);
         const stageLabel = { presales: t('售前', 'Presales'), handover: t('交接', 'Handover'), progress: t('进行中', 'Production'), complete: t('完成', 'Complete'), invoice: t('收尾', 'Invoice') }[stage];
@@ -401,7 +401,7 @@ function ProjectCard({ p, onOpen }: { p: Project; onOpen: () => void }) {
   const sp = schedProgress(p);
   const stage = projStage(p);
   const done = stage === 'complete' || stage === 'invoice';
-  const h = done ? 'completed' : projectHealth(p);
+  const h = listHealth(p);   // REQ-089:和项目总表同一个判断
   const pm = (p.owners || [])[0];
   const del = parseISO(p.delivery);
   const stageLabel = {

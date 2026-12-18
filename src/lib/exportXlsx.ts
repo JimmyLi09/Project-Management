@@ -49,7 +49,7 @@ type Look = {
 
 /* 写进 XML 之前去掉 XML 里不允许的字符,不然 Excel 打开时会提示「修复」。
    exceljs 自己会去掉 0x00-0x1F 里的控制符;落单的代理项(从别处粘贴进来的半个 emoji)和 U+FFFE / U+FFFF 它不管,这里补上 */
-function clean(s: string): string {
+export function clean(s: string): string {
   if (!/[\uD800-\uDFFF\uFFFE\uFFFF]/.test(s)) return s;
   let out = '';
   for (let i = 0; i < s.length; i++) {
