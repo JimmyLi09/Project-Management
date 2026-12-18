@@ -5,7 +5,7 @@ import { CONTACT_ROLES as CONTACT_ROLE_DEFS, roleBilingual } from '@/lib/contact
 import { INTERIOR_OPT_SVCS, interiorAuto } from '@/lib/interior';
 import { useGone, useStore, useWho } from '../store';
 import { liveOnly } from '@/lib/gone088';
-import { fmtDate, isoDate, listHealth, missingInvoiceRef, parseISO, projPoints, projStage, schedProgress } from '@/lib/project';
+import { fmtDate, HEALTH_ORDER, isoDate, listHealth, missingInvoiceRef, parseISO, projPoints, projStage, schedProgress } from '@/lib/project';
 import { canAssign, canCreate, canSeeModule, isArchivedFor, isScopedRole, pmLocked } from '@/lib/permissions';
 import { APPROACH_BADGE, approachProjects, approachTag } from '@/lib/approach';
 import { ApproachTable } from './ApproachList';
@@ -281,7 +281,6 @@ function CompactCard({ p, onOpen }: { p: Project; onOpen: () => void }) {
 /* REQ-025: Excel 式列头排序 —— 点一次升序,再点降序,第三次回到默认。
    不做独立的排序控件,排序入口就是列头本身。 */
 type SortKey = 'name' | 'services' | 'pm' | 'stage' | 'progress' | 'delivery' | 'health';
-const HEALTH_ORDER: Record<string, number> = { completed: 0, ontrack: 1, watch: 2, risk: 3, late: 4 };
 
 function ProjectList({ list, onOpen }: { list: Project[]; onOpen: (id: string) => void }) {
   const { lang, t } = useLang();
@@ -302,7 +301,7 @@ function ProjectList({ list, onOpen }: { list: Project[]; onOpen: (id: string) =
         case 'progress': return schedProgress(p).pct;
         /* 没填交付日的一律排到最后 —— 空值夹在中间最难扫 */
         case 'delivery': return p.delivery || '9999-99-99';
-        case 'health': return HEALTH_ORDER[listHealth(p)] ?? 9;
+        case 'health': return HEALTH_ORDER[listHealth(p)];
       }
     };
     return [...list].sort((a, b) => {

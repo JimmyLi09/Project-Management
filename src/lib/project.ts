@@ -544,6 +544,9 @@ export function isMyProject(p: Project, me: { name: string; role: string }): boo
 }
 
 export type Health = 'ok' | 'risk' | 'over';
+/* 项目列表「健康」列的排序:点一次(▲)先看问题项目 —— 逾期 → 预警 → 正常 → 已完成。
+   键必须和 Health / HM 一致,类型写死了,少一个多一个 tsc 都会报 */
+export const HEALTH_ORDER: Record<Health | 'completed', number> = { over: 0, risk: 1, ok: 2, completed: 3 };
 export function projectHealth(p: Project): Health {
   if (overdueItems(p).length) return 'over';
   const t = todayMid();
