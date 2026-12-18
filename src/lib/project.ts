@@ -562,6 +562,13 @@ export function projectHealth(p: Project): Health {
   return risk ? 'risk' : 'ok';
 }
 
+/* REQ-089:项目页「健康」那一栏的判断 —— 阶段是完成 / 开票的显示「已完成」,其余按 projectHealth。
+   项目页(卡片、紧凑、列表和列表排序)和项目总表共用这一个,别另写一套 */
+export function listHealth(p: Project): Health | 'completed' {
+  const st = projStage(p);
+  return st === 'complete' || st === 'invoice' ? 'completed' : projectHealth(p);
+}
+
 export function nextFreeze(p: Project) {
   const cands: { row: ScheduleRow; date: Date | null; svc: string }[] = [];
   p.packages.forEach((pk) => {
