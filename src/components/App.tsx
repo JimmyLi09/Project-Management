@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import type { User } from '@/lib/types';
+import { AV_HIDDEN } from '@/lib/avHidden';
 import type { PermTable } from '@/lib/permTable';
 import { StoreProvider, useStore, type View } from './store';
 import { allOverdue, awaitingPayment, fmtDate, isMyProject } from '@/lib/project';
@@ -218,7 +219,7 @@ function Shell() {
           {navItem('stats', 'trending', t('统计报表', 'Reports'))}
           {navItem('contacts', 'users', t('通讯录', 'Contacts'))}
           {navItem('registers', 'layers', t('项目档案', 'Registers'))}
-          {canSeeModule(me, 'avcost') && <div className={`nav-group${avOpen || inAv ? ' open' : ''}${inAv ? ' here' : ''}`} data-testid="av-group">
+          {!AV_HIDDEN && canSeeModule(me, 'avcost') && <div className={`nav-group${avOpen || inAv ? ' open' : ''}${inAv ? ' here' : ''}`} data-testid="av-group">
             <button className="nav-group-head" onClick={toggleAv} aria-expanded={avOpen || inAv}>
               <Icon name="target" size={17} />
               <span className="grow" style={{ textAlign: 'left' }}>{t('AV 方案成本', 'AV Platform')}</span>

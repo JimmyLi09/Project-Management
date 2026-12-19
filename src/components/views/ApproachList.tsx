@@ -15,6 +15,7 @@ import { svcName } from '@/lib/templates';
 import type { Project } from '@/lib/types';
 import { Ell } from '../ui';
 import { avStageText } from './AvHomeView';
+import { AV_HIDDEN } from '@/lib/avHidden';
 
 
 const code = (p: Pick<Project, 'serial'>) => projCode(p);
@@ -84,7 +85,7 @@ export function ApproachTable({ rows, mode }: { rows: Project[]; mode: 'open' | 
                 <td style={{ ...td, fontSize: 12, color: 'var(--text2)' }}>{t('AV 立项询价', 'AV inquiry')}<br />{day(src.at)}{src.by ? ` · ${src.by}` : ''}</td>
                 <td style={{ ...td, fontSize: 12.5 }} data-testid="approach-av">{stages[p.id] ? avStageText(stages[p.id], lang) : '—'}</td>
                 <td style={{ ...td, whiteSpace: 'nowrap', textAlign: 'right' }}>
-                  <button className="btn-line sm" onClick={() => { setLedProjectId(p.id); setView({ name: 'avinquiry' }); }} data-testid="approach-av-go">{t('AV 方案', 'AV design')}</button>{' '}
+                  {!AV_HIDDEN && <button className="btn-line sm" onClick={() => { setLedProjectId(p.id); setView({ name: 'avinquiry' }); }} data-testid="approach-av-go">{t('AV 方案', 'AV design')}</button>}{' '}
                   {can && <button className="btn-navy sm" onClick={() => setConv(p)} data-testid="approach-convert">{t('转为正式项目', 'Convert to project')}</button>}{' '}
                   {can && <button className="btn-line sm" onClick={() => setLose(p)} data-testid="approach-lose">{t('未成交', 'Lost')}</button>}
                 </td>
