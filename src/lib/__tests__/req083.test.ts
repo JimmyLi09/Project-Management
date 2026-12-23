@@ -235,10 +235,18 @@ test('带教人做评估用的东西不能断:签核面谈、定级、给自己�
     assert.equal(status(() => run(SKYE, { op: 'signTask', user: 'Alice', key: talk.key })), 403, '不是带教人');
     assert.equal(status(() => run(JM, { op: 'signTask', user: 'Alice', key: talk.key, comment: '聊过了' })), 200, 'JM 签核面谈');
   }
+  const bizs = TRAIN_BIZ_KEYS.slice(0, 2);
+  /* REQ-093:定级变成五步 —— 第 2 步摸底测验、第 3 步管理案例题没做(也没被 PD / BD 跳过)之前还不能填定级结果;
+     带教人自己不能跳过(403),PD 跳过以后带教人照旧可以定级 */
+  assert.equal(bundle(JM, NOW).queue.find((x) => x.kind === 'placement' && x.user === 'Alice')!.ready, false, '第 2、3 步还没做');
+  assert.equal(status(() => run(JM, { op: 'placement', user: 'Alice', bizs, levels: {} })), 409);
+  for (const step of ['probe', 'case']) {
+    assert.equal(status(() => run(JM, { op: 'placeSkip', user: 'Alice', step, reason: '带教人想跳过' })), 403, '跳过只有 PD / BD');
+    assert.equal(status(() => run(PD, { op: 'placeSkip', user: 'Alice', step, reason: '测试：这两步先跳过' })), 200);
+  }
   const q = bundle(JM, NOW).queue.find((x) => x.kind === 'placement' && x.user === 'Alice')!;
   assert.equal(q.ready, true, '可以定级了');
   assert.ok(q.self, '定级时看得到新人的自评');
-  const bizs = TRAIN_BIZ_KEYS.slice(0, 2);
   assert.equal(status(() => run(SKYE, { op: 'placement', user: 'Alice', bizs, levels: {} })), 403);
   assert.equal(status(() => run(JM, { op: 'placement', user: 'Bob', bizs, levels: {} })), 403, 'Bob 是 PD 带的');
   assert.equal(status(() => run(JM, { op: 'placement', user: 'Alice', bizs, levels: { [bizs[0]]: 2 }, comment: '做过效果图' })), 200, 'JM 定级');

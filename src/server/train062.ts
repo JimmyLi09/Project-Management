@@ -39,8 +39,10 @@ import type { Project, User } from '@/lib/types';
 import { TrainError, bad, deny } from './trainErr';
 import { OPS_068, act068, reviewerUsers } from './train068';
 import { OPS_091, act091, modUsed, openModFor, waiveLog } from './mods091';
-import { OPS_092, act092, canOf, openPlan, pastPlans, planNote, planSrc, plannedUsers, viewPlan } from './plan092';
-import { lateRows, type PlanView } from '@/lib/plan092';
+import { OPS_092, act092, canOf, createDraft, openPlan, pastPlans, planNote, planSrc, plannedUsers, viewPlan } from './plan092';
+import { lateRows, mondayOf, type PlanView } from '@/lib/plan092';
+import { OPS_093, act093, entryOf, needReady, parseExtras, placeStepName, placeViews, probeQuestions, readCases, saveEntryExtras, type PlaceExtras } from './place093';
+import { PROBE_KEY, type PlaceView } from '@/lib/place093';
 import type { ExtraItem } from '@/lib/extra087';
 import { CASE_KEY, RETRO_KEY, caseReviewers, probAlerts, redactKeys, retroReviewers } from '@/lib/train068';
 import { G_BANK_KEY } from '@/lib/train068cfg';
@@ -123,6 +125,14 @@ export function bundle(user: Pick<User, 'name' | 'role'>, now = Date.now()) {
   const learners = people.filter((u) => u.name !== me.name && visible.has(u.name) && (u.noviceStart != null || u.mentor || planned.has(u.name) || (d.prepare('SELECT 1 FROM tr_tracks WHERE user = ?').get(u.name))));
   const views = learners.map((u) => view(u.name));
   const reviewable = views.filter((v) => canReview(me, v.user));
+  /* REQ-093:入职定级五步 + 在职测评。我能评估的人(带的人;PD / BD:所有人)给全的(每题对错、弱项对应的模块);
+     PD / BD 发起过测评、但不在「在培训里的人」里的人(没有带教人的资深 PM)也要列出来 */
+  const cases093 = readCases(d, cfg.mods.map((m) => m.id));
+  const placeMemo = new Map<string, PlaceView[]>();
+  const placeOf = (v: PersonView) => { let x = placeMemo.get(v.user); if (!x) { x = placeViews(d, cfg, cases093, v, true); placeMemo.set(v.user, x); } return x; };
+  const reviewed = me.admin ? new Set((d.prepare("SELECT DISTINCT user FROM tr_review WHERE status != 'cancelled'").all() as { user: string }[]).map((r) => r.user)) : new Set<string>();
+  const placeExtra = people.filter((u) => u.name !== me.name && reviewed.has(u.name) && !learners.some((x) => x.name === u.name)).map((u) => view(u.name));
+  const placeRows = [...reviewable, ...placeExtra].flatMap(placeOf);
   /* 待我评估 */
   const queue: { user: string; kind: string; stage: string; key: string; id?: number; title: { zh: string; en: string }; at: number; project?: string; note?: string; ready?: boolean; self?: Record<string, string> | null }[] = [];
   for (const v of reviewable) {
@@ -134,10 +144,16 @@ export function bundle(user: Pick<User, 'name' | 'role'>, now = Date.now()) {
         if ((st.def.kind === 'present' || st.def.kind === 'sim') && last?.status === 'booked') queue.push({ user: v.user, kind: st.def.kind, stage: s.key, key: st.key, id: last.id, title: { zh: st.def.zh, en: st.def.en }, at: last.at });
         if (st.def.kind === 'placement' && st.state !== 'passed') {
           const selfAns = (d.prepare('SELECT data FROM tr_marks WHERE user = ? AND key = ?').get(v.user, 's0.self') as { data: string } | undefined)?.data;
-          queue.push({ user: v.user, kind: 'placement', stage: s.key, key: st.key, title: { zh: st.def.zh, en: st.def.en }, at: v.noviceStart || 0, ready: s.learnDone, self: selfAns ? JSON.parse(selfAns) : null });
+          /* REQ-093:第 2、3 步也完成(或被跳过)才算「可以填了」 */
+          const pv = entryOf(placeOf(v));
+          queue.push({ user: v.user, kind: 'placement', stage: s.key, key: st.key, title: { zh: st.def.zh, en: st.def.en }, at: v.noviceStart || 0, ready: s.learnDone && (!pv || pv.ready), self: selfAns ? JSON.parse(selfAns) : null });
         }
       }
     }
+  }
+  /* REQ-093:学员交了管理案例题、还没打分 → 进带教人 / PD / BD 的「待我评估」 */
+  for (const pv of placeRows) {
+    if (pv.status === 'open' && pv.case.state === 'submitted') queue.push({ user: pv.user, kind: 'mcase', stage: pv.kind === 'entry' ? 's0' : '', key: pv.kind === 'entry' ? 's0.case' : `review.${pv.review}`, id: pv.case.id || 0, title: { zh: '管理案例题', en: 'Management case' }, at: pv.case.submittedAt || 0 });
   }
   /* REQ-091:学员点了「做完了,请检查」的管理模块 → 进带教人 / PD / BD 的「待我评估」 */
   for (const v of reviewable) {
@@ -265,6 +281,17 @@ export function bundle(user: Pick<User, 'name' | 'role'>, now = Date.now()) {
     extraLate: lateOf(extras),
     myExtras,
     plans, myPlan, planLate,            // REQ-092
+    /* REQ-093 入职定级:
+       rows   我能评估的人的五步 / 在职测评(带教人:自己带的人;PD / BD:所有人)
+       mine   我自己的(没有每题对错、没有弱项对应的模块)
+       cases  案例题库 + 评分细则:PD / BD 全的;带教人只有评分细则和建议用时(打分要对照);别人不给
+       can    PD / BD 可以给谁「做一次测评」(在职的、现在没有没做完的测评的人) */
+    place: {
+      rows: placeRows,
+      mine: placeViews(d, cfg, cases093, myView, false),
+      cases: me.admin ? cases093 : me.mentees.length > 0 ? { ...cases093, list: [] } : null,
+      can: me.admin ? people.filter((u) => u.name !== me.name && !u.disabled && view(u.name).exit?.status !== 'novice' && !placeRows.some((x) => x.user === u.name && x.kind === 'review' && x.status === 'open')).map((u) => u.name) : [],
+    },
     /* REQ-092:能力矩阵里、还不在「在培训里的人」里的人 —— PD / BD 可以直接给他建计划(只给 PD / BD) */
     planable: me.admin ? people.filter((u) => u.name !== me.name && !learners.some((x) => x.name === u.name)).map((u) => u.name) : [],
     planNote: planNote(d, me.name),     // REQ-092:我的计划定稿了 / 被改动了,还没点「知道了」
@@ -325,6 +352,13 @@ export function act(user: Pick<User, 'name' | 'role'>, b: Body, now = Date.now()
   let result: unknown;
   const needAdmin = () => { if (!me.admin) throw deny('只有 PD / BD 可以做这一步', 'Only PD / BD can do this'); };
   const needReview = (who: string) => { if (!canReview(me, who)) throw deny('只能评估自己带的人', 'You can only assess people you mentor'); };
+  /* REQ-093:定级 / 在职测评保存以后,按选的模块和学习期排一份个人计划草稿(REQ-092 的「自动排一版」)。已经有没结束的计划 → 不建 */
+  const draftFor = (who: string, x: PlaceExtras, from: { zh: string; en: string }): number | null => {
+    if (openPlan(d, who)) return null;
+    const today = localDay(new Date(now));
+    const src = planSrc(d, cfg, viewOf(d, who, now, cfg), extrasOf(d, [who], today).map((e) => ({ id: e.id, text: e.text, due: e.due, done: e.status === 'done' })));
+    return createDraft(d, { user: who, by: me.name, now, start: mondayOf(now), weeks: x.weeks, src, auto: true, pick: { mods: x.mods, skills: x.skills }, from });
+  };
 
   switch (op) {
     /* —— 学员自己 —— */
@@ -449,6 +483,11 @@ export function act(user: Pick<User, 'name' | 'role'>, b: Body, now = Date.now()
       if (!st || st.status === 'locked') throw new TrainError('还没开始新人期 / The induction has not started', 409);
       if (st.status === 'passed') throw bad('已经定过级了', 'Placement already recorded');
       if (!st.learnDone) throw new TrainError('先完成自评问卷和面谈 / Finish the self-assessment and interview first', 409);
+      /* REQ-093:第 2 步摸底测验、第 3 步管理案例题也要完成(案例题要打完分)或被 PD / BD 跳过 */
+      const cases093 = readCases(d, cfg.mods.map((m) => m.id));
+      const pv = entryOf(placeViews(d, cfg, cases093, v, true));
+      if (pv) needReady(pv, placeStepName);
+      const extras093 = parseExtras(cfg, v, pv?.case.weak || [], 'entry', b);
       const bizs = [...new Set((Array.isArray(b.bizs) ? b.bizs : []).map(String))].filter(isTrainBiz);
       if (bizs.length < 2 || bizs.length > 3) throw bad('新人期同时带 2 – 3 个业务', 'Pick 2 – 3 services for the induction');
       const lvIn = (b.levels || {}) as Record<string, unknown>;
@@ -466,7 +505,12 @@ export function act(user: Pick<User, 'name' | 'role'>, b: Body, now = Date.now()
           if (levels[k] > 0) setLevel(d, { user: who, biz: k, level: levels[k], source: 'placement', ref: 's0', by: me.name, at: now, raiseOnly: true });
         }
       })();
-      touched.add(who);
+      /* REQ-093:先照原来的规则过关 0、开出选的业务,再按「要修的模块 + 学习期」排一份个人计划草稿(等 PD / BD 定稿)。
+         他已经有没结束的计划 = 不动那一份,只把选的模块、学习期记在定级结果里 */
+      reconcile(d, who, me.name, now);
+      const plan093 = draftFor(who, extras093, { zh: '入职定级', en: 'From the placement' });
+      saveEntryExtras(d, who, extras093, plan093);
+      result = { plan: plan093, planExists: plan093 == null, mods: extras093.mods, skills: extras093.skills, weeks: extras093.weeks };
       break;
     }
     case 'openTrack': {   // 开下一级业务路径(新人期之外加开业务)
@@ -661,6 +705,16 @@ export function act(user: Pick<User, 'name' | 'role'>, b: Body, now = Date.now()
         }, op, b, now);
         break;
       }
+      if (OPS_093.has(op)) {   // REQ-093:摸底测验、管理案例题、跳过、在职测评、案例题库。不 reconcile:这些都不改过关、级别
+        const all = trainUsers(d);
+        result = act093(d, {
+          me, cfg, canReview: (w) => canReview(me, w),
+          view: (w) => studentView(d, w, now),
+          inMatrix: (w) => matrixPeople(d, all).some((x) => x.name === w && !x.disabled && !x.deleted),
+          draft: draftFor,
+        }, op, b, now);
+        break;
+      }
       if (!OPS_068.has(op)) throw bad('不认识的操作', 'Unknown action');
       result = act068(d, me, cfg, op, b, now, touched);   // REQ-068:必修模块、出关考核、试用期
   }
@@ -679,6 +733,8 @@ function quizStep(cfg: TrainConfig, key: string) {
 export function quizForLearner(user: Pick<User, 'name' | 'role'>, key: string, now = Date.now()) {
   const d = getDb();
   const v = viewOf(d, user.name, now);
+  /* REQ-093:入职定级第 2 步的摸底测验 —— 用关 1 的同一份题库,关 1 没解锁也能考(只考一次、不设通过线) */
+  if (key === PROBE_KEY) { const cfg = getConfig(d); return { ...probeQuestions(d, cfg, readCases(d), v), passScore: null }; }
   const c = canAct(v, key);
   if (!c.ok) throw new TrainError(c.why, 409);
   if (c.step!.def.kind !== 'quiz') throw bad('这一步不是测验', 'This step is not a quiz');

@@ -169,6 +169,23 @@ function settle(c: Ctx092, who: string, items: { kind: PlanKind; ref: string }[]
   return { zh, en };
 }
 
+/* 建一份草稿(调用的人自己查过权限、查过他现在没有别的计划)。
+   auto:按现在的情况自动排一版;pick:REQ-093 定级结果里选的模块 / 技能模块,一起排进去;from:写进改动记录,说明这份草稿是哪里来的 */
+export function createDraft(d: Db, o: { user: string; by: string; now: number; start: number; weeks: number; src: PlanSrc; auto: boolean; pick?: { mods?: string[]; skills?: string[] }; from?: { zh: string; en: string } }): number {
+  let id = 0;
+  d.transaction(() => {
+    id = Number(d.prepare("INSERT INTO tr_plan (user, status, start, weeks, created_by, created_at) VALUES (?, 'draft', ?, ?, ?, ?)").run(o.user, o.start, o.weeks, o.by, o.now).lastInsertRowid);
+    const put = d.prepare('INSERT INTO tr_plan_item (plan, kind, ref, week, by, at) VALUES (?, ?, ?, ?, ?, ?)');
+    const list = o.auto ? autoArrange(o.src, o.weeks, o.pick) : o.src.novice && !o.src.exitDone ? [{ kind: 'exit' as PlanKind, ref: '', week: o.weeks }] : [];
+    for (const it of list) put.run(id, it.kind, it.ref, it.week, o.by, o.now);
+    const day = localDay(new Date(o.start));
+    addLog(d, id, o.by, o.now, 'create',
+      `${o.from ? `${o.from.zh}，` : ''}建了草稿：${day} 开始，共 ${o.weeks} 周${o.auto ? `（自动排了 ${list.length} 项）` : ''}`,
+      `${o.from ? `${o.from.en}: ` : ''}${o.from ? 'c' : 'C'}reated a draft: starts ${day}, ${o.weeks} weeks${o.auto ? ` (${list.length} items arranged automatically)` : ''}`);
+  })();
+  return id;
+}
+
 export function act092(d: Db, c: Ctx092, op: string, b: Body, now: number): unknown {
   const me = c.me.name;
   if (op === 'planAck') { ackPlan(d, me, now); return { ok: true }; }
@@ -186,16 +203,7 @@ export function act092(d: Db, c: Ctx092, op: string, b: Body, now: number): unkn
     const t0 = day ? dayMs(day) : now;
     if (t0 == null) throw bad('开始日期不对', 'Invalid start date');
     const start = mondayOf(t0);
-    const src = c.src(who);
-    let id = 0;
-    d.transaction(() => {
-      id = Number(d.prepare("INSERT INTO tr_plan (user, status, start, weeks, created_by, created_at) VALUES (?, 'draft', ?, ?, ?, ?)").run(who, start, weeks, me, now).lastInsertRowid);
-      const put = d.prepare('INSERT INTO tr_plan_item (plan, kind, ref, week, by, at) VALUES (?, ?, ?, ?, ?, ?)');
-      const list = b.auto ? autoArrange(src, weeks) : src.novice && !src.exitDone ? [{ kind: 'exit' as PlanKind, ref: '', week: weeks }] : [];
-      for (const it of list) put.run(id, it.kind, it.ref, it.week, me, now);
-      addLog(d, id, me, now, 'create', `建了草稿：${localDay(new Date(start))} 开始，共 ${weeks} 周${b.auto ? `（自动排了 ${list.length} 项）` : ''}`, `Created a draft: starts ${localDay(new Date(start))}, ${weeks} weeks${b.auto ? ` (${list.length} items arranged automatically)` : ''}`);
-    })();
-    return { ok: true, plan: id };
+    return { ok: true, plan: createDraft(d, { user: who, by: me, now, start, weeks, src: c.src(who), auto: !!b.auto }) };
   }
 
   const plan = getPlan(d, Math.round(Number(b.plan)));

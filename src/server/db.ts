@@ -30,6 +30,7 @@ import { ensure087, rename087 } from './extra087';
 import { migrate090 } from './req090';
 import { ensure091, migrate091, rename091 } from './mods091';
 import { ensure092, rename092 } from './plan092';
+import { ensure093, rename093 } from './place093';
 import { DEFAULT_MODULES } from '@/lib/train068cfg';
 import { migrateMaker077, stampProjectMakers } from './maker077';
 import { APPROVE_058, apply058, LEGACY_058, MIG_058, plan058, report058, SYN_KEY as SYN_KEY_058 } from '@/lib/mig058';
@@ -1117,6 +1118,9 @@ function migrateSchema(d: Database.Database) {
     try { const arr = stored ? (JSON.parse(stored) as { id: string }[]) : null; if (Array.isArray(arr) && arr.length) taskIds = arr.map((x) => x.id); } catch { /* 用出厂的 3 个 */ }
     migrate091(d, DATA_DIR, taskIds, Date.now());
   } catch (e) { console.warn('[REQ-091] 升级时的两件事没做成(下次启动再试):', e); }
+  /* REQ-093:入职定级五步 —— 只加 4 张表(摸底成绩、案例题作答和评分、跳过记录、在职测评)+ 定级结果表 4 个字段(要修的模块、技能模块、学习期、生成的计划)。
+     已经定过级的人那 4 个字段是空的,业务、起步级别、评语一个字不动;升级时不替任何人做任何事 */
+  ensure093(d);
   /* REQ-037: KPI 规则。和积分规则同一套做法 —— 只增不改,带生效日。 */
   d.exec(`CREATE TABLE IF NOT EXISTS kpi_rules (
     version INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1800,6 +1804,7 @@ function propagateRename(oldName: string, newName: string) {
     rename087(d, oldName, newName);   // REQ-087:额外培训内容的本人、谁加的、谁完成的、每次打分的人
     rename091(d, oldName, newName);   // REQ-091:开模块、过关检查、算满足的记录
     rename092(d, oldName, newName);   // REQ-092:个人计划的本人、谁建的 / 定稿 / 结束、每一项和每条改动记录的人
+    rename093(d, oldName, newName);   // REQ-093:摸底成绩、案例题作答(本人、谁打的分)、跳过记录、在职测评
     const cr = d.prepare("SELECT value FROM tr_config WHERE key = 'courses'").get() as { value: string } | undefined;
     if (cr && cr.value.includes(JSON.stringify(oldName))) {
       try {

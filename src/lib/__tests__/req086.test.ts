@@ -249,6 +249,7 @@ test('验收 ④ · 新人期:轮岗、转正条件、自评问卷、定级还�
   assert.deepEqual(Object.keys(self), [...TRAIN_BIZ_KEYS]);
   /* 定级:只认 7 个 */
   run(JM, { op: 'signTask', user: 'Ben', key: 's0.talk', comment: '聊过' });
+  for (const step of ['probe', 'case']) run(PD, { op: 'placeSkip', user: 'Ben', step, reason: '测试：REQ-093 的第 2、3 步先跳过' });   // REQ-093:定级前这两步要做完或被 PD / BD 跳过
   run(JM, { op: 'placement', user: 'Ben', bizs: [K, 'persp', 'anim'], levels: { [K]: 2, persp: 1, anim: 0 } });
   assert.deepEqual(JSON.parse((d.prepare("SELECT bizs FROM tr_placement WHERE user = 'Ben'").get() as { bizs: string }).bizs), ['persp', 'anim']);
   /* 转正条件:灯箱「可独立」不算 */

@@ -7,11 +7,12 @@
 import React, { useMemo, useState } from 'react';
 import { useLang } from '@/lib/i18n';
 import { useStore } from '../../store';
-import { ASSIST, LEVELS, TRAIN_BIZ, TRAIN_BIZ_KEYS, bizLabel, stageNo } from '@/lib/train';
+import { TRAIN_BIZ_KEYS, bizLabel, stageNo } from '@/lib/train';
 import type { ProbAlert } from '@/lib/train068';
 import Markdown from '../../Markdown';
 import { StageDetail, StageGrid, PersonHeader } from './Mine';
 import { PlanBlock, PlanLateRows } from './Plan092';
+import { CaseScoreForm, PlaceForm } from './Place093';
 import { NoviceBoard, RubricXForm } from './Exit068';
 import { CheckForm, PersonMods } from './PersonMods091';
 import { CoachPeek } from '../../Coach080';
@@ -63,46 +64,6 @@ function ProbationRow({ a, run }: { a: ProbAlert; run: (body: Record<string, unk
   );
 }
 
-function PlacementForm({ q, onSubmit }: { q: QueueItem; onSubmit: (bizs: string[], levels: Record<string, number>, comment: string) => void }) {
-  const { lang, t } = useLang();
-  const [bizs, setBizs] = useState<string[]>([]);
-  const [levels, setLevels] = useState<Record<string, number>>({});
-  const [comment, setComment] = useState('');
-  const n = bizs.length;
-  const selfName = (v?: string) => ({ none: t('没做过', 'never'), done: t('做过', 'done it'), led: t('独立带过', 'led it') } as Record<string, string>)[v || 'none'];
-  return (
-    <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 6 }} data-testid="placement-form">
-      {!q.ready && <div style={{ fontSize: 12, color: '#98342b' }}>{t('学员还没做完自评问卷 / 面谈,先完成学习步骤才能定级。', 'The self-assessment / interview is not finished yet — finish the learning steps first.')}</div>}
-      <div style={{ fontSize: 12, color: 'var(--text2)' }}>{t('选 2 – 3 个新人期要带的业务;起步级别最高「可协助」(到「可独立」要在 Audax 独立带过项目并复盘)。', 'Pick 2 – 3 services; the starting level can go up to “Can assist” (Independent needs a project run and reviewed at Audax).')}</div>
-      {TRAIN_BIZ.map((b) => {
-        const on = bizs.includes(b.key);
-        return (
-          <div key={b.key} style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 12.5 }}>
-            <label style={{ display: 'flex', gap: 6, alignItems: 'center', minWidth: 190, cursor: 'pointer' }}>
-              <input type="checkbox" checked={on} data-testid="pl-biz" data-biz={b.key} disabled={!on && n >= 3}
-                onChange={() => setBizs(on ? bizs.filter((x) => x !== b.key) : [...bizs, b.key])} />
-              {lang === 'zh' ? b.zh : b.en}
-            </label>
-            <span style={{ fontSize: 11.5, color: 'var(--text2)', minWidth: 90 }}>{t('自评:', 'Self: ')}{selfName(q.self?.[b.key])}</span>
-            {on && (
-              <select className="in sm" value={levels[b.key] ?? 0} data-testid="pl-level" data-biz={b.key} onChange={(e) => setLevels({ ...levels, [b.key]: Number(e.target.value) })}>
-                {LEVELS.filter((l) => l.v <= ASSIST).map((l) => <option key={l.v} value={l.v}>{lang === 'zh' ? l.zh : l.en}</option>)}
-              </select>
-            )}
-          </div>
-        );
-      })}
-      <input className="in sm" value={comment} onChange={(e) => setComment(e.target.value)} placeholder={t('面谈记录 / 说明(选填)', 'Interview notes (optional)')} />
-      <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-        <span style={{ fontSize: 12, color: n < 2 || n > 3 ? '#98342b' : 'var(--text2)' }}>{t(`已选 ${n} 个(要 2 – 3 个)`, `${n} chosen (2 – 3 needed)`)}</span>
-        <div style={{ flex: 1 }} />
-        <button className="btn-navy sm" data-testid="pl-save" disabled={!q.ready || n < 2 || n > 3}
-          onClick={() => onSubmit(bizs, Object.fromEntries(bizs.map((k) => [k, levels[k] ?? 0])), comment)}>{t('保存定级', 'Save placement')}</button>
-      </div>
-    </div>
-  );
-}
-
 export default function Review({ b, onData }: { b: Bundle; onData: (b: Bundle) => void }) {
   const { lang, t } = useLang();
   const { setToast, allProjects } = useStore();
@@ -122,7 +83,7 @@ export default function Review({ b, onData }: { b: Bundle; onData: (b: Bundle) =
   };
   const projName = (id?: string) => allProjects.find((p) => p.id === id)?.name || id || '';
   const qid = (q: QueueItem) => `${q.kind}:${q.user}:${q.key}:${q.id || ''}`;
-  const kindName = (k: string) => ({ task: t('实操签核', 'Task sign-off'), present: t('讲解', 'Presentation'), sim: t('模拟演练', 'Simulation'), placement: t('定级', 'Placement'), cexam: t('技能模块考核', 'Skill module assessment'), mod: t('管理模块 · 过关检查', 'Management module · check'), case: t('综合案例演练', 'Integrated case'), retro: t('实战复盘', 'Retrospective') } as Record<string, string>)[k] || k;
+  const kindName = (k: string) => ({ task: t('实操签核', 'Task sign-off'), present: t('讲解', 'Presentation'), sim: t('模拟演练', 'Simulation'), placement: t('定级', 'Placement'), cexam: t('技能模块考核', 'Skill module assessment'), mod: t('管理模块 · 过关检查', 'Management module · check'), mcase: t('管理案例题', 'Management case'), case: t('综合案例演练', 'Integrated case'), retro: t('实战复盘', 'Retrospective') } as Record<string, string>)[k] || k;
   const person = b.people.find((p) => p.user === who) || null;
   const cur = person?.stages.find((s) => s.key === sel) || person?.stages.find((s) => s.status === 'open') || person?.stages[0] || null;
   const mine = useMemo(() => b.people.filter((p) => b.me.admin || b.me.mentees.includes(p.user)), [b]);
@@ -195,9 +156,10 @@ export default function Review({ b, onData }: { b: Bundle; onData: (b: Bundle) =
               {openQ === id && q.kind === 'retro' && (
                 <RubricXForm rubric={b.config.exit.retro.rubric} rule="avg" pass={{ avg: b.config.exit.retro.avg, min: 1 }} onSubmit={(scores, c) => run({ op: 'exitScore', id: q.id, scores, comment: c })} />
               )}
-              {openQ === id && q.kind === 'placement' && (
-                <PlacementForm q={q} onSubmit={(bizs, levels, c) => run({ op: 'placement', user: q.user, bizs, levels, comment: c })} />
-              )}
+              {/* REQ-093:定级结果的表单加了要修的模块、技能模块、学习期(和「入职定级」页签里是同一张表) */}
+              {openQ === id && q.kind === 'placement' && (() => { const pv = (b.place?.rows || []).find((x) => x.kind === 'entry' && x.user === q.user); return pv ? <PlaceForm pv={pv} b={b} run={run} /> : null; })()}
+              {/* REQ-093:学员交上来的管理案例题 —— 对照评分细则每问打 0 – 2 分 */}
+              {openQ === id && q.kind === 'mcase' && (() => { const pv = (b.place?.rows || []).find((x) => x.case.id === q.id); return pv && b.place.cases ? <CaseScoreForm pv={pv} cases={b.place.cases} b={b} run={run} /> : null; })()}
               {openQ === id && q.kind === 'cexam' && course && (course.exam === 'rubric' && rubric
                 ? <ScoreForm items={rubric.items} pass={b.config.pass} onSubmit={(scores, c) => run({ op: 'courseExam', course: course.id, user: q.user, scores, comment: c })} />
                 : <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>

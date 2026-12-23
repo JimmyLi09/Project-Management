@@ -11,6 +11,7 @@ import type { ProbAlert } from '@/lib/train068';
 import type { ExtraItem, ExtraLate } from '@/lib/extra087';
 import type { ModView, ModWaive } from '@/lib/mods091';
 import type { PlanLate, PlanView } from '@/lib/plan092';
+import type { CaseCfg, PlaceView } from '@/lib/place093';
 
 export interface TUserLite { name: string; role: string; pmLevel?: string; eligible: boolean }
 /* REQ-085:职位清单。key、名字谁都有;可当带教人、下一级、区间、谁在用、晋级条件填了没有只给 PD / BD(「管理职位」用) */
@@ -45,6 +46,8 @@ export interface Bundle {
   planLate: PlanLate[];
   planable: string[];   // 能力矩阵里、还不在「在培训里的人」里的人:PD / BD 可以直接给他建计划(别人拿到的是空的)
   planNote: { plan: number; kind: 'final' | 'changed'; at: number; by: string; changes: { zh: string; en: string }[] } | null;
+  /* REQ-093 入职定级:我能评估的人的五步 / 在职测评、我自己的、案例题库 + 评分细则(PD / BD 全的;带教人只有评分细则;别人是 null)、PD / BD 可以给谁做一次测评 */
+  place: { rows: PlaceView[]; mine: PlaceView[]; cases: CaseCfg | null; can: string[] };
   exitQueue: { user: string; id: number; kind: string; scored: string[]; need: number; mode: string; names: string[] }[];
   quizInfo: QuizInfo;
   warn: { noquiz: string[]; empty: string[] };

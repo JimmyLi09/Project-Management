@@ -466,3 +466,8 @@ textarea.in { width: 100%; min-height: 46px; resize: vertical }
   .coach-rules-grid { grid-template-columns: 1fr; gap: 4px 0 }
   .coach-rules-grid > span:nth-child(even) { margin-bottom: 8px }
 }
+
+/* REQ-093:管理案例题打分 —— 窄屏时「答案 | 评分细则」两栏改成上下排 */
+@media (max-width: 780px) {
+  .case-score-row { grid-template-columns: minmax(0, 1fr) !important; }
+}

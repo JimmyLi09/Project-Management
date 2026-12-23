@@ -120,7 +120,8 @@ export function planAvail(plan: Pick<Plan, 'items'>, src: PlanSrc): PlanAvail[] 
 /* ── 「按现在的情况自动排一版」(只是草稿,人可以改) ──
    关 0 / 关 1、M0 放第 1 周;没学过的业务先排关 2(前半段);主业务关 3-1 排中段、关 3-2 排后段;
    其余要修的管理模块、已经在名单里还没修完的技能模块平均铺开;新人的出关考核放最后一周。 */
-export function autoArrange(src: PlanSrc, weeks: number): { kind: PlanKind; ref: string; week: number }[] {
+/* pick(REQ-093 定级时用):定级结果里选的管理模块 / 技能模块 —— 还没开给他、还不在名单里的也排进去(定稿时才开 / 进名单) */
+export function autoArrange(src: PlanSrc, weeks: number, pick?: { mods?: string[]; skills?: string[] }): { kind: PlanKind; ref: string; week: number }[] {
   const N = weeks;
   const out: { kind: PlanKind; ref: string; week: number }[] = [];
   const cl = (w: number) => Math.max(1, Math.min(N, w));
@@ -131,14 +132,14 @@ export function autoArrange(src: PlanSrc, weeks: number): { kind: PlanKind; ref:
   const todo = src.stages.filter((s) => !stageDone(s));
   const head = todo.filter((s) => s.track === 'main');   // 关 0 入职定级、关 1 基础认知
   for (const s of head) out.push({ kind: 'stage', ref: s.key, week: 1 });
-  const mods = src.mods.filter((m) => m.on && !m.passed);
+  const mods = src.mods.filter((m) => !m.passed && (m.on || (!m.off && !!pick?.mods?.includes(m.id))));
   for (const m of mods.filter((x) => x.id === 'M0')) out.push({ kind: 'mod', ref: m.id, week: 1 });
   const front = Math.max(1, Math.floor(N / 2));
   spread(todo.filter((s) => s.track !== 'main' && s.sid === 's2'), head.length ? 2 : 1, front, (s, w) => out.push({ kind: 'stage', ref: s.key, week: w }));
   spread(todo.filter((s) => s.track !== 'main' && s.sid === 's3'), front + 1, Math.max(front + 1, N - 2), (s, w) => out.push({ kind: 'stage', ref: s.key, week: w }));
   spread(todo.filter((s) => s.track !== 'main' && s.sid === 's4'), Math.max(front + 1, N - 2), Math.max(front + 1, N - 1), (s, w) => out.push({ kind: 'stage', ref: s.key, week: w }));
   spread(mods.filter((x) => x.id !== 'M0'), 2, N - 1, (m, w) => out.push({ kind: 'mod', ref: m.id, week: w }));
-  spread(src.skills.filter((c) => c.enrolled && !c.done), 2, N - 1, (c, w) => out.push({ kind: 'skill', ref: c.id, week: w }));
+  spread(src.skills.filter((c) => !c.done && (c.enrolled || !!pick?.skills?.includes(c.id))), 2, N - 1, (c, w) => out.push({ kind: 'skill', ref: c.id, week: w }));
   if (src.novice && !src.exitDone) out.push({ kind: 'exit', ref: '', week: N });
   return out;
 }
