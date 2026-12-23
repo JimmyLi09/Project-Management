@@ -1,9 +1,9 @@
 'use client';
 
-/* ===== REQ-062 · 6 个月课程(技能线) =====
+/* ===== REQ-062 · 课程(技能线);REQ-091 起叫「技能模块」S1 – S7,放在「模块库」页签下半部分 =====
    和新人主线并行,不锁。学员名单 PD / BD 每门课手动选(JM 1112 确认)。
    课后点名:出席 ✓;缺课显示「待补」,补上了再点成出席。
-   考核:给「通过 / 未通过」和评语(M5、M6 用讲解评分表),在「待我评估」里做;M4 = 实体模型到「可独立」。
+   考核:给「通过 / 未通过」和评语(S5、S6 用讲解评分表),在「待我评估」里做;S4 = 实体模型到「可独立」。
    REQ-083:这一页只有 PD / BD(含 FW)—— 点名和录考核原来带教人也能做,收回了;
    被排进名单的人在「我的培训 → 我参加的课程」里看自己的(只读,见 Mine.tsx 的 MyCourses)。 */
 import React, { useState } from 'react';
@@ -13,7 +13,8 @@ import { liveOnly } from '@/lib/gone088';
 import { INDEPENDENT, type Course } from '@/lib/train';
 import { card, td, th, trainAct, type Bundle } from './shared';
 
-export default function Courses({ b, onData }: { b: Bundle; onData: (b: Bundle) => void }) {
+/* bare:嵌在「模块库」里用 —— 顶上那句说明由模块库自己显示(PD / BD 可以改) */
+export default function Courses({ b, onData, bare }: { b: Bundle; onData: (b: Bundle) => void; bare?: boolean }) {
   const { lang, t } = useLang();
   const { setToast, users } = useStore();
   const admin = b.me.admin;
@@ -38,7 +39,7 @@ export default function Courses({ b, onData }: { b: Bundle; onData: (b: Bundle) 
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-      <div className="panel" style={{ ...card, fontSize: 12.5, color: 'var(--text2)' }}>{lang === 'zh' ? b.config.coursesNote.zh : b.config.coursesNote.en || b.config.coursesNote.zh}</div>
+      {!bare && <div className="panel" style={{ ...card, fontSize: 12.5, color: 'var(--text2)' }}>{lang === 'zh' ? b.config.coursesNote.zh : b.config.coursesNote.en || b.config.coursesNote.zh}</div>}
       {b.config.courses.map((c) => {
         const rows = visibleRows(c);
         if (!lecturer && !rows.length) return null;

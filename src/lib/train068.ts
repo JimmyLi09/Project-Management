@@ -11,6 +11,7 @@
    入职定级已达到的关照旧免修(REQ-062 的规则),出关考核不免。 */
 import { ASSIST, DAY, INDEPENDENT, TRAIN_BIZ_KEYS, bizLabel, lvName, type Assess, type PersonView, type TrainConfig, type TrainData } from './train';
 import { G_BANK_KEY, type Bi, type TModule } from './train068cfg';
+import { EMPTY_MODS, coreCheck, modViews, type CoreCheck, type ModView, type ModWaive, type PersonMods } from './mods091';
 
 export const MOD_KEY = (id: string) => `mod.${id}`;
 export const EXAM_KEY = 'exit.exam';
@@ -24,19 +25,21 @@ export type ProbStatus = 'extended' | 'confirmed' | 'ended';
 export interface Probation { status: ProbStatus; at: number; by: string; until: number | null; note: string }
 export interface ExamAttempt { id: number; startedAt: number; dueAt: number; doneAt: number | null; right: number | null; total: number; score: number | null; passed: boolean | null; late: boolean }
 export interface PanelScore { assess: number; reviewer: string; scores: { s: number; c: string }[]; comment: string; at: number }
-export interface ExitData { probation: Probation | null; exams: ExamAttempt[]; panel: PanelScore[]; bank: Record<string, number> }
+export interface ExitData { probation: Probation | null; exams: ExamAttempt[]; panel: PanelScore[]; bank: Record<string, number>; mods?: PersonMods }   // mods:REQ-091 这个人的管理模块(开了哪些、过关检查、出关前提算不算满足)
 export const EMPTY_EXIT: ExitData = { probation: null, exams: [], panel: [], bank: {} };
 
 export type ExitStatus = 'none' | 'novice' | 'confirmed' | 'ended';
 export type ItemState = 'locked' | 'todo' | 'booked' | 'running' | 'passed' | 'failed';
-export interface ExitCheck { id: 'all7' | 'mainAssist' | 'oneIndep' | 'modules'; met: boolean; got: number; need: number; zh: string; en: string }
+export interface ExitCheck { id: 'all7' | 'mainAssist' | 'oneIndep' | 'modules'; met: boolean; got: number; need: number; zh: string; en: string; waived?: boolean }   // waived:REQ-091「算满足」
 export interface RotRow { biz: string; level: number; status: 'passed' | 'exempt' | 'open' | 'locked'; quiz: 'passed' | 'failed' | 'todo' | 'noquiz'; score: number | null; site: 'none' | 'todo' | 'done'; siteKey: string; stageKey: string }
 export interface ModuleView { id: string; zh: string; en: string; state: 'todo' | 'passed' | 'failed'; history: Assess[] }
 export interface ExitView {
   status: ExitStatus;
   week: number; weeks: number; due: number | null; overdueDays: number; extendedTo: number | null; probation: Probation | null;
   rotation: RotRow[]; aware: number;
-  modules: ModuleView[];
+  modules: ModuleView[];             // 实操任务(原 3 个必修模块)
+  mods: ModView[];                   // REQ-091:管理模块在这个人那里的状态(模块库里每一个)
+  waive: ModWaive | null;            // REQ-091:出关前提「M0、M3、M5、M7 通过」算不算满足(最近一次的决定)
   checks: ExitCheck[]; unlocked: boolean;
   exam: { state: ItemState; history: Assess[]; attempts: ExamAttempt[]; running: ExamAttempt | null; short: string[] };
   caseItem: { state: ItemState; history: Assess[]; booked: Assess | null; scored: string[] };
@@ -93,14 +96,15 @@ export function retroReviewers(cfg: Pick<TrainConfig, 'assessors'>, users: Revie
 const itemOf = (history: Assess[], unlocked: boolean): ItemState =>
   history.some((a) => a.status === 'passed') ? 'passed' : !unlocked ? 'locked' : history[history.length - 1]?.status === 'booked' ? 'booked' : history[history.length - 1]?.status === 'failed' ? 'failed' : 'todo';
 
-/* 前置条件 4 条 */
-export function exitChecks(cfg: Pick<TrainConfig, 'modules'>, v: Pick<PersonView, 'levels' | 'selected'>, modulesPassed: number): ExitCheck[] {
+/* 前置条件 4 条。第 4 条 REQ-091 起 =「M0、M3、M5、M7 通过」(原来是「3 个必修模块通过」);id 还叫 modules。
+   升级前已经通过原 3 个必修模块的人默认算满足(core.waived),PD / BD 可以改 */
+export function exitChecks(v: Pick<PersonView, 'levels' | 'selected'>, core: CoreCheck): ExitCheck[] {
   const aware = TRAIN_BIZ_KEYS.filter((b) => (v.levels[b] || 0) >= 1).length;
   const main = v.selected.filter((b) => (TRAIN_BIZ_KEYS as string[]).includes(b));
   const assist = main.filter((b) => (v.levels[b] || 0) >= ASSIST).length;
   const indep = TRAIN_BIZ_KEYS.filter((b) => (v.levels[b] || 0) >= INDEPENDENT).length;
   const names = (lang: 'zh' | 'en') => main.map((b) => bizLabel(b, lang)).join(lang === 'zh' ? '、' : ', ');
-  const nMod = cfg.modules.length;
+  const ids = (lang: 'zh' | 'en') => core.ids.join(lang === 'zh' ? '、' : ', ');
   return [
     { id: 'all7', met: aware === TRAIN_BIZ_KEYS.length, got: aware, need: TRAIN_BIZ_KEYS.length,
       zh: `${TRAIN_BIZ_KEYS.length} 个业务都到「${lvName(1, 'zh')}」`, en: `All ${TRAIN_BIZ_KEYS.length} services at “${lvName(1, 'en')}”` },
@@ -108,7 +112,9 @@ export function exitChecks(cfg: Pick<TrainConfig, 'modules'>, v: Pick<PersonView
       zh: main.length ? `${main.length} 个主业务（${names('zh')}）都到「${lvName(ASSIST, 'zh')}」` : `主业务都到「${lvName(ASSIST, 'zh')}」（还没定级）`,
       en: main.length ? `All ${main.length} main services (${names('en')}) at “${lvName(ASSIST, 'en')}”` : `Main services at “${lvName(ASSIST, 'en')}” (no placement yet)` },
     { id: 'oneIndep', met: indep >= 1, got: Math.min(indep, 1), need: 1, zh: `至少 1 个到「${lvName(INDEPENDENT, 'zh')}」`, en: `At least 1 at “${lvName(INDEPENDENT, 'en')}”` },
-    { id: 'modules', met: nMod > 0 && modulesPassed === nMod, got: modulesPassed, need: nMod, zh: `${nMod} 个必修模块通过`, en: `All ${nMod} compulsory modules passed` },
+    { id: 'modules', met: core.met, got: core.waived ? core.need : core.got, need: core.need, waived: core.waived,
+      zh: `管理模块 ${ids('zh')} 通过${core.waived ? (core.auto ? '（升级前已通过 3 个必修模块，算满足）' : '（PD / BD 定为算满足）') : ''}`,
+      en: `Management modules ${ids('en')} passed${core.waived ? (core.auto ? ' (the 3 former compulsory modules were passed before the upgrade — counted as met)' : ' (counted as met by PD / BD)') : ''}` },
   ];
 }
 
@@ -140,7 +146,10 @@ export function exitView(cfg: TrainConfig, d: Pick<TrainData, 'noviceStart' | 'a
     const history = hist(MOD_KEY(m.id));
     return { id: m.id, zh: m.zh, en: m.en, history, state: history.some((a) => a.status === 'passed') ? 'passed' : history.length && history[history.length - 1].status === 'failed' ? 'failed' : 'todo' };
   });
-  const checks = exitChecks(cfg, v, modules.filter((m) => m.state === 'passed').length);
+  /* REQ-091:管理模块。实操任务的状态就是上面那 3 个;「试过没有」= 有打分记录 */
+  const pm = x.mods || EMPTY_MODS;
+  const mods = modViews(cfg.mods, pm, Object.fromEntries(modules.map((m) => [m.id, m.state])), Object.fromEntries(modules.map((m) => [m.id, m.history.length > 0])), status === 'novice');
+  const checks = exitChecks(v, coreCheck(mods, pm.waive));
   const ready = checks.every((c) => c.met);
   const unlocked = ready && status === 'novice';
 
@@ -154,7 +163,7 @@ export function exitView(cfg: TrainConfig, d: Pick<TrainData, 'noviceStart' | 'a
   const caseState = itemOf(caseHist, unlocked), retroState = itemOf(retroHist, unlocked);
   return {
     status, week, weeks, due, overdueDays, extendedTo, probation: prob,
-    rotation, aware, modules, checks, unlocked,
+    rotation, aware, modules, mods, waive: pm.waive, checks, unlocked,
     exam: { state: examState, history: examHist, attempts: x.exams, running, short },
     caseItem: { state: caseState, history: caseHist, booked: caseBooked, scored: caseBooked ? x.panel.filter((p) => p.assess === caseBooked.id).map((p) => p.reviewer) : [] },
     retro: { state: retroState, history: retroHist, booked: retroBooked },

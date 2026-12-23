@@ -23,6 +23,7 @@ import { BANK_SETS, bankKeyOf, exitView, type ExamAttempt, type ExitData, type P
 import { DEFAULT_ASSESSORS, DEFAULT_EXIT, DEFAULT_MODULES, type Assessors, type Bi, type ExitCfg, type RubricX, type TModule } from '@/lib/train068cfg';
 import type { QuizQuestion } from '@/lib/training';
 import { ENGINEER, defaultPositions, normPositions, posName, posNext, type Position } from '@/lib/pos085';
+import { loadMods, readMods } from './mods091';
 import { BIZX_CFG_KEY, customStages, isBizxKey, type XBizRow } from '@/lib/biz086';
 
 type Db = Database.Database;
@@ -126,6 +127,7 @@ export function getConfig(d: Db): TrainConfig {
   if (bizx.length) cfg.biz = { ...cfg.biz, ...Object.fromEntries(bizx.map((x) => [x.key, x.stages])) };
   setBizNames(cfg.bizx);
   if (!Array.isArray(cfg.modules) || !cfg.modules.length) cfg.modules = def.modules;
+  cfg.mods = readMods(d);   // REQ-091:管理模块库(没有这一行 = 出厂的 M0 – M8)
   cfg.exit = { ...def.exit, ...cfg.exit, exam: { ...def.exit.exam, ...(cfg.exit?.exam || {}) }, case: { ...def.exit.case, ...(cfg.exit?.case || {}) }, retro: { ...def.exit.retro, ...(cfg.exit?.retro || {}) } };
   cfg.assessors = { ...def.assessors, ...(cfg.assessors || {}) };
   return cfg;
@@ -192,7 +194,7 @@ export function cleanPart(part: ConfigPart, v: unknown, positions: Position[] = 
         const id = str(m.id, 20).replace(/[^A-Za-z0-9_-]/g, '') || 'm' + Math.random().toString(36).slice(2, 7);
         return { id, ...bi(m, 80), descZh: str(m.descZh, 300), descEn: str(m.descEn, 300), briefZh: str(m.briefZh, 8000), briefEn: str(m.briefEn, 8000), rubric: cleanRubricX(m.rubric, 1), keyZh: str(m.keyZh, 8000), keyEn: str(m.keyEn, 8000) } as TModule;
       });
-      if (!arr.length) throw new Error('至少要有 1 个必修模块 / At least one compulsory module is needed');
+      if (!arr.length) throw new Error('至少要有 1 个实操任务 / At least one practical task is needed');
       if (new Set(arr.map((m) => m.id)).size !== arr.length) throw new Error('模块 id 重复 / Duplicate module id');
       if (arr.some((m) => !m.zh || !m.en)) throw new Error('模块名称中英文都要写 / Give every module a Chinese and an English name');
       return arr;
@@ -531,7 +533,7 @@ export const addPanel = (d: Db, assess: number, reviewer: string, scores: { s: n
 export const bankCounts = (qi: QuizInfo): Record<string, number> => Object.fromEntries(BANK_SETS.map((s) => [bankKeyOf(s), qi[bankKeyOf(s)]?.n || 0]));
 export function loadExit(d: Db, user: string, qi: QuizInfo = quizInfo(d)): ExitData {
   const ids = (d.prepare("SELECT id FROM tr_assess WHERE user = ? AND key = 'exit.case'").all(user) as { id: number }[]).map((r) => r.id);
-  return { probation: getProbation(d, user), exams: listExams(d, user), panel: listPanel(d, ids), bank: bankCounts(qi) };
+  return { probation: getProbation(d, user), exams: listExams(d, user), panel: listPanel(d, ids), bank: bankCounts(qi), mods: loadMods(d, user) };   // mods:REQ-091
 }
 /* 用户改名:068 的表和名单跟着改(笔试、试用期状态和记录、还没出结果的评审打分、带教人 / 评审人名单)。在 db.ts 改名的那个事务里调 */
 export function rename068(d: Db, oldName: string, newName: string) {

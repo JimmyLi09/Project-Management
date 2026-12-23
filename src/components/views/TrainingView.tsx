@@ -4,9 +4,12 @@
    页签(按身份出现):
    - 我的培训:新人主线 + 业务路径的关卡(学员);最下面「其他培训」= REQ-036 的老路径,功能不变
    - 待我评估:带教人(只有自己带的人)、PD / BD
-   - 能力矩阵、路径与评分表、6 个月课程、其他培训管理:REQ-083 起只有 PD / BD(含 FW)。
-     以前 PM 看得到自己那一行矩阵和只读的路径、带教人能维护题库和点名、名单里的人有「6 个月课程」页签 —— 都收回了;
+   - 能力矩阵、路径与评分表、其他培训管理:REQ-083 起只有 PD / BD(含 FW)。
+     以前 PM 看得到自己那一行矩阵和只读的路径、带教人能维护题库和点名、名单里的人有课程页签 —— 都收回了;
      PM 还用得到的两样放进了「我的培训」:自己各业务的级别、自己参加的课程(都只读)。后端同样不再把这些数据发给他们。
+   - 模块库(REQ-091):代替原来的「6 个月课程」页签。管理模块 M0 – M8 + 技能模块 S1 – S7(= 原来的课程)。
+     看得到培训的人都有这个页签:PD / BD 能改;带教人只读、看得到评分要点;其他人只读。学员名单、点名、考核还是只给 PD / BD。
+     旧网址 ?v=training&s=courses 落到这个页签。
    - 每周带教(REQ-080):带教人、PD / BD;本人看自己的在「我的培训」里(只读)
    - 情境卡(REQ-082):所有 PM 可读;带教人、PD / BD 可以增改、抽题打分
    页签记在网址里(?v=training&s=coach 或 s=coach:名字),手机上可以把「每周带教」存成书签直接打开。
@@ -19,14 +22,16 @@ import MyTraining from './training/Mine';
 import Review from './training/Review';
 import Matrix from './training/Matrix';
 import Paths from './training/Paths';
-import Courses from './training/Courses';
+import ModLibrary from './training/Mods091';
 import Coach from './training/Coach';
 import Cards from './training/Cards';
 import { canManageTraining } from '@/lib/train083';
 import type { Bundle } from './training/shared';
 
-type Tab = 'mine' | 'review' | 'coach' | 'cards' | 'matrix' | 'paths' | 'courses' | 'legacy';
-const TABS: Tab[] = ['mine', 'review', 'coach', 'cards', 'matrix', 'paths', 'courses', 'legacy'];
+type Tab = 'mine' | 'review' | 'coach' | 'cards' | 'matrix' | 'paths' | 'mods' | 'legacy';
+const TABS: Tab[] = ['mine', 'review', 'coach', 'cards', 'matrix', 'paths', 'mods', 'legacy'];
+/* REQ-091:「6 个月课程」页签没有了,旧书签(s=courses)落到「模块库」 */
+const OLD_TAB: Record<string, Tab> = { courses: 'mods' };
 
 export default function TrainingView() {
   const { t } = useLang();
@@ -37,7 +42,7 @@ export default function TrainingView() {
   /* REQ-086:数据里带着新加的业务的名字,先放进 bizLabel 再画 */
   const onData = useCallback((x: Bundle) => { setTrainBiz(x?.config?.bizx); setB(x); }, [setTrainBiz]);
   const [subTab, subWho] = (() => { const x = view.sub || ''; const i = x.indexOf(':'); return i < 0 ? [x, ''] : [x.slice(0, i), x.slice(i + 1)]; })();
-  const tab: Tab = (TABS as string[]).includes(subTab) ? (subTab as Tab) : 'mine';
+  const tab: Tab = OLD_TAB[subTab] || ((TABS as string[]).includes(subTab) ? (subTab as Tab) : 'mine');
   const setTab = useCallback((k: Tab, who?: string) => setView({ name: 'training', sub: who ? `${k}:${who}` : k }), [setView]);
   const load = useCallback(async () => {
     const r = await fetch('/api/train');
@@ -59,9 +64,9 @@ export default function TrainingView() {
     ...(manage ? [
       ['matrix', t('能力矩阵', 'Competency matrix')] as [Tab, string],
       ['paths', t('路径与评分表', 'Paths & rubrics')] as [Tab, string],
-      ['courses', t('6 个月课程', '6-month courses')] as [Tab, string],
-      ['legacy', t('其他培训管理', 'Other training (manage)')] as [Tab, string],
     ] : []),
+    ['mods', t('模块库', 'Module library')] as [Tab, string],
+    ...(manage ? [['legacy', t('其他培训管理', 'Other training (manage)')] as [Tab, string]] : []),
   ];
   const cur = tabs.some(([k]) => k === tab) ? tab : 'mine';
 
@@ -80,7 +85,7 @@ export default function TrainingView() {
       {cur === 'cards' && <Cards who={subWho} onWho={(n) => setTab('cards', n)} />}
       {cur === 'matrix' && <Matrix b={b} onData={onData} focus={subWho} />}
       {cur === 'paths' && <Paths b={b} onData={onData} focus={subWho} />}
-      {cur === 'courses' && <Courses b={b} onData={onData} />}
+      {cur === 'mods' && <ModLibrary b={b} onData={onData} />}
       {cur === 'legacy' && <LegacyTraining only="admin" />}
     </div>
   );

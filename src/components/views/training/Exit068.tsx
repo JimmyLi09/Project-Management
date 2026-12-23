@@ -14,6 +14,7 @@ import { TRAIN_BIZ, bizColor, bizLabel, isTrainBiz, rubricResult, stageNo, type 
 import { biSplit, examTotal, retroResult, type ExitView, type ItemState } from '@/lib/train068';
 import type { RubricX } from '@/lib/train068cfg';
 import { LvBadge, StatusTag, fmtDay, trainAct, type Bundle } from './shared';
+import { WaiveLine } from './Waive091';
 
 const GREEN = '#0f6a48', RED = '#98342b', AMBER = '#a8690b', GREY = '#8A8478';
 const tag = (bg: string, color: string): React.CSSProperties => ({ background: bg, color, fontWeight: 600 });
@@ -93,7 +94,7 @@ export function RubricXForm({ rubric, rule, pass, onSubmit }: {
   );
 }
 
-function Brief({ zh, en, label, testid }: { zh: string; en: string; label?: string; testid?: string }) {
+export function Brief({ zh, en, label, testid }: { zh: string; en: string; label?: string; testid?: string }) {
   const { lang, t } = useLang();
   const [open, setOpen] = useState(false);
   const src = lang === 'zh' ? zh : en || zh;
@@ -197,45 +198,6 @@ export function RotationPanel({ v, sel, onSel, mentor, run }: { v: PersonView; s
           );
         })}
       </div>
-    </div>
-  );
-}
-
-/* ── 必修模块 ── */
-export function ModulesPanel({ v, b, mentor, run }: { v: PersonView; b: Bundle; mentor?: boolean; run: (b: Record<string, unknown>) => Promise<boolean> }) {
-  const { lang, t } = useLang();
-  const x = v.exit!;
-  const [open, setOpen] = useState<string | null>(null);
-  return (
-    <div className="panel clip" data-testid="modules">
-      <div className="panel-head" style={{ flexWrap: 'wrap', gap: 8, justifyContent: 'flex-start' }}>
-        <span className="panel-title">{t('必修模块', 'Compulsory modules')}</span><NEW />
-        <span style={{ fontSize: 11.5, color: 'var(--text2)' }}>{t(`所有新人都要过,带教人按评分表打分(平均 ≥ ${b.config.pass.avg} 且没有一项低于 ${b.config.pass.min});没过可以再来,每次留记录`, `Every new joiner must pass; the mentor scores against the sheet (average ≥ ${b.config.pass.avg}, no item below ${b.config.pass.min}); retakes are allowed and every attempt is kept`)}</span>
-      </div>
-      {x.modules.map((m) => {
-        const def = b.config.modules.find((d) => d.id === m.id);
-        if (!def) return null;
-        const key = lang === 'zh' ? def.keyZh : def.keyEn || def.keyZh;
-        return (
-          <div key={m.id} data-testid="module-row" data-id={m.id} data-state={m.state} style={{ padding: '12px 18px', borderTop: '1px solid var(--row-line)' }}>
-            <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-              <b style={{ fontSize: 13.5, color: 'var(--navy900)' }}>{lang === 'zh' ? m.zh : m.en || m.zh}</b>
-              <div style={{ flex: 1 }} />
-              <span data-testid="module-state" style={{ fontSize: 12, fontWeight: 600, color: m.state === 'passed' ? GREEN : m.state === 'failed' ? RED : 'var(--text2)' }}>
-                {m.state === 'passed' ? t('✓ 通过', '✓ Passed') : m.state === 'failed' ? t('✗ 没通过,可以再来', '✗ Not passed — try again') : t('未完成', 'To do')}
-              </span>
-              {mentor && m.state !== 'passed' && x.status === 'novice' && (
-                <button className="btn-navy sm" data-testid="module-score" onClick={() => setOpen(open === m.id ? null : m.id)}>{open === m.id ? t('收起', 'Close') : t('打分', 'Score')}</button>
-              )}
-            </div>
-            <div style={{ fontSize: 12, color: 'var(--text2)', marginTop: 3 }} data-testid="module-desc">{lang === 'zh' ? def.descZh : def.descEn || def.descZh}</div>
-            <Brief zh={def.briefZh} en={def.briefEn} label={t('看演练题(带教人当场发给学员)', 'Show the exercise (handed to the learner at the session)')} testid="module-brief" />
-            {mentor && b.me.keys && key.trim() && <Brief zh={def.keyZh} en={def.keyEn} label={t('答案与评分要点(只给带教人 / 评审)', 'Answer key (mentors / assessors only)')} testid="module-key" />}
-            {open === m.id && <RubricXForm rubric={def.rubric} rule="min" pass={b.config.pass} onSubmit={async (scores, comment) => { if (await run({ op: 'moduleScore', user: v.user, module: m.id, scores, comment })) setOpen(null); }} />}
-            {m.history.map((a) => <ScoreX key={a.id} a={a} rubric={def.rubric} min={b.config.pass.min} />)}
-          </div>
-        );
-      })}
     </div>
   );
 }
@@ -416,6 +378,8 @@ export function ExitPanel({ v, b, mentor, run, onData }: { v: PersonView; b: Bun
           </div>
         ))}
       </div>
+      {/* REQ-091:「管理模块」这一条是不是被 PD / BD 定成算满足(只有 PD / BD 能改) */}
+      <WaiveLine user={v.user} waive={x.waive} met={x.checks.find((c) => c.id === 'modules')?.met ?? false} b={b} run={run} />
       {/* 1 综合笔试 */}
       <div style={{ padding: '12px 18px', borderTop: '1px solid var(--row-line)' }} data-testid="exit-item" data-item="exam">
         {head(1, t('综合笔试', 'Written exam'), t('系统', 'System'), x.exam.state, 'exam')}
@@ -474,7 +438,8 @@ export function ProbationLine({ v }: { v: PersonView }) {
 }
 
 /* 在新人期的人的整块培训(学员自己看,或带教人 / PD / BD 看学员) */
-export function NoviceBoard({ v, b, sel, onSel, mentor, onData, detail }: { v: PersonView; b: Bundle; sel: string | null; onSel: (key: string) => void; mentor?: boolean; onData: (b: Bundle) => void; detail?: React.ReactNode }) {
+/* mods:REQ-091 起原来「必修模块」的位置放这个人的管理模块(PersonMods,由调用的页面传进来) */
+export function NoviceBoard({ v, b, sel, onSel, mentor, onData, detail, mods }: { v: PersonView; b: Bundle; sel: string | null; onSel: (key: string) => void; mentor?: boolean; onData: (b: Bundle) => void; detail?: React.ReactNode; mods?: React.ReactNode }) {
   const { t } = useLang();
   const { setToast } = useStore();
   const run = async (body: Record<string, unknown>) => {
@@ -500,7 +465,7 @@ export function NoviceBoard({ v, b, sel, onSel, mentor, onData, detail }: { v: P
       {where === 'main' && detail}
       <RotationPanel v={v} sel={sel} onSel={onSel} mentor={mentor} run={run} />
       {where === 'rot' && detail}
-      <ModulesPanel v={v} b={b} mentor={mentor} run={run} />
+      {mods}
       <PracticePanel v={v} sel={sel} onSel={onSel} />
       {where === 'prac' && detail}
       <ExitPanel v={v} b={b} mentor={mentor} run={run} onData={onData} />

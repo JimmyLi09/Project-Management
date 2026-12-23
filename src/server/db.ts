@@ -28,6 +28,8 @@ import { ensure081, rename081 } from './skill081';
 import { ensure082, rename082 } from './card082';
 import { ensure087, rename087 } from './extra087';
 import { migrate090 } from './req090';
+import { ensure091, migrate091, rename091 } from './mods091';
+import { DEFAULT_MODULES } from '@/lib/train068cfg';
 import { migrateMaker077, stampProjectMakers } from './maker077';
 import { APPROVE_058, apply058, LEGACY_058, MIG_058, plan058, report058, SYN_KEY as SYN_KEY_058 } from '@/lib/mig058';
 import { isApproach } from '@/lib/approach';
@@ -1104,6 +1106,14 @@ function migrateSchema(d: Database.Database) {
   ensure087(d);
   /* REQ-090:3 个内置职位改名 —— 把 tr_config.positions 里存的名字改一次(原值留在 meta,报告写到 data/migrations);不加表 */
   try { migrate090(d, DATA_DIR, Date.now()); } catch (e) { console.warn('[REQ-090] 内置职位改名没做成(页面上照样显示新名字,下次启动再试):', e); }
+  /* REQ-091:模块库的 3 张新表;升级时各做一次 —— 已通过原 3 个必修模块的人记「算满足」、课程编号 M1 – M6 / PS → S1 – S7 */
+  ensure091(d);
+  try {
+    const stored = (d.prepare("SELECT value FROM tr_config WHERE key = 'modules'").get() as { value: string } | undefined)?.value;
+    let taskIds = DEFAULT_MODULES.map((x) => x.id);
+    try { const arr = stored ? (JSON.parse(stored) as { id: string }[]) : null; if (Array.isArray(arr) && arr.length) taskIds = arr.map((x) => x.id); } catch { /* 用出厂的 3 个 */ }
+    migrate091(d, DATA_DIR, taskIds, Date.now());
+  } catch (e) { console.warn('[REQ-091] 升级时的两件事没做成(下次启动再试):', e); }
   /* REQ-037: KPI 规则。和积分规则同一套做法 —— 只增不改,带生效日。 */
   d.exec(`CREATE TABLE IF NOT EXISTS kpi_rules (
     version INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1785,6 +1795,7 @@ function propagateRename(oldName: string, newName: string) {
     rename081(d, oldName, newName);   // REQ-081:动作明细、改动记录、升级申请
     rename082(d, oldName, newName);   // REQ-082:抽题记录、情境卡的修改人
     rename087(d, oldName, newName);   // REQ-087:额外培训内容的本人、谁加的、谁完成的、每次打分的人
+    rename091(d, oldName, newName);   // REQ-091:开模块、过关检查、算满足的记录
     const cr = d.prepare("SELECT value FROM tr_config WHERE key = 'courses'").get() as { value: string } | undefined;
     if (cr && cr.value.includes(JSON.stringify(oldName))) {
       try {

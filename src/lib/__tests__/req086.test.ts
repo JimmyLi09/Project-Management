@@ -260,6 +260,9 @@ test('验收 ④ · 新人期:轮岗、转正条件、自评问卷、定级还�
   for (const k of TRAIN_BIZ_KEYS) run(PD, { op: 'setLevel', user: 'Ben', biz: k, level: k === 'persp' ? 3 : k === 'anim' ? 2 : 1, reason: '测试' });
   const cfg = getConfig(d);
   for (const m of cfg.modules) run(JM, { op: 'moduleScore', user: 'Ben', module: m.id, scores: m.rubric.items.map(() => ({ s: 5, c: '' })) });
+  /* REQ-091:出关前提从「3 个必修模块通过」改成「管理模块 M0、M3、M5、M7 通过」(过关检查 + 实操任务评分) */
+  assert.equal(viewOf(d, 'Ben', NOW).exit!.unlocked, false, '只有实操任务评分还不够');
+  for (const m of ['M0', 'M3', 'M5', 'M7']) run(JM, { op: 'modCheck', user: 'Ben', mod: m, result: 'pass', basis: '测试:对照过关标准看过' });
   assert.equal(viewOf(d, 'Ben', NOW).exit!.unlocked, true);
   const ex = run(BEN, { op: 'examStart' }).result as { questions: { id: string; set: string }[] };
   const sets = new Set(ex.questions.map((q) => q.set));

@@ -12,6 +12,7 @@ import type { ProbAlert } from '@/lib/train068';
 import Markdown from '../../Markdown';
 import { StageDetail, StageGrid, PersonHeader } from './Mine';
 import { NoviceBoard, RubricXForm } from './Exit068';
+import { CheckForm, PersonMods } from './PersonMods091';
 import { CoachPeek } from '../../Coach080';
 import { ScoreForm, findStep, fmtDay, stageLabel, trainAct, type Bundle, type QueueItem } from './shared';
 import { AddPersonModal } from './Positions085';
@@ -119,7 +120,7 @@ export default function Review({ b, onData }: { b: Bundle; onData: (b: Bundle) =
   };
   const projName = (id?: string) => allProjects.find((p) => p.id === id)?.name || id || '';
   const qid = (q: QueueItem) => `${q.kind}:${q.user}:${q.key}:${q.id || ''}`;
-  const kindName = (k: string) => ({ task: t('实操签核', 'Task sign-off'), present: t('讲解', 'Presentation'), sim: t('模拟演练', 'Simulation'), placement: t('定级', 'Placement'), cexam: t('课程考核', 'Course assessment'), case: t('综合案例演练', 'Integrated case'), retro: t('实战复盘', 'Retrospective') } as Record<string, string>)[k] || k;
+  const kindName = (k: string) => ({ task: t('实操签核', 'Task sign-off'), present: t('讲解', 'Presentation'), sim: t('模拟演练', 'Simulation'), placement: t('定级', 'Placement'), cexam: t('技能模块考核', 'Skill module assessment'), mod: t('管理模块 · 过关检查', 'Management module · check'), case: t('综合案例演练', 'Integrated case'), retro: t('实战复盘', 'Retrospective') } as Record<string, string>)[k] || k;
   const person = b.people.find((p) => p.user === who) || null;
   const cur = person?.stages.find((s) => s.key === sel) || person?.stages.find((s) => s.status === 'open') || person?.stages[0] || null;
   const mine = useMemo(() => b.people.filter((p) => b.me.admin || b.me.mentees.includes(p.user)), [b]);
@@ -153,8 +154,19 @@ export default function Review({ b, onData }: { b: Bundle; onData: (b: Bundle) =
                 <div style={{ flex: 1 }} />
                 {/* REQ-080:出关考核打分前,可以看这个人的 4 张趋势图 */}
                 {(q.kind === 'case' || q.kind === 'retro') && <CoachPeek user={q.user} />}
-                <button className="btn-line sm" data-testid="queue-open" onClick={() => { setOpenQ(openQ === id ? null : id); setComment(''); }}>{openQ === id ? t('收起', 'Close') : q.kind === 'task' ? t('签核', 'Review') : q.kind === 'placement' ? t('填定级', 'Place') : t('打分', 'Score')}</button>
+                <button className="btn-line sm" data-testid="queue-open" onClick={() => { setOpenQ(openQ === id ? null : id); setComment(''); }}>{openQ === id ? t('收起', 'Close') : q.kind === 'task' ? t('签核', 'Review') : q.kind === 'placement' ? t('填定级', 'Place') : q.kind === 'mod' ? t('过关检查', 'Check') : t('打分', 'Score')}</button>
               </div>
+              {/* REQ-091:学员提交的管理模块 —— 对照过关标准,写依据,点过关 / 没过 */}
+              {q.kind === 'mod' && (() => {
+                const def = b.config.mods.find((m) => m.id === q.key);
+                return (
+                  <div style={{ fontSize: 12.5, marginTop: 6 }} data-testid="queue-mod">
+                    {def && <div style={{ color: 'var(--text2)' }}><b style={{ color: 'var(--text)' }}>{t('过关标准', 'Pass standard')}</b> {lang === 'zh' ? def.passZh : def.passEn || def.passZh}</div>}
+                    {q.note && <div>{t('学员备注:', 'Learner note: ')}{q.note}</div>}
+                    {openQ === id && <CheckForm onCancel={() => setOpenQ(null)} onSubmit={(result, basis) => run({ op: 'modCheck', user: q.user, mod: q.key, result, basis })} />}
+                  </div>
+                );
+              })()}
               {q.kind === 'task' && (q.note || q.project) && (
                 <div style={{ fontSize: 12.5, marginTop: 6, color: 'var(--text)' }}>{q.note}{q.project ? <span style={{ color: 'var(--text2)' }}> · {t('项目', 'Project')}:{projName(q.project)}</span> : null}</div>
               )}
@@ -250,7 +262,8 @@ export default function Review({ b, onData }: { b: Bundle; onData: (b: Bundle) =
           {/* REQ-087:只给这个人加的额外培训内容(不影响过关) */}
           <ExtraBlock b={b} user={person.user} onData={onData} />
           {person.novice
-            ? <NoviceBoard v={person} b={b} sel={cur?.key || null} onSel={setSel} mentor onData={onData} detail={cur ? <StageDetail v={person} s={cur} b={b} readOnly onData={onData} /> : null} />
+            ? <NoviceBoard v={person} b={b} sel={cur?.key || null} onSel={setSel} mentor onData={onData} detail={cur ? <StageDetail v={person} s={cur} b={b} readOnly onData={onData} /> : null}
+                mods={<PersonMods user={person.user} mods={person.exit?.mods || []} tasks={person.exit?.modules || []} b={b} mentor run={run} />} />
             : <StageGrid v={person} sel={cur?.key || null} onSel={setSel} />}
           {cur && (
             <>
@@ -265,6 +278,8 @@ export default function Review({ b, onData }: { b: Bundle; onData: (b: Bundle) =
               ))}
             </>
           )}
+          {/* REQ-091:不在新人期的人 —— 开给他的管理模块(过关检查、实操任务打分、开模块)放在关卡下面 */}
+          {!person.novice && <PersonMods user={person.user} mods={person.exit?.mods || []} tasks={person.exit?.modules || []} b={b} mentor run={run} />}
         </>
       )}
       {addOpen && <AddPersonModal b={b} onClose={() => setAddOpen(false)} onData={onData} />}
