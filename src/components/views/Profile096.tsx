@@ -9,6 +9,7 @@
    空着的块写一句话,不留白。 */
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useStore, type View } from '../store';
+import { RereadBlock } from './Kb097';
 import { useLang } from '@/lib/i18n';
 import { bizColor, bizLabel, lvName } from '@/lib/train';
 import { BAND_TEXT } from '@/lib/kpi';
@@ -173,7 +174,9 @@ export default function ProfileView() {
   /* 没做过入职定级、只做过管理测评的在职的人:这一块叫「管理测评」 */
   const placeTitle: [string, string] = entry ? ['入职定级', 'Placement'] : ['管理测评', 'Management review'];
   const blocks = PROFILE_BLOCKS.filter((x) => (x.id !== 'kpi' || p.kpi) && (x.id !== 'place' || hasPlace))
-    .map((x) => (x.id === 'place' ? { ...x, zh: placeTitle[0], en: placeTitle[1] } : x));
+    .map((x) => (x.id === 'place' ? { ...x, zh: placeTitle[0], en: placeTitle[1] } : x))
+    /* REQ-097:「提醒」块(要重读的知识库文档)—— 有才显示 */
+    .concat(p.reread.length ? [{ id: 'remind', zh: '提醒', en: 'Reminders' }] : []);
   const modName = (id: string) => { const m = b.config.mods?.find((x) => x.id === id); return m ? `${id} ${lang === 'zh' ? m.zh : m.en || m.zh}` : id; };
   const k = p.kpi;
   const hasMyPlan = !!(b.myPlan?.cur || (b.myPlan?.past || []).length > 0 || (b.mine && !admin));
@@ -423,6 +426,13 @@ export default function ProfileView() {
           {p.team.done.map(teamLine)}
         </div>
       </Block>
+
+      {/* ── 提醒:要重读的知识库文档(REQ-097;没有就没有这一块) ── */}
+      {p.reread.length > 0 && (
+        <Block id="remind" title={t('提醒', 'Reminders')}>
+          <RereadBlock list={p.reread} self={self} name={user} />
+        </Block>
+      )}
       {addModal}
     </div>
   );

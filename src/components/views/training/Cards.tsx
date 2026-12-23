@@ -4,7 +4,7 @@
    客户面前最常见的情况,每张卡是「怎么解释 + 两个方案」。所有 PM 可读(用来学);带教人、PD / BD 可以新增、修改、停用。
    带教人、PD / BD 在最上面给自己带的人「抽一题」打分(和「每周带教」里的是同一个);本人只看得到自己答过的题。
    数据走 /api/coach-cards(这个人能看到什么由后端定)。 */
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useStore } from '../../store';
 import { useLang } from '@/lib/i18n';
 import { TRAIN_BIZ, bizLabel } from '@/lib/train';
@@ -42,12 +42,18 @@ function CardForm({ init, id, act, onDone }: { init: CardInput; id?: string; act
   const { setToast } = useStore();
   const { lang, t } = useLang();
   const [f, setF] = useState<CardInput>(init);
+  /* REQ-097:这张卡可以挂一篇知识库文档(选填);那篇文档的「相关情境卡」里会列出这张卡 */
+  const [docId, setDocId] = useState<string>((init as Partial<Card>).docId || '');
+  const [docs, setDocs] = useState<{ id: string; title: string }[]>([]);
+  useEffect(() => {
+    fetch('/api/kb').then((r) => (r.ok ? r.json() : null)).then((j) => setDocs(((j?.docs || []) as { id: string; title: string }[]).map((x) => ({ id: x.id, title: x.title })))).catch(() => {});
+  }, []);
   const [en, setEn] = useState(!!(init.situationEn || init.explainEn || init.planAEn || init.planBEn));
   const [busy, setBusy] = useState(false);
   const ok = !!(f.situation.trim() && f.explain.trim() && f.planA.trim() && f.planB.trim());
   async function save() {
     setBusy(true);
-    const r = await act(id ? { op: 'edit', id, ...f } : { op: 'add', ...f });
+    const r = await act(id ? { op: 'edit', id, ...f, docId } : { op: 'add', ...f, docId });
     setBusy(false);
     if (!r.ok) { setToast(`⚠ ${r.error}`); return; }
     setToast(id ? t('已保存', 'Saved') : t('已新增一张情境卡', 'Scenario card added'));
@@ -75,6 +81,13 @@ function CardForm({ init, id, act, onDone }: { init: CardInput; id?: string; act
           </select>
         </label>
       </div>
+      <label className="card-field"><span>{t('挂一篇知识库文档（可不选）', 'Attach a knowledge-base document (optional)')}</span>
+        <select className="in" value={docId} data-testid="card-f-doc" onChange={(e) => setDocId(e.target.value)}>
+          <option value="">{t('不挂', 'None')}</option>
+          {docId && !docs.some((x) => x.id === docId) && <option value={docId}>{(init as Partial<Card>).docTitle || docId}</option>}
+          {docs.map((x) => <option key={x.id} value={x.id}>{x.title}</option>)}
+        </select>
+      </label>
       <button type="button" className="btn-line sm" style={{ alignSelf: 'flex-start' }} data-testid="card-f-en-toggle" onClick={() => setEn(!en)}>{en ? t('收起英文', 'Hide English') : t('＋ 英文（可不填，英文界面没填的显示中文）', '＋ English (optional; the Chinese shows when left blank)')}</button>
       {en && (
         <>
@@ -94,6 +107,7 @@ function CardForm({ init, id, act, onDone }: { init: CardInput; id?: string; act
 }
 
 function CardsInner({ data, act, who, onWho }: { data: CardData; act: CardActFn; who: string; onWho: (name: string) => void }) {
+  const { setView } = useStore();   // REQ-097:卡片上挂的知识库文档,点了打开那一篇
   const { setToast } = useStore();
   const { lang, t } = useLang();
   const [filter, setFilter] = useState('all');
@@ -176,6 +190,10 @@ function CardsInner({ data, act, who, onWho }: { data: CardData; act: CardActFn;
                     )}
                   </div>
                   <div style={{ marginTop: 7 }}><CardView c={c} /></div>
+                  {c.docId && c.docTitle && (
+                    <button type="button" data-testid="card-doc" data-doc={c.docId} onClick={() => setView({ name: 'knowledge', sub: `doc:${c.docId}` })}
+                      style={{ background: 'none', padding: 0, marginTop: 6, fontSize: 12.5, fontWeight: 600, color: 'var(--info)', textAlign: 'left' }}>📄 {c.docTitle} →</button>
+                  )}
                 </>
               )}
           </div>

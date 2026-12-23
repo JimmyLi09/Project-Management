@@ -16,7 +16,7 @@ export interface CardInput {
   project: string;                                                                    // 来自哪个项目(可空)
   biz: string;                                                                        // 关联业务(空 = 通用)
 }
-export interface Card extends CardInput { id: string; seq: number; active: boolean; by: string; at: number }
+export interface Card extends CardInput { id: string; seq: number; active: boolean; by: string; at: number; docId?: string; docTitle?: string }   // REQ-097:docId = 挂的知识库文档(选填)
 
 const one = (x: unknown) => String(x ?? '').replace(/\s+/g, ' ').trim();
 /* 存库前检查:情况、怎么解释、两个方案都要填 */

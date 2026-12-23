@@ -4,6 +4,7 @@
    · KPI 这一块:PD / BD 都看得到;本人(PM)和他的带教人要「PM 看自己的」开关开着(REQ-070 原有的开关,同一个)。
      季度评估结果仍然只给 PD / BD(REQ-070 原有的规则,这一条没有放宽)。
    · 晋级条件:用平台现有的晋级条件核对(lib/train.ts 的 Promo),每一条后面写「现在怎么样」。 */
+import type { Reread } from './kb097';
 import type { BandState } from './kpi';
 import type { Promo } from './train';
 import type { QKey } from './qualityRules';
@@ -109,6 +110,8 @@ export interface ProfileData {
   team: { quarter: string; expected: number; attended: number; todo: TeamRow[]; done: TeamRow[] };
   /* 只给 PD / BD:等回复的团队培训要求有几条(「PD 要处理的」那一行用) */
   teamOpen: number | null;
+  /* REQ-097:这个人还没重读的知识库文档(改版时勾了「提醒大家重读」的;打开过新版后自动消失) */
+  reread: Reread[];
 }
 
 /* ── PD 要处理的(只有 PD / BD 看到;没有的不显示) ── */

@@ -243,7 +243,10 @@ export default function Paths({ b, onData, focus }: { b: Bundle; onData: (b: Bun
   const { lang, t } = useLang();
   const { setToast } = useStore();
   const admin = b.me.admin;
-  const [track, setTrack] = useState<string>('main');
+  /* REQ-097:知识库文档的「用在」点过来,带 focus = 't-<业务>'(t-main = 新人主线),直接到那条路径 */
+  const focusTrack = focus?.startsWith('t-') ? focus.slice(2) : '';
+  const [track, setTrack] = useState<string>(focusTrack && (focusTrack === 'main' || b.config.biz[focusTrack]) ? focusTrack : 'main');
+  useEffect(() => { if (focusTrack && (focusTrack === 'main' || b.config.biz[focusTrack])) setTrack(focusTrack); }, [focusTrack]);   // eslint-disable-line react-hooks/exhaustive-deps
   const [edit, setEdit] = useState(false);
   const [draft, setDraft] = useState<TrainConfig>(b.config);
   const [quiz, setQuiz] = useState<string | null>(null);
