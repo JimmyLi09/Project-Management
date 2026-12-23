@@ -471,3 +471,5 @@ textarea.in { width: 100%; min-height: 46px; resize: vertical }
 @media (max-width: 780px) {
   .case-score-row { grid-template-columns: minmax(0, 1fr) !important; }
 }
+/* REQ-094:路径页每一关「业务 | 管理模块」左右两栏,窄屏叠成一栏 */
+@media (max-width: 780px) { .side-cols { grid-template-columns: minmax(0, 1fr) !important; } }

@@ -19,6 +19,8 @@ import { posName } from '@/lib/pos085';
 import { AssessorsCard, ContentCard, ExitCard } from './Paths068';
 import { card, fieldL, td, th, trainAct, type Bundle } from './shared';
 import { BizModal, BizTools } from './Biz086';
+import { KbBlocks, LadderCard, SideFoot, SideMods } from './Ladder094';
+import { isSideStage } from '@/lib/ladder094';
 
 const rid = () => Math.random().toString(36).slice(2, 8);
 
@@ -182,10 +184,16 @@ function StepEditor({ st, gate, onChange, onRemove }: { st: TStep; gate: boolean
   );
 }
 
-function StageCard({ track, s, b, edit, onEdit, onQuiz }: { track: string; s: TStage; b: Bundle; edit: boolean; onEdit: (s: TStage) => void; onQuiz: (key: string) => void }) {
+function StageCard({ track, s, b, edit, onEdit, onQuiz, onData }: { track: string; s: TStage; b: Bundle; edit: boolean; onEdit: (s: TStage) => void; onQuiz: (key: string) => void; onData: (b: Bundle) => void }) {
   const { lang, t } = useLang();
+  /* REQ-094:业务的关 2 / 3-1 / 3-2 左右两栏 —— 左边业务(原来的学习步骤),右边同时修的管理模块;评估下面是 1 对 1 提问和案例 */
+  const side = track !== 'main' && isSideStage(s.id) && !!b.side?.[track]?.[s.id] ? s.id : null;
+  /* 通过线(原有的规则,只是写出来):测验的及格分、评分表的平均分和最低分、实操是带教人签核 */
+  const passLine = (st: TStep) => (st.kind === 'quiz' ? t(`${st.passScore ?? b.config.pass.quiz} 分及格`, `pass mark ${st.passScore ?? b.config.pass.quiz}`)
+    : st.kind === 'present' || st.kind === 'sim' ? t(`平均 ≥ ${b.config.pass.avg} 且没有一项低于 ${b.config.pass.min}`, `average ≥ ${b.config.pass.avg}, no item below ${b.config.pass.min}`)
+    : st.kind === 'task' ? t('带教人签核', 'mentor sign-off') : '');
   const key = (st: TStep) => `${track === 'main' ? s.id : `${track}.${s.id}`}.${st.id}`;
-  const line = (st: TStep) => {
+  const line = (st: TStep, gate = false) => {
     const k = key(st);
     const noq = b.warn.noquiz.includes(k), empty = b.warn.empty.includes(k);
     return (
@@ -195,12 +203,13 @@ function StageCard({ track, s, b, edit, onEdit, onQuiz }: { track: string; s: TS
         {noq && <span className="badge" data-testid="warn-noquiz" style={{ background: '#fdecea', color: '#98342b' }}>{t('还没出题', 'No questions yet')}</span>}
         {st.kind === 'doc' && Array.isArray(st.docIds) && st.docIds.length > 0 && <span style={{ color: 'var(--text2)' }} data-testid="doc-count">({t(`${st.docIds.length} 篇文档`, `${st.docIds.length} document(s)`)})</span>}
         {empty && <span className="badge" data-testid="warn-empty" style={{ background: '#fdecea', color: '#98342b' }}>{st.kind === 'doc' ? t('还没选文档', 'No documents chosen') : t('空板块', 'Empty section')}</span>}
+        {gate && passLine(st) && <span style={{ color: 'var(--text2)', fontSize: 11.5 }} data-testid="pass-line">· {passLine(st)}</span>}
         {st.kind === 'quiz' && b.me.quiz && <button className="btn-line sm" data-testid="quiz-maint" onClick={() => onQuiz(k)}>{t('维护题库', 'Maintain quiz')} ({b.quizInfo[k]?.n || 0})</button>}
       </div>
     );
   };
   return (
-    <div style={{ border: '1px solid var(--border)', borderRadius: 10, padding: '10px 12px', flex: 1, minWidth: 260 }}>
+    <div data-testid="stage-card" data-track={track} data-sid={s.id} style={{ border: '1px solid var(--border)', borderRadius: 10, padding: '10px 12px', flex: side ? '1 1 100%' : 1, minWidth: 260 }}>
       {edit ? (
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 6 }}>
           <input className="in sm" value={s.zh} onChange={(e) => onEdit({ ...s, zh: e.target.value })} style={{ flex: 1 }} />
@@ -213,12 +222,18 @@ function StageCard({ track, s, b, edit, onEdit, onQuiz }: { track: string; s: TS
           <span style={{ fontSize: 11.5, color: 'var(--text2)' }}>{t(`建议第 ${s.dueDay} 天`, `by day ${s.dueDay}`)} · {lang === 'zh' ? s.upZh : s.upEn || s.upZh}</span>
         </div>
       )}
-      <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text2)', marginTop: 4 }}>{t('学习步骤', 'Learning steps')}</div>
-      {edit ? s.steps.map((st, i) => <StepEditor key={st.id} st={st} gate={false} onChange={(x) => onEdit({ ...s, steps: s.steps.map((y, k) => (k === i ? x : y)) })} onRemove={() => onEdit({ ...s, steps: s.steps.filter((_, k) => k !== i) })} />) : s.steps.map(line)}
-      {edit && <button className="btn-line sm" onClick={() => onEdit({ ...s, steps: [...s.steps, { id: rid(), kind: 'doc', zh: '', en: '' }] })}>＋ {t('学习步骤', 'Learning step')}</button>}
-      <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text2)', marginTop: 6 }}>{t('过关评估', 'Assessment')}</div>
-      {edit ? s.gate.map((st, i) => <StepEditor key={st.id} st={st} gate onChange={(x) => onEdit({ ...s, gate: s.gate.map((y, k) => (k === i ? x : y)) })} onRemove={() => onEdit({ ...s, gate: s.gate.filter((_, k) => k !== i) })} />) : s.gate.map(line)}
+      <div className={side ? 'side-cols' : undefined} style={side ? { display: 'grid', gridTemplateColumns: 'minmax(0, 1.6fr) minmax(0, 1fr)', gap: 16 } : undefined}>
+        <div data-testid="stage-biz">
+          <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text2)', marginTop: 4 }}>{side ? t('业务 · 学习步骤', 'Service — learning steps') : t('学习步骤', 'Learning steps')}</div>
+          {edit ? s.steps.map((st, i) => <StepEditor key={st.id} st={st} gate={false} onChange={(x) => onEdit({ ...s, steps: s.steps.map((y, k) => (k === i ? x : y)) })} onRemove={() => onEdit({ ...s, steps: s.steps.filter((_, k) => k !== i) })} />) : s.steps.map((st) => line(st))}
+          {edit && <button className="btn-line sm" onClick={() => onEdit({ ...s, steps: [...s.steps, { id: rid(), kind: 'doc', zh: '', en: '' }] })}>＋ {t('学习步骤', 'Learning step')}</button>}
+        </div>
+        {side && <SideMods b={b} biz={track} sid={side} canEdit={b.me.admin && !edit} onData={onData} />}
+      </div>
+      <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text2)', marginTop: 6 }}>{side ? t('过关评估和通过线', 'Assessment and pass line') : t('过关评估', 'Assessment')}</div>
+      {edit ? s.gate.map((st, i) => <StepEditor key={st.id} st={st} gate onChange={(x) => onEdit({ ...s, gate: s.gate.map((y, k) => (k === i ? x : y)) })} onRemove={() => onEdit({ ...s, gate: s.gate.filter((_, k) => k !== i) })} />) : s.gate.map((st) => line(st, true))}
       {edit && <button className="btn-line sm" onClick={() => onEdit({ ...s, gate: [...s.gate, { id: rid(), kind: 'present', rubric: 'present', zh: '', en: '' }] })}>＋ {t('评估', 'Assessment')}</button>}
+      {side && <SideFoot b={b} biz={track} sid={side} />}
     </div>
   );
 }
@@ -263,7 +278,10 @@ export default function Paths({ b, onData, focus }: { b: Bundle; onData: (b: Bun
             `${docEmpty.length} “Reading” step(s) have no documents yet (${docEmpty.map((k) => bizLabel(k.split('.')[0], 'en')).join(', ')}) — they count as done. Pick the service → Edit → Documents.`)}</div>}
         </div>
       )}
-      <div className="panel" style={{ ...card, display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+      {/* REQ-094:晋级路线放在最上面;原来在页面最下面的晋级条件挪到它下面(内容和保存方式都没变) */}
+      <LadderCard b={b} onData={onData} />
+      <PromoCard b={b} admin={admin} save={save} focus={focus === 'promo'} />
+      <div className="panel" style={{ ...card, display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }} data-testid="path-tracks">
         <button className={`chip ${track === 'main' ? 'active' : ''}`} onClick={() => setTrack('main')} data-testid="path-main">{t('新人主线', 'Main track')}</button>
         {bizList(b.config.bizx || []).map((bz) => (
           <button key={bz.key} className={`chip ${track === bz.key ? 'active' : ''}`} onClick={() => setTrack(bz.key)} data-testid="path-biz" data-biz={bz.key}
@@ -280,8 +298,11 @@ export default function Paths({ b, onData, focus }: { b: Bundle; onData: (b: Bun
       </div>
       {admin && xbiz && !edit && <BizTools b={b} x={xbiz} onData={onData} onDeleted={() => setTrack('main')} />}
       {addBiz && <BizModal list={b.config.bizx || []} onClose={() => setAddBiz(false)} onDone={(nb, key) => { onData(nb); setAddBiz(false); setTrack(key); }} />}
+      {/* REQ-094:这个业务的关键节点和注意事项 —— 现读知识库(B、D 板块的文档;W 重点注意的条目),不另存 */}
+      {track !== 'main' && b.kbNodes?.[track] && <div className="panel" style={card} data-testid="path-kb"><KbBlocks b={b} biz={track} /></div>}
+      {track !== 'main' && !b.kbNodes?.[track] && xbiz && <div style={{ fontSize: 12, color: 'var(--text2)', padding: '0 4px' }} data-testid="path-kb-none">{t('这个业务是 PD / BD 后来加的,知识库里没有它的板块,所以这里不显示「关键节点」和「特别要注意」。', 'This service was added by PD / BD and has no sections in the knowledge base, so “Key checkpoints” and “Watch-outs” are not shown here.')}</div>}
       <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-        {stages.map((s, i) => <StageCard key={s.id} track={track} s={s} b={b} edit={edit} onQuiz={setQuiz} onEdit={(x) => setStages(stages.map((y, k) => (k === i ? x : y)))} />)}
+        {stages.map((s, i) => <StageCard key={s.id} track={track} s={s} b={b} edit={edit} onQuiz={setQuiz} onData={onData} onEdit={(x) => setStages(stages.map((y, k) => (k === i ? x : y)))} />)}
       </div>
       <div className="panel" style={card}>
         <div style={{ fontSize: 12, color: 'var(--text2)', lineHeight: 1.7 }}>
@@ -294,7 +315,6 @@ export default function Paths({ b, onData, focus }: { b: Bundle; onData: (b: Bun
       <ExitCard b={b} admin={admin} save={save} onQuiz={setQuiz} onData={onData} />
       <ContentCard b={b} admin={admin} save={save} />
       <AssessorsCard b={b} admin={admin} save={save} />
-      <PromoCard b={b} admin={admin} save={save} focus={focus === 'promo'} />
       {quiz && <QuizEditor stepKey={quiz} admin={admin} onClose={() => setQuiz(null)} onSaved={refresh} />}
     </div>
   );
@@ -357,7 +377,10 @@ function PromoCard({ b, admin, save, focus }: { b: Bundle; admin: boolean; save:
   const empty = (p: Promo) => !p.matrix.length && !p.mentees && !p.kpi && !p.manual.length;
   const upFrom = (from: string, p: Promo) => setPs((cur) => (cur.some((x) => x.from === from) ? cur.map((x) => (x.from === from ? p : x)) : [...cur, p]));
   const ref = React.useRef<HTMLDivElement>(null);
-  useEffect(() => { if (focus) ref.current?.scrollIntoView({ block: 'start' }); }, [focus]);
+  /* REQ-094:挪到晋级路线下面以后默认收起(上面那张表已经显示选中职位的条件);从能力矩阵「去填」过来、或者点了编辑,就展开 */
+  const [open, setOpen] = useState(!!focus);
+  useEffect(() => { if (focus) { setOpen(true); ref.current?.scrollIntoView({ block: 'start' }); } }, [focus]);
+  const shown = open || edit;
   /* 存的时候:这次新加、但一条条件都没填的不存(还是「还没填」) */
   const toSave = () => ps.filter((p) => b.config.promo.some((x) => x.from === p.from) || !empty(p));
   return (
@@ -366,13 +389,14 @@ function PromoCard({ b, admin, save, focus }: { b: Bundle; admin: boolean; save:
         <span className="panel-title">{t('晋级条件', 'Promotion criteria')}</span>
         <span style={{ fontSize: 11.5, color: 'var(--text2)' }}>{t('每个有「下一级」的职位一条(下一级在「能力矩阵 → 管理职位」里设)· 系统只显示哪些已满足,不自动晋级', 'One per position that has a next level (set under “Matrix → Manage positions”) · only shows what is met — never promotes automatically')}</span>
         <div style={{ flex: 1 }} />
-        {admin && !edit && <button className="btn-line sm" onClick={() => setEdit(true)} data-testid="promo-edit">✎ {t('编辑', 'Edit')}</button>}
+        {!edit && <button className="btn-line sm" data-testid="promo-toggle" onClick={() => setOpen(!open)}>{open ? t('收起', 'Hide') : t(`展开全部(${slots.length} 条)`, `Show all (${slots.length})`)}</button>}
+        {admin && !edit && <button className="btn-line sm" onClick={() => { setEdit(true); setOpen(true); }} data-testid="promo-edit">✎ {t('编辑', 'Edit')}</button>}
         {admin && edit && <>
           <button className="btn-line sm" onClick={() => setEdit(false)}>{t('取消', 'Cancel')}</button>
           <button className="btn-navy sm" data-testid="promo-save" onClick={async () => { if (await save('promo', toSave())) setEdit(false); }}>{t('保存', 'Save')}</button>
         </>}
       </div>
-      {slots.map((slot) => {
+      {shown && slots.map((slot) => {
         const found = ps.find((x) => x.from === slot.key);
         const p = found || blank(slot.key, slot.next!);
         const up = (_i: number, np: Promo) => upFrom(slot.key, np);
@@ -427,7 +451,7 @@ function PromoCard({ b, admin, save, focus }: { b: Bundle; admin: boolean; save:
         </div>
         );
       })}
-      {slots.length === 0 && <div style={{ padding: '14px 16px', fontSize: 12.5, color: 'var(--text2)' }}>{t('没有职位设了「下一级」。', 'No position has a next level.')}</div>}
+      {shown && slots.length === 0 && <div style={{ padding: '14px 16px', fontSize: 12.5, color: 'var(--text2)' }}>{t('没有职位设了「下一级」。', 'No position has a next level.')}</div>}
     </div>
   );
 }

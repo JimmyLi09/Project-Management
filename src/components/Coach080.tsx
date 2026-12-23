@@ -21,6 +21,7 @@ export interface CoachPerson {
   name: string; mentor: string; position: string; pmLevel: string; noviceStart: number | null; novice: boolean; manual: boolean; listed: boolean; canWrite: boolean;
   weeks: CoachWeek[]; tally: CoachTally; focus: { week: string; text: string } | null;
   ready: Ready & { remind: boolean }; stalls: (Stall & { remind: boolean })[];
+  asks?: { zh: string; en: string; at: { biz: string; sid: string }[] }[];   // REQ-094:1 对 1 固定提问
 }
 export interface CoachData {
   me: { name: string; admin: boolean; coach: boolean };

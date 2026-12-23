@@ -18,6 +18,7 @@ import { MyExtras } from './Extra087';
 import { PlanBlock, PlanNotice } from './Plan092';
 import { PersonMods } from './PersonMods091';
 import { MyReviews, PlaceRows } from './Place093';
+import { StageSide } from './Ladder094';
 import { KindTag, LvBadge, ScoreLine, StatusTag, dueText, fmtDay, stageLabel, stepStateText, trainAct, type Bundle } from './shared';
 
 export function StageGrid({ v, sel, onSel }: { v: PersonView; sel: string | null; onSel: (key: string) => void }) {
@@ -255,6 +256,8 @@ export function StageDetail({ v, s, b, readOnly, onData }: { v: PersonView; s: S
       ))}
       <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text2)', marginTop: 14 }}>{place ? t('定级结果(前面 4 步都完成后由带教人填)', 'Placement result (recorded by your mentor once the 4 steps above are done)') : t('过关评估(学习步骤全部做完才能约)', 'Assessment (once every learning step is done)')}</div>
       {s.gate.map(stepRow)}
+      {/* REQ-094:业务的关 2 / 3-1 / 3-2 —— 建议同时修的管理模块、1 对 1 会问的问题、案例题目;下面是这个业务在知识库里的关键节点和注意事项 */}
+      {s.track !== 'main' && <StageSide b={b} user={v.user} biz={s.track} sid={s.sid} onOpened={async () => { const r = await fetch('/api/train'); if (r.ok) onData(await r.json()); }} />}
       {peek && <DocPeek id={peek} onClose={async () => { setPeek(null); const r = await fetch('/api/train'); if (r.ok) onData(await r.json()); }} />}
       {quiz && <QuizModal stepKey={quiz} onClose={() => setQuiz(null)} onDone={onData} />}
     </div>

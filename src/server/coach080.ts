@@ -9,7 +9,9 @@
    带教人 = 能力矩阵里这个人的「带教人」(users.mentor);没有带教人、由 PD / BD 手动加进来的人,提醒发给加他的人。
    权限:看 —— PD / BD、带教人、本人;改 —— PD / BD、带教人;本人只读;其他人接口 403。 */
 import type Database from 'better-sqlite3';
-import { getProbation, trainUsers, type TUser } from './trainStore';
+import { getConfig, getProbation, trainUsers, viewOf, type TUser } from './trainStore';
+import { readSide } from './ladder094';
+import { asksFor, sideOf, type AskLine } from '@/lib/ladder094';
 import { TrainError, bad, deny } from './trainErr';
 import {
   DEFAULT_COACH_RULES, EMPTY_TALLY, TALLY_FIELDS, canSeeCoach, canWriteCoach, cleanWeek, focusOf, readiness, remindNow, stalls, validateCoachRules, weekOfMs,
@@ -117,8 +119,18 @@ export interface StallOut extends Stall { remind: boolean }
 export interface PersonOut {
   name: string; mentor: string; position: string; pmLevel: string; noviceStart: number | null; novice: boolean; manual: boolean; listed: boolean; canWrite: boolean;
   weeks: CoachWeek[]; tally: CoachTally; focus: { week: string; text: string } | null; ready: ReadyOut; stalls: StallOut[];
+  asks: AskLine[];   // REQ-094:1 对 1 固定提问(只给带教人、PD / BD 看的那几份;本人的那份是空的 —— 他在自己的关卡里看)
 }
-function personOut(d: Db, me: CoachMe, u: { name: string; mentor: string; position: string; pmLevel: string; noviceStart: number | null }, c: Coachee | undefined, rules: CoachRules, thisWeek: string): PersonOut {
+/* REQ-094:这个人现在正在走的关(已解锁、还没过)的 1 对 1 固定提问 —— 同一句只列一次。只是显示,不记分。
+   算不出来(比如这个人不在培训里)就是空的,不影响带教记录本身 */
+function asksOf(d: Db, name: string, now: number): AskLine[] {
+  try {
+    const cfg = getConfig(d);
+    const store = readSide(d);
+    return asksFor(viewOf(d, name, now, cfg).stages, (biz, sid) => sideOf(store, biz, sid));
+  } catch { return []; }
+}
+function personOut(d: Db, me: CoachMe, u: { name: string; mentor: string; position: string; pmLevel: string; noviceStart: number | null }, c: Coachee | undefined, rules: CoachRules, thisWeek: string, now?: number): PersonOut {
   const weeks = weeksOf(d, u.name);
   const rd = readiness(weeks, rules);
   /* 「可以放手」的提醒:达标了,还没点「知道了」,达标之后也没在能力矩阵改过这个人的等级 */
@@ -129,6 +141,7 @@ function personOut(d: Db, me: CoachMe, u: { name: string; mentor: string; positi
     weeks, tally: tallyOf(d, u.name, thisWeek), focus: focusOf(weeks, thisWeek),
     ready: { ...rd, remind },
     stalls: stalls(weeks, rules).map((s) => ({ ...s, remind: !acked(d, `stall.${s.line}`, u.name, s.ref) })),
+    asks: now == null ? [] : asksOf(d, u.name, now),
   };
 }
 
@@ -150,7 +163,7 @@ export function coachBundle(d: Db, user: { name: string; role: string }, now = D
   return {
     me: { name: me.name, admin: me.admin, coach },
     rules, week: thisWeek, now,
-    people: coach ? mineList.map((c) => personOut(d, me, c, c, rules, thisWeek)) : [],
+    people: coach ? mineList.map((c) => personOut(d, me, c, c, rules, thisWeek, now)) : [],
     mine: hasOwn && meRow ? personOut(d, me, meRow, list.find((c) => c.name === me.name), rules, thisWeek) : null,
     candidates,
   };
@@ -163,7 +176,7 @@ export function coachPerson(d: Db, user: { name: string; role: string }, target:
   const u = trainUsers(d).find((x) => x.name === target && !x.deleted);
   if (!u || !canSeeCoach(me, u)) throw deny('只能看自己带的人和自己的带教记录', 'You can only see coaching records for your own mentees and yourself');
   const rules = getCoachRules(d);
-  return { rules, week: weekOfMs(now), person: personOut(d, me, u, coachees(d).find((c) => c.name === target), rules, weekOfMs(now)) };
+  return { rules, week: weekOfMs(now), person: personOut(d, me, u, coachees(d).find((c) => c.name === target), rules, weekOfMs(now), canWriteCoach(me, u) ? now : undefined) };
 }
 
 /* ── 我的待办(带教人)── */

@@ -50,6 +50,11 @@ export default function KnowledgeView() {
   /* REQ-072:会议卡片(M2 / M3)的「重点注意」链接带 sub = 'watch:<业务>' 进来,直接到那个业务的重点注意 */
   const watchBiz = view.sub?.startsWith('watch:') && isBiz(view.sub.slice(6)) ? (view.sub.slice(6) as KbBiz) : null;
   useEffect(() => { if (watchBiz) { setBiz(watchBiz); setSec(WATCH_SEC); setOpenId(null); setTab('docs'); } }, [watchBiz]);
+  /* REQ-094:培训的「路径与评分表」里「知识库里还没有 → 去录入」带 sub = 'sec:<业务>:<板块>' 进来,直接到那个业务的那个板块 */
+  const secLink = view.sub?.startsWith('sec:') ? view.sub.slice(4).split(':') : null;
+  const secBiz = secLink && isBiz(secLink[0]) ? (secLink[0] as KbBiz) : null;
+  const secKey = secBiz && KB_SECS.some((x) => x.key === secLink![1]) ? (secLink![1] as KbSec) : null;
+  useEffect(() => { if (secBiz && secKey) { setBiz(secBiz); setSec(secKey); setOpenId(null); setTab('docs'); } }, [secBiz, secKey]);
 
   const load = React.useCallback(async () => {
     invalidateKbCache();   // 文档变了,资料卡 / 工作流那边的「相关文档」要跟着更新
