@@ -26,7 +26,7 @@ const { getDb, createUser, insertProject, saveProject, listProjects, insertKpiRu
 const K = await import('../../server/kpi070.ts');
 const {
   KqError, MATRIX_070, MIG_070, MIG_070_PREV, act070, bundle070, cardOpen, closingAt, ensure070, getSwitches, listCards, migratePromo070, noviceSet,
-  projectCards, rename070, scopeOf, since070, teamMetrics070, todos070,
+  projectCards, rename070, salesOwnFb, scopeOf, since070, teamMetrics070, todos070,
 } = K;
 const { getConfig, setNoviceStart, setPmLevel, setLevel } = await import('../../server/trainStore.ts');
 type Project = import('../types.ts').Project;
@@ -132,7 +132,9 @@ test('验收:KPI 看板谁能看 —— PD / BD(含 FW)看全部;PM、Sales 默�
   assert.deepEqual(getSwitches(d), { pmOwn: false, salesAll: false });
 });
 
-test('验收:开关打开后,用 PM 的账号只能看到自己一行;Sales 看全部;两个开关各管各的', () => {
+/* REQ-090(JM 1222)改了这一条:Sales 不看 KPI 看板 —— 原来断言「Sales 的开关打开后看全部」,现在 Sales 一律 403;
+   「Sales 看全部」这个开关去掉了(存着的值不删、不再读、也改不动),只剩「PM 看自己的」一个开关。 */
+test('验收:开关打开后,用 PM 的账号只能看到自己一行;Sales 一律进不了(REQ-090)', () => {
   run(PD, { op: 'switches', switches: { pmOwn: true, salesAll: false } });
   const k = view(KEN);
   assert.deepEqual([k.rows.map((r) => r.name), k.me.scope, k.me.admin], [['Ken'], 'own', false]);
@@ -142,10 +144,10 @@ test('验收:开关打开后,用 PM 的账号只能看到自己一行;Sales 看�
   assert.equal(status(() => view(DYLAN)), 403);
   run(BD, { op: 'switches', switches: { pmOwn: false, salesAll: true } });
   assert.equal(status(() => view(KEN)), 403);
-  const s = view(SALLY);
-  assert.deepEqual([s.rows.map((r) => r.name).sort(), s.me.scope, s.me.admin], [['Jason', 'Ken'], 'all', false]);
-  assert.deepEqual([s.firstPass.length, s.cards.length], [0, 0], '制作一次通过率、评分卡不给 Sales');
-  run(PD, { op: 'switches', switches: { pmOwn: true, salesAll: true } });
+  assert.equal(status(() => view(SALLY)), 403, 'REQ-090:旧页面带着 salesAll: true 发过来也打不开');
+  assert.deepEqual(getSwitches(d), { pmOwn: false, salesAll: false }, '存着的 salesAll 原样(这里本来就是关的)');
+  run(PD, { op: 'switches', switches: { pmOwn: true } });
+  assert.deepEqual([scopeOf(KEN, getSwitches(d)), scopeOf(SALLY, getSwitches(d))], ['own', null]);
 });
 
 test('质量分按原因:Ken 有一轮标了「PM 交代有误」→ 修改轮数那一项 20 分;Jason 没有 → 100 分。去掉以后 Ken 的质量分上升', () => {
@@ -243,7 +245,8 @@ test('Sales 每季度对每个 PM 的反馈:只有 Sales 填;3 个问题 + 1 –
   assert.deepEqual(pd.salesFb.map((x) => [x.pm, x.by, x.score, x.t[1]]), [['Ken', 'Sally', 5, '客户表扬过一次']]);
   assert.equal(pd.rows.find((r) => r.name === 'Ken')!.total, before, '不计入质量分');
   assert.equal(view(KEN).salesFb.length, 0);
-  assert.equal(view(SALLY).salesFb.length, 1);
+  assert.equal(status(() => view(SALLY)), 403, 'REQ-090:Sales 进不了看板');
+  assert.deepEqual(salesOwnFb(d, SALLY, NOW).mine.map((x) => [x.pm, x.score]), [['Ken', 5]], 'REQ-090:自己填过的从「我的待办」读回来');
 });
 
 test('季度评估:系统给建议,结果由 PD / BD 手动选(PM、Sales 403);每月的改进项 PD / BD 记,PM 看得到自己的', () => {
@@ -267,7 +270,7 @@ test('季度评估:系统给建议,结果由 PD / BD 手动选(PM、Sales 403);�
   run(PD, { op: 'monthly', month, pm: 'Jason', item: 'Jason 的改进项' });
   assert.deepEqual(view(KEN).monthly.map((m) => [m.month, m.item]), [[month, '交代修改时写清角度编号']]);
   assert.equal(view(PD).monthly.length, 2);
-  assert.equal(view(SALLY).monthly.length, 0);
+  assert.equal(status(() => view(SALLY)), 403, 'REQ-090:Sales 进不了看板,改进项自然也拿不到(原来断言的是拿到 0 条)');
 });
 
 test('新人期不算质量分;晋级三条件里的能力矩阵用「新人培训 → 晋级条件」那一套', () => {

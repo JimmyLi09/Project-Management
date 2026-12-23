@@ -256,7 +256,7 @@ export function AssessorsCard({ b, admin, save }: { b: Bundle; admin: boolean; s
   const [d, setD] = useState<Assessors>(cur);
   const people = b.users.filter((u) => u.role !== 'viewer');
   const rows: [keyof Assessors, string, string][] = [
-    ['mentors', t('带教人', 'Mentors'), t('空着 = PD / BD、Senior PM / PM Director 都可以被指定为带教人', 'Empty = PD / BD and Senior PM / PM Director can all be assigned as mentors')],
+    ['mentors', t('带教人', 'Mentors'), t('空着 = PD / BD、Senior Project Manager / Project Director 都可以被指定为带教人', 'Empty = PD / BD and Senior Project Manager / Project Director can all be assigned as mentors')],
     ['case', t('综合案例演练的评审', 'Integrated case assessors'), t(`空着 = 任意 ${b.config.exit.case.reviewers} 位 PD / BD;填了 = 名单里每个人都要打分`, `Empty = any ${b.config.exit.case.reviewers} of PD / BD; filled = everyone on the list must score`)],
     ['retro', t('实战复盘的评审', 'Retrospective assessors'), t('空着 = 学员的带教人或 PD / BD;填了 = 名单里任意一位', 'Empty = the learner\'s mentor or PD / BD; filled = any one person on the list')],
   ];

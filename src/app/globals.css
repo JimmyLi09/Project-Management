@@ -244,6 +244,13 @@ textarea.in { width: 100%; min-height: 46px; resize: vertical }
 .detail-tab { padding: 14px 16px; font-size: 13.5px; font-weight: 600; color: var(--text2); border-bottom: 2.5px solid transparent; margin-bottom: -1px }
 .detail-tab:hover { color: var(--navy900) }
 .detail-tab.active { color: var(--navy900); border-color: var(--navy900) }
+/* REQ-090 「PM 成长」顶上那一排页签(知识库 / 培训 / 团队培训规划 / KPI) */
+.growth-tabs { display: flex; gap: 6px; margin: 0 0 16px; padding: 5px; background: var(--card); border: 1px solid var(--border); border-radius: 12px; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none }
+.growth-tabs::-webkit-scrollbar { display: none }
+.growth-tab { flex: 0 0 auto; height: 36px; padding: 0 16px; border-radius: 8px; font-size: 13.5px; font-weight: 600; color: var(--text2); white-space: nowrap }
+.growth-tab:hover { background: var(--row-line2); color: var(--navy900) }
+.growth-tab.active { background: var(--navy900); color: #fff }
+@media print { .growth-tabs { display: none } }
 
 /* ── conflict / info toast ──────────────────────────────── */
 .toast {

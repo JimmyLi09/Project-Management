@@ -4,9 +4,10 @@
      kq_sales_fb   Sales 每季度对每个 PM 的反馈(评估会的材料,不计入质量分)
      kq_reviews    季度评估的结果(PD / BD 手动选;suggested = 当时系统给的建议)
      kq_monthly    每月一对一定的 1 个改进项
-     app_settings  req070Since(上线时间,毫秒)、kpi070(两个开关:PM 看自己一行、Sales 看全部;默认都关)
-   谁能看质量分:PD / BD(含 FW)看全部;Sales 看全部、PM 只看自己一行 —— 这两条各有一个开关,默认关
+     app_settings  req070Since(上线时间,毫秒)、kpi070(开关:PM 看自己一行,默认关;salesAll 是 REQ-090 之前的「Sales 看全部」,值留着、不再读)
+   谁能看质量分:PD / BD(含 FW)看全部;PM 只看自己一行 —— 有一个开关,默认关
    (JM 1130:REQ-063 时定过 KPI 看板只给 PD / BD,这次做成开关,PD / BD 自己决定什么时候开)。
+   REQ-090(JM 1222):Sales 不看 KPI(接口 403);季度反馈照填,在「我的待办」里,只读得回自己填过的(salesOwnFb)。
    JM 评分、Sales 的反馈、季度评估结果只有 PD / BD 看得到。
    另:上线时一次性把「新人培训 → 晋级条件」里能力矩阵那几条换成 REQ-070 的数字(JM 1130 定),改之前整库备份,
    原来的存在 meta 里,报告写到 data/migrations。 */
@@ -65,7 +66,8 @@ export function noviceSet(d: Db): Set<string> {
 export type Scope = 'all' | 'own' | null;
 export function scopeOf(me: Identity, sw: Switches): Scope {
   if (isFull(me)) return 'all';
-  if (me.role === 'sales') return sw.salesAll ? 'all' : null;
+  /* REQ-090(JM 1222):Sales 不看 KPI 看板。「Sales 看全部」存着的值不删,只是不再读(季度反馈在「我的待办」里填,见 salesOwnFb) */
+  if (me.role === 'sales') return null;
   if (me.role === 'pm') return sw.pmOwn ? 'own' : null;
   return null;
 }
@@ -138,7 +140,8 @@ function rowsFor(d: Db, period: Period, now: number, names?: string[]): { rows: 
 export function bundle070(d: Db, me: Identity, o: { from?: string; to?: string; now: number }) {
   const sw = getSwitches(d);
   const scope = scopeOf(me, sw);
-  if (!scope) throw deny(me.role === 'pm' || me.role === 'sales' ? 'KPI 看板还没有对你的角色开放（PD / BD 可以在规则设置里打开）' : '只有 PD / BD 能看 KPI 看板', me.role === 'pm' || me.role === 'sales' ? 'The KPI board is not open to your role yet (PD / BD can switch it on in Rules)' : 'Only PD / BD can open the KPI board');
+  if (!scope) throw deny(me.role === 'pm' ? 'KPI 还没有对 PM 开放（PD / BD 可以在规则设置里打开）' : me.role === 'sales' ? 'Sales 不看 KPI 看板；季度反馈在「我的待办」里填' : '只有 PD / BD 能看 KPI 看板',
+    me.role === 'pm' ? 'KPI is not open to PMs yet (PD / BD can switch it on in Rules)' : me.role === 'sales' ? 'The KPI board is not available to Sales; fill in the quarterly feedback under My Tasks' : 'Only PD / BD can open the KPI board');
   const today = localDay(new Date(o.now));
   const cur = quarterOf(today);
   const period: Period = isDay(o.from) && isDay(o.to) && o.from <= o.to ? { from: o.from, to: o.to } : { from: cur.from, to: cur.to };
@@ -162,12 +165,35 @@ export function bundle070(d: Db, me: Identity, o: { from?: string; to?: string; 
     firstPass: admin ? firstPassMonths(projects, today, 6) : [],
     /* 评分卡:PD / BD 看全部(JM 评分只有他们看);PM 只看自己的自评 */
     cards: admin ? cards.map((c) => ({ ...c, projectName: pid.get(c.project) || '' })) : cards.filter((c) => c.kind === 'pm' && c.grp === me.name).map((c) => ({ ...c, projectName: pid.get(c.project) || '' })),
-    salesFb: admin ? listSalesFb(d, quarter) : me.role === 'sales' ? listSalesFb(d, quarter).filter((x) => x.by === me.name) : [],
+    salesFb: admin ? listSalesFb(d, quarter) : [],
     monthly: admin ? listMonthly(d).filter((m) => names.has(m.pm)).slice(0, 200) : scope === 'own' ? listMonthly(d, me.name).slice(0, 12) : [],
     /* 深圳的组(评分卡上显示组名;REQ-069 的分组) */
     groups: admin ? getTpRules(d).groups.map((g) => ({ id: g.id, zh: g.zh, en: g.en })) : [],
-    /* 在用的 PM 名单:PD / BD(定季度评估、记改进项)和 Sales(填反馈)要用;PM 自己不给(只看自己一行) */
-    pms: admin || me.role === 'sales' ? trainUsers(d).filter((u) => u.role === 'pm' && !u.deleted && !u.disabled).map((u) => u.name) : [],
+    /* 在用的 PM 名单:PD / BD(定季度评估、记改进项)要用;PM 自己不给(只看自己一行) */
+    pms: admin ? activePms(d) : [],
+  };
+}
+
+const activePms = (d: Db) => trainUsers(d).filter((u) => u.role === 'pm' && !u.deleted && !u.disabled).map((u) => u.name);
+/* 上一个季度(已经结束、而且是上线之后结束的)的 key;不是 = '' */
+function prevQuarterKey(d: Db, today: string): string {
+  const cur = quarterOf(today);
+  const prevEnd = new Date(`${cur.from}T00:00:00Z`); prevEnd.setUTCDate(0);
+  const prev = prevEnd.toISOString().slice(0, 10);
+  const since = since070(d);
+  return since && prev >= localDay(new Date(since)) ? qKey(prev) : '';
+}
+
+/* REQ-090:Sales 不再进 KPI 看板,季度反馈在「我的待办」里填。这里给他读回自己填过的:
+   quarters = 现在可以填的季度(上个季度 —— 要提醒的那个,和本季度);pms = 在用的 PM;mine = 他自己填过的(只有自己的)。
+   没有任何分数(质量分、积分、别人的反馈都不在里面)。只给 Sales,其他角色 403。 */
+export function salesOwnFb(d: Db, me: Identity, now: number): { quarters: string[]; pms: string[]; mine: SalesFb[] } {
+  if (me.role !== 'sales') throw deny('这张反馈由 Sales 填', 'This feedback is filled in by Sales');
+  const today = localDay(new Date(now));
+  return {
+    quarters: [prevQuarterKey(d, today), qKey(today)].filter(Boolean),
+    pms: activePms(d),
+    mine: listSalesFb(d).filter((x) => x.by === me.name).slice(-200),
   };
 }
 
@@ -254,12 +280,12 @@ export function act070(d: Db, me: Identity, b: Body, now: number): unknown {
         ON CONFLICT(month, pm) DO UPDATE SET item = excluded.item, by = excluded.by, at = excluded.at`).run(month, pm, item, me.name, now);
       return null;
     }
-    /* 两个开关:PM 看自己一行、Sales 看全部 */
+    /* 开关:PM 看自己一行。REQ-090:「Sales 看全部」去掉了 —— 不再要求带这个值,存着的原样留着(不删、不改、不读) */
     case 'switches': {
-      if (!admin) throw deny('只有 PD / BD 能改谁能看 KPI 看板', 'Only PD / BD can change who can open the KPI board');
+      if (!admin) throw deny('只有 PD / BD 能改谁能看 KPI', 'Only PD / BD can change who can see KPI');
       const v = (b.switches || {}) as Partial<Switches>;
-      if (typeof v.pmOwn !== 'boolean' || typeof v.salesAll !== 'boolean') throw bad('开关的值不对', 'Invalid switch values');
-      saveSwitches(d, { pmOwn: v.pmOwn, salesAll: v.salesAll });
+      if (typeof v.pmOwn !== 'boolean') throw bad('开关的值不对', 'Invalid switch values');
+      saveSwitches(d, { pmOwn: v.pmOwn, salesAll: getSwitches(d).salesAll });
       return null;
     }
     default:
@@ -304,13 +330,10 @@ export function todos070(d: Db, me: Identity, now: number): Todo070[] {
   }
   if (me.role === 'sales') {
     /* 上一个季度(已经结束、而且是上线之后结束的):还没填反馈的 PM */
-    const cur = quarterOf(today);
-    const prevEnd = new Date(`${cur.from}T00:00:00Z`); prevEnd.setUTCDate(0);
-    const prev = prevEnd.toISOString().slice(0, 10);
-    if (prev >= localDay(new Date(since))) {
-      const quarter = qKey(prev);
+    const quarter = prevQuarterKey(d, today);
+    if (quarter) {
       const done = new Set(listSalesFb(d, quarter).filter((x) => x.by === me.name).map((x) => x.pm));
-      const left = trainUsers(d).filter((u) => u.role === 'pm' && !u.deleted && !u.disabled && !done.has(u.name)).map((u) => u.name);
+      const left = activePms(d).filter((n) => !done.has(n));
       if (left.length) out.push({ type: 'salesFb', quarter, n: left.length, names: left });
     }
   }

@@ -177,7 +177,7 @@ export function CardsLink() {
     <button data-testid="kb-cards-link" onClick={() => setView({ name: 'training', sub: 'cards' })}
       style={{ display: 'flex', gap: 10, alignItems: 'center', width: '100%', textAlign: 'left', padding: '10px 18px', borderTop: '1px solid var(--row-line)', background: '#fdf8ee', fontSize: 13 }}>
       <span style={{ fontWeight: 700, color: '#8a5a08' }}>{t('情境卡', 'Scenario cards')}</span>
-      <span style={{ color: 'var(--text2)', flex: 1 }}>{t('客户面前常见的情况：怎么解释 + 两个方案。在「新人培训 → 情境卡」里。', 'Common situations in front of the client: how to explain + two options. Under Training → Scenario cards.')}</span>
+      <span style={{ color: 'var(--text2)', flex: 1 }}>{t('客户面前常见的情况：怎么解释 + 两个方案。在「PM 成长 → 培训 → 情境卡」里。', 'Common situations in front of the client: how to explain + two options. Under PM Growth → Training → Scenario cards.')}</span>
       <span style={{ color: '#8a5a08', whiteSpace: 'nowrap' }}>{t('去看', 'Open')} →</span>
     </button>
   );

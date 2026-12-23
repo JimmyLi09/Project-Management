@@ -44,6 +44,8 @@ import TrainingView from './views/TrainingView';
 import TeamTrainView from './views/TeamTrainView';
 import KpiView from './views/KpiView';
 import KpiLimited from './views/Kpi070';
+import GrowthTabs from './GrowthTabs';
+import { growthTabs, growthView, inGrowth } from '@/lib/growth090';
 import ProjectDetail from './views/ProjectDetail';
 import AvFlow, { stepOf } from './views/AvFlow';
 
@@ -84,10 +86,11 @@ const PAGE_META: Record<string, { title: [string, string]; sub: [string, string]
   ledstudio: { title: ['LED 方案配置', 'LED Configuration'], sub: ['LED 词条 · 公式引擎 · 箱体拼接与线路出图', 'LED fields · formula engine · cabinet layout & wiring drawing'] },
   finance: { title: ['收款看板', 'Collections'], sub: ['开票与收款全局视图 · 逾期预警 · 可导出', 'Invoicing & payment across projects · overdue alerts · exportable'] },
   users: { title: ['用户与权限', 'Users & permissions'], sub: ['账号、角色与访问权限 · 只有 PD / BD 可以修改', 'Accounts, roles and access · PD / BD only'] },
-  knowledge: { title: ['运营中心 · 知识库', 'Knowledge Base'], sub: ['公司制度 / SOP / 培训资料 —— 可编辑、留版本、可导入导出', 'Company policies, SOPs and training material — versioned, importable and exportable'] },
-  training: { title: ['新人培训', 'Training'], sub: ['分阶段过关 · 带教人评估 · 能力矩阵(教材来自知识库)', 'Staged induction · mentor assessments · competency matrix — material lives in the knowledge base'] },
-  teamtrain: { title: ['团队培训规划', 'Team training plan'], sub: ['深圳制作团队 · 新加坡 PM 团队:要求 → 计划 → 进展 → 每月反馈', 'Shenzhen production · Singapore PMs: requests → plan → progress → monthly feedback'] },
-  kpi: { title: ['KPI 看板', 'KPI Board'], sub: ['每月看 3 个数 · 项目分值(量)和质量分(质,5 个指标按原因算)· 可点开看每一分怎么来的', 'Three monthly numbers · project score (volume) and quality score (5 cause-based indicators) — click through to see how each score is derived'] },
+  knowledge: { title: ['PM 成长 · 知识库', 'PM Growth · Knowledge base'], sub: ['公司制度 / SOP / 培训资料 —— 可编辑、留版本、可导入导出', 'Company policies, SOPs and training material — versioned, importable and exportable'] },
+  training: { title: ['PM 成长 · 培训', 'PM Growth · Training'], sub: ['分阶段过关 · 带教人评估 · 能力矩阵(教材来自知识库)', 'Staged induction · mentor assessments · competency matrix — material lives in the knowledge base'] },
+  teamtrain: { title: ['PM 成长 · 团队培训规划', 'PM Growth · Team training plan'], sub: ['深圳制作团队 · 新加坡 PM 团队:要求 → 计划 → 进展 → 每月反馈', 'Shenzhen production · Singapore PMs: requests → plan → progress → monthly feedback'] },
+  mykpi: { title: ['PM 成长 · 我的 KPI', 'PM Growth · My KPI'], sub: ['只有你自己的质量分 · 5 个指标按原因算 · 可点开看每一分怎么来的', 'Your own quality score only · 5 cause-based indicators — click through to see how each score is derived'] },
+  kpi: { title: ['PM 成长 · KPI 看板', 'PM Growth · KPI Board'], sub: ['每月看 3 个数 · 项目分值(量)和质量分(质,5 个指标按原因算)· 可点开看每一分怎么来的', 'Three monthly numbers · project score (volume) and quality score (5 cause-based indicators) — click through to see how each score is derived'] },
   rules: { title: ['规则设置', 'Rules'], sub: ['积分规则:按业务分档、可改、留版本(来源《项目积分算法》)', 'Points rules: tiers per service, editable, versioned'] },
   templates: { title: ['模板管理', 'Templates'], sub: ['编辑生产排期与信息清单模板(仅影响之后新建的项目)', 'Edit schedule & checklist templates (affects new projects only)'] },
 };
@@ -129,8 +132,17 @@ function Shell() {
   }
 
   const isProject = view.name === 'project';
+  /* REQ-090:「PM 成长」里的页(知识库 / 培训 / 团队培训规划 / KPI 看板 / 我的 KPI)。growth.tab = 实际亮哪个页签;
+     KPI 两页能不能看由 growthView 判:PD / BD 看板;PM 看「我的 KPI」(开关开着);Sales 和其他人没有权限 */
+  const growth = inGrowth(view.name) ? growthView(view.name, me, kpiScope) : null;
   /* 合并页的标题随标签变(成本核算 / 报价审批、历史案例 / 价格库) */
-  const meta = (view.name === 'avcostquote' && view.sub === 'quote' && PAGE_META.avcostquote_quote)
+  /* REQ-090:「PM 成长」里的页,标题 = PM 成长 · 页签的名字(PD / BD 的培训叫「培训管理」),副标题还是那一页原来的 */
+  const growthMeta = growth && PAGE_META[growth.tab] ? (() => {
+    const tab = growthTabs(me, kpiScope).find((x) => x.view === growth.tab);
+    return tab ? { title: [`PM 成长 · ${tab.zh}`, `PM Growth · ${tab.en}`] as [string, string], sub: PAGE_META[growth.tab].sub } : PAGE_META[growth.tab];
+  })() : null;
+  const meta = growthMeta
+    || (view.name === 'avcostquote' && view.sub === 'quote' && PAGE_META.avcostquote_quote)
     || (view.name === 'avlibrary' && view.sub === 'prices' && PAGE_META.avlibrary_prices)
     || (view.name === 'avlibrary' && view.sub === 'prjconst' && PAGE_META.avlibrary_prjconst)
     || PAGE_META[view.name] || PAGE_META.overview;
@@ -144,7 +156,7 @@ function Shell() {
   };
   const moduleOf = (n: View['name']): PermModule | undefined => (AV_VIEWS.includes(n) ? 'avcost' : VIEW_MODULE[n]);
   /* REQ-070:KPI 看板对 PM / Sales 不走权限表的「统计」模块,走它自己的开关(kpiScope) */
-  const allowed = (n: View['name']) => { if (n === 'kpi' && !isFull(me)) return !!kpiScope; const m = moduleOf(n); return !m || canSeeModule(me, m); };
+  const allowed = (n: View['name']) => { if (n === 'kpi' || n === 'mykpi') return isFull(me) || growthView(n, me, kpiScope).ok; const m = moduleOf(n); return !m || canSeeModule(me, m); };
   const navItem = (name: typeof view.name, icon: string, label: string, badge?: number) => (allowed(name) ? (
     <button className={`side-item ${view.name === name ? 'active' : ''}`} onClick={() => go(name)} data-testid={`nav-${name}`}>
       <Icon name={icon} size={17} />
@@ -241,11 +253,11 @@ function Shell() {
           </div>}
           {(isFull(me) || me.role === 'finance') && navItem('finance', 'trending', t('收款看板', 'Collections'), financeAlertCount)}
           {isFull(me) && navItem('users', 'settings', t('用户与权限', 'Users & permissions'))}
-          {navItem('knowledge', 'book', t('知识库', 'Knowledge'))}
-          {navItem('training', 'check', t('新人培训', 'Training'))}
-          {navItem('teamtrain', 'layers', t('团队培训规划', 'Team training'))}
-          {/* REQ-070:PD / BD 一直有;PM(看自己一行)、Sales(看全部)要 PD / BD 在规则设置里把开关打开才有 */}
-          {(isFull(me) || !!kpiScope) && navItem('kpi', 'target', t('KPI 看板', 'KPI Board'))}
+          {/* REQ-090:知识库 / 新人培训 / 团队培训规划 / KPI 看板四项合成「PM 成长」一项,进去以后顶上一排页签(GrowthTabs) */}
+          <button className={`side-item ${growth ? 'active' : ''}`} onClick={() => go('growth')} data-testid="nav-growth">
+            <Icon name="book" size={17} />
+            <span className="grow">{t('PM 成长', 'PM Growth')}</span>
+          </button>
           {isFull(me) && navItem('rules', 'settings', t('规则设置', 'Rules'))}
           {isFull(me) && navItem('templates', 'layers', t('模板管理', 'Templates'))}
         </nav>
@@ -359,13 +371,18 @@ function Shell() {
 
         <section className="content">
           <div className="content-inner">
+            {growth && <GrowthTabs active={growth.ok ? growth.tab : null} />}
             {!allowed(view.name) || (view.name === 'users' && !isFull(me)) ? (
               <div className="panel" style={{ padding: 28 }} data-testid="no-access">
                 <b>{t('没有权限', 'No access')}</b>
                 <div style={{ fontSize: 13, color: 'var(--text2)', marginTop: 6 }}>
                   {view.name === 'users'
                     ? t('「用户与权限」只有 PD / BD 可以打开。', '"Users & permissions" is for PD / BD only.')
-                    : t('你的角色看不到这个模块（权限表由 PD / BD 设置）。', 'Your role can’t see this module (PD / BD set the permission table).')}
+                    : growth && me.role === 'pm'
+                      ? t('「我的 KPI」还没有对 PM 开放（PD / BD 可以在「规则设置 · KPI 规则」里打开）。', '“My KPI” is not open to PMs yet (PD / BD can switch it on under Rules · KPI rules).')
+                      : growth
+                        ? t('KPI 看板只有 PD / BD 可以打开。', 'The KPI board is for PD / BD only.')
+                        : t('你的角色看不到这个模块（权限表由 PD / BD 设置）。', 'Your role can’t see this module (PD / BD set the permission table).')}
                 </div>
               </div>
             ) : <>
@@ -397,10 +414,11 @@ function Shell() {
             {view.name === 'avprices' && <AvPricesView />}
             {view.name === 'finance' && <FinanceView />}
             {view.name === 'users' && <UsersView />}
-            {view.name === 'knowledge' && <KnowledgeView />}
-            {view.name === 'training' && <TrainingView />}
-            {view.name === 'teamtrain' && <TeamTrainView />}
-            {view.name === 'kpi' && (isFull(me) ? <KpiView /> : <KpiLimited />)}
+            {growth?.tab === 'knowledge' && <KnowledgeView />}
+            {growth?.tab === 'training' && <TrainingView />}
+            {growth?.tab === 'teamtrain' && <TeamTrainView />}
+            {growth?.tab === 'kpi' && <KpiView />}
+            {growth?.tab === 'mykpi' && <KpiLimited />}
             {view.name === 'rules' && <RulesView />}
             {view.name === 'templates' && <TemplatesView />}
             {view.name === 'project' && <ProjectDetail />}

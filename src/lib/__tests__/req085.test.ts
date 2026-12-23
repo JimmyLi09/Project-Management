@@ -12,6 +12,8 @@
    ⑩ 文案中英两套;⑪ 回退脚本在测试库跑一遍。
    测试数据:有已归档项目的已删除账号(Gone,还带着职位级别)、已停用的账号(Off)、职位级别为空的 PM(Dylan)、
    不是 PM 角色但已经有带教人的人(Mia)、还没进名单的非 PM 账号(Eric)。 */
+/* REQ-090(JM 1222)改了这里断言的职位名字:PM → Project Manager、Senior PM → Senior Project Manager、PM Director → Project Director
+   (只是显示名,key、区间、下一级、可当带教人都没变;「不能改名 / 不能删 / 不能重名」的规则没变,报错里的名字跟着变)。 */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -108,7 +110,7 @@ test('验收 ① · 升级只做一件事:职位清单里加 Engineer。只做�
   const cfg0 = JSON.stringify(d.prepare("SELECT key, value FROM tr_config WHERE key <> 'positions' ORDER BY key").all());
   assert.equal(ensure085(d, NOW), true);
   const list = getPositions(d);
-  assert.deepEqual(list.map((p) => p.name), ['Project Coordinator', 'PM', 'Senior PM', 'PM Director', 'Engineer'], '下拉 5 个,多了 Engineer');
+  assert.deepEqual(list.map((p) => p.name), ['Project Coordinator', 'Project Manager', 'Senior Project Manager', 'Project Director', 'Engineer'], '下拉 5 个,多了 Engineer');
   assert.deepEqual(list.slice(0, 4), BUILTIN_POSITIONS, '原来 4 个:key、名字、可当带教人、下一级都是出厂的');
   assert.deepEqual(list[4], { ...ENGINEER }, 'Engineer:不可当带教人、没有下一级');
   assert.equal(currentKpiRules(NOW).bands.engineer, undefined, 'Engineer 的区间空着');
@@ -165,16 +167,16 @@ test('职位清单的检查(纯计算):改名、删除、重名、长度、下�
   const base = () => prev.map((p) => ({ ...p }));
   const bad = (list: unknown, re: RegExp) => { const m = msg(() => cleanPositions(list, prev)); assert.match(m, re, m); two(m); };
   /* 验收 ⑤:原来的 4 个不能改名、不能删 */
-  bad(base().map((p) => (p.key === 'pm' ? { ...p, name: 'Project Manager' } : p)), /「PM」是原来的职位,不能改名/);
-  bad(base().filter((p) => p.key !== 'director'), /「PM Director」是原来的职位,不能删/);
+  bad(base().map((p) => (p.key === 'pm' ? { ...p, name: 'PM' } : p)), /「Project Manager」是原来的职位,不能改名/);
+  bad(base().filter((p) => p.key !== 'director'), /「Project Director」是原来的职位,不能删/);
   /* 原来的 4 个:可当带教人、下一级可以改 */
   const r1 = cleanPositions(base().map((p) => (p.key === 'pm' ? { ...p, mentor: true, next: 'director' } : p)), prev);
-  assert.deepEqual(r1.list.find((p) => p.key === 'pm'), { key: 'pm', name: 'PM', mentor: true, next: 'director', builtin: true });
+  assert.deepEqual(r1.list.find((p) => p.key === 'pm'), { key: 'pm', name: 'Project Manager', mentor: true, next: 'director', builtin: true });
   /* 新职位:名称必填、不能重名(不分大小写、全半角)、最多 40 个字;自己加的可以改名 */
   const add = (name: string, extra: Partial<Position> = {}) => [...base(), { key: 'pabc1234', name, mentor: false, next: '', builtin: false, ...extra }];
   bad(add('  '), /职位名称要填/);
   bad(add('engineer'), /已经有「Engineer」这个职位了,不能重名/);
-  bad(add('ＰＭ'), /已经有「PM」这个职位了/);
+  bad(add('Ｐｒｏｊｅｃｔ　Ｍａｎａｇｅｒ'), /已经有「Project Manager」这个职位了/);
   bad(add('x'.repeat(41)), /职位名称最多 40 个字/);
   assert.equal(cleanPositions(add('x'.repeat(40)), prev).list.length, 6);
   const withSe = cleanPositions(add('Senior Engineer'), prev).list;
@@ -201,7 +203,7 @@ test('职位清单的检查(纯计算):改名、删除、重名、长度、下�
   /* 读库:坏了、缺了都补成能用的 */
   assert.deepEqual(normPositions(null), defaultPositions());
   assert.deepEqual(normPositions([{ key: 'pm', name: '乱改', mentor: true, next: 'gone' }, { key: 'engineer', name: 'Engineer', next: 'engineer' }, { key: 'x', name: '' }, { key: 'BAD' }]).map((p) => [p.key, p.name, p.mentor, p.next]),
-    [['coord', 'Project Coordinator', false, 'pm'], ['pm', 'PM', true, ''], ['senior', 'Senior PM', true, 'director'], ['director', 'PM Director', true, ''], ['engineer', 'Engineer', false, '']]);
+    [['coord', 'Project Coordinator', false, 'pm'], ['pm', 'Project Manager', true, ''], ['senior', 'Senior Project Manager', true, 'director'], ['director', 'Project Director', true, ''], ['engineer', 'Engineer', false, '']]);
   assert.match(newPosKey(['pxxxxxxx'], () => 0.123456789), /^p[a-z0-9]{7}$/);
   assert.equal(canMentorBy(prev, { role: 'member', pmLevel: 'senior' }), true, '按职位判断,不再限 PM 角色');
   assert.equal(canMentorBy(prev, { role: 'member', pmLevel: 'engineer' }), false);
@@ -226,7 +228,7 @@ test('验收 ② · 加「Senior Engineer」,Engineer 填区间 30 – 60、下�
   body.bands[SE] = null;
   assert.equal(status(() => run(PD, { op: 'positions', ...body })), 200);
   const list = getPositions(d);
-  assert.deepEqual(list.map((p) => p.name), ['Project Coordinator', 'PM', 'Senior PM', 'PM Director', 'Engineer', 'Senior Engineer']);
+  assert.deepEqual(list.map((p) => p.name), ['Project Coordinator', 'Project Manager', 'Senior Project Manager', 'Project Director', 'Engineer', 'Senior Engineer']);
   assert.equal(list.find((p) => p.key === 'engineer')!.next, SE);
   /* 只存一份:就是 KPI 规则里的 bands */
   const vs = kpiRuleVersions();
@@ -419,7 +421,7 @@ test('验收 ⑤ · 接口:原来的 4 个不能改名、不能删;有人在用�
     assert.equal(snap(), s0, '被拒的保存什么都没写');
   };
   tryIt(posBody().list.map((p) => (p.key === 'coord' ? { ...p, name: 'Coordinator' } : p)), /「Project Coordinator」是原来的职位,不能改名/);
-  tryIt(posBody().list.filter((p) => p.key !== 'senior'), /「Senior PM」是原来的职位,不能删/);
+  tryIt(posBody().list.filter((p) => p.key !== 'senior'), /「Senior Project Manager」是原来的职位,不能删/);
   /* Engineer 有 Dylan 在用 */
   tryIt(posBody().list.filter((p) => p.key !== 'engineer'), /「Engineer」还有 1 人在用\(Dylan\),不能删。先把他们的职位级别改成别的/);
   /* Senior Engineer 是 Engineer 的下一级 */
@@ -555,7 +557,7 @@ test('KPI 看板(REQ-070):有职位级别的人按他的职位显示区间和上
   const pE = proj('Eric'); const pS = proj('Skye'); const pM = proj('Mia');
   for (const p of [pE, pS, pM]) { p.packages[0].revisions = [{ id: `r${p.id}`, v: 2, src: 'client', date: TODAY, note: 'x', by: 'PD', at: NOW, status: 'collecting', causes: ['client'] } as never]; saveProject(p); }
   const v = bundle070(d, PD as never, { now: NOW }) as { rows: { name: string; role: string; level: string; quarter: { points: number; band: string; lo: number | null; hi: number | null; label: string }; promo: { next: string | null; need: number | null } }[]; positions: { key: string; name: string; next: string }[] };
-  assert.deepEqual(v.positions.map((p) => p.name), ['Project Coordinator', 'PM', 'Senior PM', 'PM Director', 'Engineer', 'Senior Engineer']);
+  assert.deepEqual(v.positions.map((p) => p.name), ['Project Coordinator', 'Project Manager', 'Senior Project Manager', 'Project Director', 'Engineer', 'Senior Engineer']);
   assert.equal(v.positions.find((p) => p.key === 'engineer')!.next, SE);
   const row = (n: string) => v.rows.find((r) => r.name === n)!;
   /* Eric:member 角色、Engineer —— 以前不认(不是 PM 角色),现在按 Engineer 的区间 30 – 60 */
@@ -662,11 +664,11 @@ test('验收 ⑪ · 回退脚本在测试库跑一遍:新职位没有了,用过�
   /* 回退后重新上线:升级再加一次 Engineer(positions 这一行又没有了) */
   const c2 = new Database(copy);
   assert.equal(ensure085(c2 as never, NOW), true);
-  assert.deepEqual(getPositions(c2 as never).map((p) => p.name), ['Project Coordinator', 'PM', 'Senior PM', 'PM Director', 'Engineer']);
+  assert.deepEqual(getPositions(c2 as never).map((p) => p.name), ['Project Coordinator', 'Project Manager', 'Senior Project Manager', 'Project Director', 'Engineer']);
   c2.close();
 });
 
 test('文案:职位的名字(posName)—— 原来 4 个的英文名不变;清单里没有的 key 显示成空', () => {
   const list = getPositions(d);
-  assert.deepEqual(['coord', 'pm', 'senior', 'director', 'engineer', SE, 'ghost', ''].map((k) => posName(list, k)), ['Project Coordinator', 'PM', 'Senior PM', 'PM Director', 'Engineer', 'Senior Engineer', '', '']);
+  assert.deepEqual(['coord', 'pm', 'senior', 'director', 'engineer', SE, 'ghost', ''].map((k) => posName(list, k)), ['Project Coordinator', 'Project Manager', 'Senior Project Manager', 'Project Director', 'Engineer', 'Senior Engineer', '', '']);
 });
