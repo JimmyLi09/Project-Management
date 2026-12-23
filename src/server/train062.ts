@@ -38,7 +38,10 @@ import type { Project, User } from '@/lib/types';
 
 import { TrainError, bad, deny } from './trainErr';
 import { OPS_068, act068, reviewerUsers } from './train068';
-import { OPS_091, act091, modUsed, waiveLog } from './mods091';
+import { OPS_091, act091, modUsed, openModFor, waiveLog } from './mods091';
+import { OPS_092, act092, canOf, openPlan, pastPlans, planNote, planSrc, plannedUsers, viewPlan } from './plan092';
+import { lateRows, type PlanView } from '@/lib/plan092';
+import type { ExtraItem } from '@/lib/extra087';
 import { CASE_KEY, RETRO_KEY, caseReviewers, probAlerts, redactKeys, retroReviewers } from '@/lib/train068';
 import { G_BANK_KEY } from '@/lib/train068cfg';
 import { bankCounts, kbTitles, listPanel } from './trainStore';
@@ -115,7 +118,9 @@ export function bundle(user: Pick<User, 'name' | 'role'>, now = Date.now()) {
   const myView = view(me.name);
   const mine = myView.stages.length ? myView : null;
   /* 带的人(PD / BD:所有在培训里的人) */
-  const learners = people.filter((u) => u.name !== me.name && visible.has(u.name) && (u.noviceStart != null || u.mentor || (d.prepare('SELECT 1 FROM tr_tracks WHERE user = ?').get(u.name))));
+  /* REQ-092:有个人计划的人(现在的或历史的)也算 —— 已转正、没有带教人的 PM,PD / BD 给他建了计划以后就出现在这里 */
+  const planned = plannedUsers(d);
+  const learners = people.filter((u) => u.name !== me.name && visible.has(u.name) && (u.noviceStart != null || u.mentor || planned.has(u.name) || (d.prepare('SELECT 1 FROM tr_tracks WHERE user = ?').get(u.name))));
   const views = learners.map((u) => view(u.name));
   const reviewable = views.filter((v) => canReview(me, v.user));
   /* 待我评估 */
@@ -175,7 +180,20 @@ export function bundle(user: Pick<User, 'name' | 'role'>, now = Date.now()) {
   /* REQ-087:额外培训内容 —— 我能管的人的(PD / BD:名单里所有人;带教人:带的人)、我自己的。
      超过建议完成日期的单独放 extraLate(「超过建议时间」里多几行),原来的 overdue 一个字段不动。停用 / 删除的人不在 views 里,不再提醒 */
   const extras = extrasOf(d, reviewable.map((v) => v.user), today);
-  const overdue = views.filter((v) => canReview(me, v.user)).flatMap((v) => v.stages.filter((s) => s.overdueDays > 0).map((s) => ({ user: v.user, stage: s.key, track: s.track, sid: s.sid, title: { zh: s.def.zh, en: s.def.en }, days: s.overdueDays, due: s.due })));
+  /* REQ-092:个人计划 —— 我能管的人的(现在的那一份 + 历史)、我自己的(只读)。别人的不发。
+     定稿的计划里落后的项单独放 planLate(「超过建议时间」里多几行);排进计划的关由 planLate 那一行代表,不在 overdue 里重复 */
+  const myExtras = extrasOf(d, [me.name], today);
+  const srcFor = (v: PersonView, ex: ExtraItem[]) => planSrc(d, cfg, v, ex.filter((x) => x.user === v.user).map((x) => ({ id: x.id, text: x.text, due: x.due, done: x.status === 'done' })));
+  const plansOf = (v: PersonView, ex: ExtraItem[], admin: boolean, mentor: boolean): { cur: PlanView | null; past: PlanView[] } => {
+    const cur = openPlan(d, v.user), past = pastPlans(d, v.user);
+    if (!cur && !past.length) return { cur: null, past: [] };
+    const src = srcFor(v, ex);
+    return { cur: cur ? viewPlan(d, cur, src, canOf(cur, admin, mentor, src.novice), now) : null, past: past.map((p) => viewPlan(d, p, src, canOf(p, false, false, false), now)) };
+  };
+  const plans = Object.fromEntries(reviewable.map((v) => [v.user, plansOf(v, extras, me.admin, true)]));
+  const myPlan = plansOf(myView, myExtras, me.admin, false);
+  const planLate = Object.values(plans).flatMap((p) => (p.cur && p.cur.status === 'active' ? lateRows(p.cur) : []));
+  const overdue = views.filter((v) => canReview(me, v.user)).flatMap((v) => v.stages.filter((s) => s.overdueDays > 0 && s.planWeek == null).map((s) => ({ user: v.user, stage: s.key, track: s.track, sid: s.sid, title: { zh: s.def.zh, en: s.def.en }, days: s.overdueDays, due: s.due })));
 
   /* 能力矩阵 */
   const lc = ledCounts(projects);
@@ -245,7 +263,11 @@ export function bundle(user: Pick<User, 'name' | 'role'>, now = Date.now()) {
     probation: me.admin ? probAlerts(views) : [],
     extras,
     extraLate: lateOf(extras),
-    myExtras: extrasOf(d, [me.name], today),
+    myExtras,
+    plans, myPlan, planLate,            // REQ-092
+    /* REQ-092:能力矩阵里、还不在「在培训里的人」里的人 —— PD / BD 可以直接给他建计划(只给 PD / BD) */
+    planable: me.admin ? people.filter((u) => u.name !== me.name && !learners.some((x) => x.name === u.name)).map((u) => u.name) : [],
+    planNote: planNote(d, me.name),     // REQ-092:我的计划定稿了 / 被改动了,还没点「知道了」
     exitQueue: exitQ.filter((x) => me.admin || x.names.includes(me.name) || x.user === me.name),
     quizInfo: me.admin ? qi : {},
     warn,
@@ -619,6 +641,23 @@ export function act(user: Pick<User, 'name' | 'role'>, b: Body, now = Date.now()
           me, canReview: (w) => canReview(me, w),
           inTraining: (w) => { const u = all.find((x) => x.name === w); return !!u && !u.disabled && !u.deleted && inTraining(d, u); },
           viewOf: (w) => viewOf(d, w, now, cfg).exit?.mods || [],
+        }, op, b, now);
+        break;
+      }
+      if (OPS_092.has(op)) {   // REQ-092:个人计划(建草稿、排、定稿、挪、结束)。不 reconcile:计划不改过关、级别
+        const all = trainUsers(d);
+        const today = localDay(new Date(now));
+        result = act092(d, {
+          me, canReview: (w) => canReview(me, w),
+          /* 能力矩阵里的人都可以有计划(已转正、没有带教人的 PM 也行;那种只有 PD / BD 能建) */
+          inTraining: (w) => matrixPeople(d, all).some((x) => x.name === w),
+          src: (w) => planSrc(d, cfg, viewOf(d, w, now, cfg), extrasOf(d, [w], today).map((x) => ({ id: x.id, text: x.text, due: x.due, done: x.status === 'done' }))),
+          openMod: (w, mod) => openModFor(d, w, mod, me.name, now),
+          /* 「排进个人计划 = 进名单」:和 PD / BD 在技能模块页上把他加进名单是同一份数据(课程清单里的 participants) */
+          enroll: (w, course) => {
+            const list = getConfig(d).courses;
+            if (list.some((c) => c.id === course && !c.participants.includes(w))) setConfigPart(d, 'courses', list.map((c) => (c.id === course ? { ...c, participants: [...c.participants, w] } : c)), me.name, now);
+          },
         }, op, b, now);
         break;
       }

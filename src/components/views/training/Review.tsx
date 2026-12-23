@@ -11,6 +11,7 @@ import { ASSIST, LEVELS, TRAIN_BIZ, TRAIN_BIZ_KEYS, bizLabel, stageNo } from '@/
 import type { ProbAlert } from '@/lib/train068';
 import Markdown from '../../Markdown';
 import { StageDetail, StageGrid, PersonHeader } from './Mine';
+import { PlanBlock, PlanLateRows } from './Plan092';
 import { NoviceBoard, RubricXForm } from './Exit068';
 import { CheckForm, PersonMods } from './PersonMods091';
 import { CoachPeek } from '../../Coach080';
@@ -33,7 +34,7 @@ function ProbationRow({ a, run }: { a: ProbAlert; run: (body: Record<string, unk
     <div data-testid="prob-row" data-user={a.user} style={{ padding: '12px 18px', borderTop: '1px solid var(--row-line)' }}>
       <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
         <b style={{ fontSize: 13.5 }}>{a.user}</b>
-        <span style={{ fontSize: 12.5 }}>{t(`第 ${a.week} 周 · 入职 ${fmtDay(a.start)}${a.mentor ? ` · 带教人 ${a.mentor}` : ''}`, `Week ${a.week} · started ${fmtDay(a.start)}${a.mentor ? ` · mentor ${a.mentor}` : ''}`)}</span>
+        <span style={{ fontSize: 12.5 }} data-testid="prob-weeks" data-weeks={a.weeks} data-plan={a.byPlan ? '1' : '0'}>{t(`第 ${a.week} 周 / 共 ${a.weeks} 周${a.byPlan ? '(个人计划)' : ''} · 入职 ${fmtDay(a.start)}${a.mentor ? ` · 带教人 ${a.mentor}` : ''}`, `Week ${a.week} of ${a.weeks}${a.byPlan ? ' (personal plan)' : ''} · started ${fmtDay(a.start)}${a.mentor ? ` · mentor ${a.mentor}` : ''}`)}</span>
         <span className="badge" style={{ background: '#fdecea', color: '#98342b' }}>{a.extendedTo ? t(`延长到 ${fmtDay(a.extendedTo)} 也过了 ${a.days} 天`, `${a.days}d past the extension to ${fmtDay(a.extendedTo)}`) : t(`超过新人期 ${a.days} 天还没出关`, `${a.days}d past the induction, not yet through`)}</span>
         <div style={{ flex: 1 }} />
         <button className="btn-line sm" data-testid="prob-extend" onClick={() => setMode(mode === 'extend' ? '' : 'extend')}>{t('延长', 'Extend')}</button>
@@ -112,6 +113,7 @@ export default function Review({ b, onData }: { b: Bundle; onData: (b: Bundle) =
   const [newBiz, setNewBiz] = useState('');
   const [addBiz, setAddBiz] = useState(false);   // REQ-086
   const [addOpen, setAddOpen] = useState(false);   // REQ-085:添加人员
+  const [planFor, setPlanFor] = useState('');      // REQ-092:给一个还不在下面名单里的人建计划(只有 PD / BD)
   const run = async (body: Record<string, unknown>) => {
     const r = await trainAct(body);
     if (!r.ok) { setToast(r.error); return false; }
@@ -130,7 +132,7 @@ export default function Review({ b, onData }: { b: Bundle; onData: (b: Bundle) =
       {b.me.admin && b.probation.length > 0 && (
         <div className="panel clip" data-testid="prob-list">
           <div className="panel-head" style={{ flexWrap: 'wrap', gap: 8, justifyContent: 'flex-start' }}>
-            <span className="panel-title">{t(`到第 ${b.config.exit.weeks} 周还没出关`, `Not through by week ${b.config.exit.weeks}`)} ({b.probation.length})</span>
+            <span className="panel-title">{t('学习期到了还没出关', 'Learning period over, not through yet')} ({b.probation.length})</span>
             <span style={{ fontSize: 11.5, color: 'var(--text2)' }}>{t('由 PD / BD 决定延长还是结束试用', 'PD / BD decide whether to extend or end the probation')}</span>
           </div>
           {b.probation.map((a) => <ProbationRow key={a.user} a={a} run={run} />)}
@@ -209,8 +211,8 @@ export default function Review({ b, onData }: { b: Bundle; onData: (b: Bundle) =
       </div>
 
       <div className="panel clip" data-testid="overdue-list">
-        <div className="panel-head"><span className="panel-title">{t('超过建议时间', 'Past the suggested date')} ({b.overdue.length + (b.extraLate || []).length})</span><span style={{ fontSize: 11.5, color: 'var(--text2)' }}>{t('只提醒,不自动判不通过;学员在「我的培训」里也看得到', 'A reminder only — nothing fails automatically; learners see it in My training too')}</span></div>
-        {b.overdue.length === 0 && !(b.extraLate || []).length && <div style={{ padding: 18, fontSize: 12.5, color: 'var(--text2)' }}>{t('没有超时的关。', 'Nothing overdue.')}</div>}
+        <div className="panel-head"><span className="panel-title">{t('超过建议时间', 'Past the suggested date')} ({b.overdue.length + (b.extraLate || []).length + (b.planLate || []).length})</span><span style={{ fontSize: 11.5, color: 'var(--text2)' }}>{t('只提醒,不自动判不通过;学员在「我的培训」里也看得到', 'A reminder only — nothing fails automatically; learners see it in My training too')}</span></div>
+        {b.overdue.length === 0 && !(b.extraLate || []).length && !(b.planLate || []).length && <div style={{ padding: 18, fontSize: 12.5, color: 'var(--text2)' }}>{t('没有超时的关。', 'Nothing overdue.')}</div>}
         {b.overdue.map((o) => (
           <div key={o.user + o.stage} data-testid="overdue-row" style={{ display: 'flex', gap: 10, padding: '10px 18px', borderTop: '1px solid var(--row-line)', fontSize: 13, alignItems: 'center' }}>
             <b>{o.user}</b><span>{lang === 'zh' ? `关 ${stageNo(o.sid)} · ${o.title.zh}` : `Stage ${stageNo(o.sid)} · ${o.title.en || o.title.zh}`}{o.track !== 'main' ? ` · ${bizLabel(o.track, lang)}` : ''}</span>
@@ -228,6 +230,8 @@ export default function Review({ b, onData }: { b: Bundle; onData: (b: Bundle) =
             <span className="badge" style={{ background: '#fdecea', color: '#98342b' }}>{t(`已超 ${o.days} 天`, `${o.days} days late`)}</span>
           </div>
         ))}
+        {/* REQ-092:定稿的个人计划里落后的项(那一周已经过了还没完成;只提醒) */}
+        <PlanLateRows b={b} onOpen={(u) => { setWho(u); setSel(null); }} />
       </div>
 
       <div className="panel clip">
@@ -239,8 +243,16 @@ export default function Review({ b, onData }: { b: Bundle; onData: (b: Bundle) =
           ))}
           {/* REQ-085:这一排最后的「+ 添加」—— 把一个已有的账号加进培训名单(只有 PD / BD) */}
           {b.me.admin && <button className="chip" data-testid="add-open" style={{ borderStyle: 'dashed' }} onClick={() => setAddOpen(true)}>＋ {t('添加', 'Add')}</button>}
+          {/* REQ-092:已转正、没有带教人的 PM 不在这一排 —— PD / BD 从这里选他、给他建个人计划;建了以后他就出现在这一排 */}
+          {b.me.admin && (b.planable || []).length > 0 && (
+            <select className="in sm" value={planFor} data-testid="plan-other" onChange={(e) => setPlanFor(e.target.value)} style={{ marginLeft: 'auto' }}>
+              <option value="">{t('给不在这一排的人建个人计划…', 'Create a personal plan for someone not listed…')}</option>
+              {b.planable.map((n) => <option key={n} value={n}>{n}</option>)}
+            </select>
+          )}
         </div>
       </div>
+      {planFor && !b.people.some((p) => p.user === planFor) && <PlanBlock user={planFor} data={undefined} b={b} run={async (body) => { const ok = await run(body); if (ok) { setWho(planFor); setSel(null); setPlanFor(''); } return ok; }} />}
       {addBiz && <BizModal list={b.config.bizx || []} onClose={() => setAddBiz(false)} onDone={(nb, key) => { onData(nb); setAddBiz(false); setNewBiz(key); }} />}
       {person && (
         <>
@@ -259,6 +271,8 @@ export default function Review({ b, onData }: { b: Bundle; onData: (b: Bundle) =
             {/* REQ-080:评审时看这个人每周带教的 4 张趋势图(只有带教人、PD / BD 拿得到数据) */}
             <CoachPeek user={person.user} />
           </div>
+          {/* REQ-092:这个人的个人计划(按周)。带教人 / PD / BD 建草稿、排;定稿只有 PD / BD。REQ-096 做完后搬进成长档案 */}
+          <PlanBlock user={person.user} data={b.plans?.[person.user]} b={b} run={run} />
           {/* REQ-087:只给这个人加的额外培训内容(不影响过关) */}
           <ExtraBlock b={b} user={person.user} onData={onData} />
           {person.novice

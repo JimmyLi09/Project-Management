@@ -10,6 +10,7 @@ import {
 import type { ProbAlert } from '@/lib/train068';
 import type { ExtraItem, ExtraLate } from '@/lib/extra087';
 import type { ModView, ModWaive } from '@/lib/mods091';
+import type { PlanLate, PlanView } from '@/lib/plan092';
 
 export interface TUserLite { name: string; role: string; pmLevel?: string; eligible: boolean }
 /* REQ-085:职位清单。key、名字谁都有;可当带教人、下一级、区间、谁在用、晋级条件填了没有只给 PD / BD(「管理职位」用) */
@@ -38,6 +39,12 @@ export interface Bundle {
   extras: ExtraItem[];
   extraLate: ExtraLate[];
   myExtras: ExtraItem[];
+  /* REQ-092 个人计划:我能管的人的(现在的那一份 + 历史)、我自己的(只读)、定稿的计划里落后的项、我的计划定稿 / 被改动还没点「知道了」的那一条 */
+  plans: Record<string, { cur: PlanView | null; past: PlanView[] }>;
+  myPlan: { cur: PlanView | null; past: PlanView[] };
+  planLate: PlanLate[];
+  planable: string[];   // 能力矩阵里、还不在「在培训里的人」里的人:PD / BD 可以直接给他建计划(别人拿到的是空的)
+  planNote: { plan: number; kind: 'final' | 'changed'; at: number; by: string; changes: { zh: string; en: string }[] } | null;
   exitQueue: { user: string; id: number; kind: string; scored: string[]; need: number; mode: string; names: string[] }[];
   quizInfo: QuizInfo;
   warn: { noquiz: string[]; empty: string[] };
@@ -76,6 +83,10 @@ export async function trainAct(body: Record<string, unknown>): Promise<{ ok: tru
 }
 
 export const fmtDay = (ms: number | null | undefined) => (ms ? new Date(ms).toLocaleDateString() : '—');
+/* 关卡格子上的「建议完成时间」。REQ-092:排进定稿的个人计划的关 = 排的那一周的周末(due 是下周一 0 点,显示成周日);其余照旧 */
+export const dueLabel = (s: Pick<StageView, 'due' | 'planWeek'>, t: (zh: string, en: string) => string) =>
+  (!s.due ? '' : s.planWeek != null ? t(`建议第 ${s.planWeek} 周末(${fmtDay(s.due - 1)})`, `by end of week ${s.planWeek} (${fmtDay(s.due - 1)})`) : `${t('建议', 'by')} ${fmtDay(s.due)}`);
+export const dueText = (s: Pick<StageView, 'due' | 'planWeek'>, t: (zh: string, en: string) => string) => { const x = dueLabel(s, t); return x ? ` · ${x}` : ''; };
 
 export function LvBadge({ v, small }: { v: number; small?: boolean }) {
   const { lang } = useLang();

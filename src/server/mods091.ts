@@ -46,6 +46,12 @@ export function ensure091(d: Db) {
   `);
 }
 
+/* 给一个人开一个模块(已经开着的不动;取消过的重新开)。「开模块」和 REQ-092 个人计划定稿时用的是同一个动作 */
+export function openModFor(d: Db, who: string, mod: string, by: string, now: number) {
+  d.prepare('INSERT INTO tr_mod_open (user, mod, by, at) VALUES (?, ?, ?, ?) ON CONFLICT(user, mod) DO UPDATE SET by = excluded.by, at = excluded.at, off_at = NULL, off_by = \'\' WHERE tr_mod_open.off_at IS NOT NULL')
+    .run(who, mod, by, now);
+}
+
 /* ── 模块库 ── */
 export function readMods(d: Db): MMod[] {
   const r = d.prepare('SELECT value FROM tr_config WHERE key = ?').get(MODS_CFG_KEY) as { value: string } | undefined;
@@ -134,8 +140,7 @@ export function act091(d: Db, c: Ctx091, op: string, b: Body, now: number): unkn
       if (!c.inTraining(who)) throw bad('这个人不在培训名单里', 'This person is not on the training list');
       const v = c.viewOf(who).find((x) => x.id === def.id);
       if (v?.required) throw bad('这个模块新人期的人本来就要修，不用开', 'Everyone in the induction takes this module already');
-      d.prepare('INSERT INTO tr_mod_open (user, mod, by, at) VALUES (?, ?, ?, ?) ON CONFLICT(user, mod) DO UPDATE SET by = excluded.by, at = excluded.at, off_at = NULL, off_by = \'\' WHERE tr_mod_open.off_at IS NOT NULL')
-        .run(who, def.id, c.me.name, now);
+      openModFor(d, who, def.id, c.me.name, now);
       return { ok: true };
     }
     case 'modClose': {

@@ -25,7 +25,7 @@ export type ProbStatus = 'extended' | 'confirmed' | 'ended';
 export interface Probation { status: ProbStatus; at: number; by: string; until: number | null; note: string }
 export interface ExamAttempt { id: number; startedAt: number; dueAt: number; doneAt: number | null; right: number | null; total: number; score: number | null; passed: boolean | null; late: boolean }
 export interface PanelScore { assess: number; reviewer: string; scores: { s: number; c: string }[]; comment: string; at: number }
-export interface ExitData { probation: Probation | null; exams: ExamAttempt[]; panel: PanelScore[]; bank: Record<string, number>; mods?: PersonMods }   // mods:REQ-091 这个人的管理模块(开了哪些、过关检查、出关前提算不算满足)
+export interface ExitData { probation: Probation | null; exams: ExamAttempt[]; panel: PanelScore[]; bank: Record<string, number>; mods?: PersonMods; plan?: { start: number; weeks: number } | null }   // mods:REQ-091 这个人的管理模块(开了哪些、过关检查、出关前提算不算满足)
 export const EMPTY_EXIT: ExitData = { probation: null, exams: [], panel: [], bank: {} };
 
 export type ExitStatus = 'none' | 'novice' | 'confirmed' | 'ended';
@@ -36,6 +36,7 @@ export interface ModuleView { id: string; zh: string; en: string; state: 'todo' 
 export interface ExitView {
   status: ExitStatus;
   week: number; weeks: number; due: number | null; overdueDays: number; extendedTo: number | null; probation: Probation | null;
+  byPlan?: boolean;                  // REQ-092:周数和「第几周」来自这个人定稿的个人计划(没有 = 统一的默认学习期)
   rotation: RotRow[]; aware: number;
   modules: ModuleView[];             // 实操任务(原 3 个必修模块)
   mods: ModView[];                   // REQ-091:管理模块在这个人那里的状态(模块库里每一个)
@@ -121,10 +122,14 @@ export function exitChecks(v: Pick<PersonView, 'levels' | 'selected'>, core: Cor
 export function exitView(cfg: TrainConfig, d: Pick<TrainData, 'noviceStart' | 'assess'>, v: PersonView, x: ExitData, now: number): ExitView {
   const prob = x.probation;
   const status: ExitStatus = d.noviceStart == null ? 'none' : prob?.status === 'confirmed' ? 'confirmed' : prob?.status === 'ended' ? 'ended' : 'novice';
-  const weeks = cfg.exit.weeks;
-  const week = d.noviceStart == null ? 0 : Math.max(1, Math.floor((now - d.noviceStart) / (7 * DAY)) + 1);
+  /* REQ-092:有定稿的个人计划的新人 —— 学习期 = 计划的周数,从计划第 1 周的周一算;没有计划的照旧(入职那天起、统一的周数)。
+     已转正 / 试用结束的人不看计划(他后来的计划和新人期无关)。「延长」照旧:延到哪天就按哪天提醒。 */
+  const plan = status === 'novice' && x.plan ? x.plan : null;
+  const weeks = plan ? plan.weeks : cfg.exit.weeks;
+  const from = plan ? plan.start : d.noviceStart;
+  const week = from == null ? 0 : Math.max(1, Math.floor((now - from) / (7 * DAY)) + 1);
   const extendedTo = prob?.status === 'extended' && prob.until ? prob.until : null;
-  const due = d.noviceStart == null ? null : extendedTo ?? d.noviceStart + weeks * 7 * DAY;
+  const due = from == null ? null : extendedTo ?? from + weeks * 7 * DAY;
   const overdueDays = status === 'novice' && due != null && now > due ? Math.floor((now - due) / DAY) + 1 : 0;
 
   const hist = (key: string) => d.assess.filter((a) => a.key === key).sort((a, b) => a.at - b.at || a.id - b.id);
@@ -162,7 +167,7 @@ export function exitView(cfg: TrainConfig, d: Pick<TrainData, 'noviceStart' | 'a
   const retroBooked = retroHist[retroHist.length - 1]?.status === 'booked' ? retroHist[retroHist.length - 1] : null;
   const caseState = itemOf(caseHist, unlocked), retroState = itemOf(retroHist, unlocked);
   return {
-    status, week, weeks, due, overdueDays, extendedTo, probation: prob,
+    status, week, weeks, due, overdueDays, extendedTo, probation: prob, ...(plan ? { byPlan: true } : {}),
     rotation, aware, modules, mods, waive: pm.waive, checks, unlocked,
     exam: { state: examState, history: examHist, attempts: x.exams, running, short },
     caseItem: { state: caseState, history: caseHist, booked: caseBooked, scored: caseBooked ? x.panel.filter((p) => p.assess === caseBooked.id).map((p) => p.reviewer) : [] },
@@ -186,9 +191,9 @@ export const biSplit = (text: string): Bi => { const i = text.indexOf(' | '); re
 export const biJoin = (zh: string, en: string) => (!en || en === zh ? zh : `${zh} | ${en}`);
 
 /* 第 N 周还没出关:提醒 PD / BD */
-export interface ProbAlert { user: string; mentor: string; start: number; due: number; days: number; week: number; extendedTo: number | null; checks: ExitCheck[] }
+export interface ProbAlert { user: string; mentor: string; start: number; due: number; days: number; week: number; weeks: number; byPlan: boolean; extendedTo: number | null; checks: ExitCheck[] }   // weeks / byPlan:REQ-092 这个人自己的学习期
 export function probAlerts(views: PersonView[]): ProbAlert[] {
   return views.filter((v) => v.exit && v.exit.status === 'novice' && v.exit.overdueDays > 0 && v.noviceStart != null && v.exit.due != null)
-    .map((v) => ({ user: v.user, mentor: v.mentor, start: v.noviceStart as number, due: v.exit!.due as number, days: v.exit!.overdueDays, week: v.exit!.week, extendedTo: v.exit!.extendedTo, checks: v.exit!.checks }))
+    .map((v) => ({ user: v.user, mentor: v.mentor, start: v.noviceStart as number, due: v.exit!.due as number, days: v.exit!.overdueDays, week: v.exit!.week, weeks: v.exit!.weeks, byPlan: !!v.exit!.byPlan, extendedTo: v.exit!.extendedTo, checks: v.exit!.checks }))
     .sort((a, b) => b.days - a.days);
 }

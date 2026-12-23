@@ -29,6 +29,7 @@ import { ensure082, rename082 } from './card082';
 import { ensure087, rename087 } from './extra087';
 import { migrate090 } from './req090';
 import { ensure091, migrate091, rename091 } from './mods091';
+import { ensure092, rename092 } from './plan092';
 import { DEFAULT_MODULES } from '@/lib/train068cfg';
 import { migrateMaker077, stampProjectMakers } from './maker077';
 import { APPROVE_058, apply058, LEGACY_058, MIG_058, plan058, report058, SYN_KEY as SYN_KEY_058 } from '@/lib/mig058';
@@ -1106,6 +1107,8 @@ function migrateSchema(d: Database.Database) {
   ensure087(d);
   /* REQ-090:3 个内置职位改名 —— 把 tr_config.positions 里存的名字改一次(原值留在 meta,报告写到 data/migrations);不加表 */
   try { migrate090(d, DATA_DIR, Date.now()); } catch (e) { console.warn('[REQ-090] 内置职位改名没做成(页面上照样显示新名字,下次启动再试):', e); }
+  /* REQ-092:个人计划 —— 只加 3 张表(计划、计划里的项、改动记录);升级时不替任何人建计划,所以每个人的学习期、提醒时间和升级前一样 */
+  ensure092(d);
   /* REQ-091:模块库的 3 张新表;升级时各做一次 —— 已通过原 3 个必修模块的人记「算满足」、课程编号 M1 – M6 / PS → S1 – S7 */
   ensure091(d);
   try {
@@ -1796,6 +1799,7 @@ function propagateRename(oldName: string, newName: string) {
     rename082(d, oldName, newName);   // REQ-082:抽题记录、情境卡的修改人
     rename087(d, oldName, newName);   // REQ-087:额外培训内容的本人、谁加的、谁完成的、每次打分的人
     rename091(d, oldName, newName);   // REQ-091:开模块、过关检查、算满足的记录
+    rename092(d, oldName, newName);   // REQ-092:个人计划的本人、谁建的 / 定稿 / 结束、每一项和每条改动记录的人
     const cr = d.prepare("SELECT value FROM tr_config WHERE key = 'courses'").get() as { value: string } | undefined;
     if (cr && cr.value.includes(JSON.stringify(oldName))) {
       try {
