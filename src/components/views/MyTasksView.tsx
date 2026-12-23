@@ -1,6 +1,7 @@
 'use client';
 
 import { stageNo } from '@/lib/train';
+import { pendingMine } from '@/lib/place093';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useStore } from '../store';
 import {
@@ -324,7 +325,8 @@ function ProjectInfoPanel({ p, onOpen }: { p: Project | null; onOpen: (id: strin
 function TrainingReminder() {
   const { go } = useStore();
   const { lang, t } = useLang();
-  const [r, setR] = React.useState<{ late: { zh: string; en: string; days: number }[]; queue: number; prob: { user: string; weeks: number }[] } | null>(null);
+  /* REQ-093:我自己还没做的入职定级步骤(摸底测验、管理案例题)/ PD / BD 给我发起的管理测评 */
+  const [r, setR] = React.useState<{ late: { zh: string; en: string; days: number }[]; queue: number; prob: { user: string; weeks: number }[]; place: { kind: 'entry' | 'review'; steps: ('probe' | 'case')[] }[] } | null>(null);
   React.useEffect(() => {
     let alive = true;
     fetch('/api/train').then((x) => (x.ok ? x.json() : null)).then((b) => {
@@ -332,15 +334,21 @@ function TrainingReminder() {
       const late = (b.mine?.stages || []).filter((s: { overdueDays: number }) => s.overdueDays > 0)
         .map((s: { def: { zh: string; en: string }; sid: string; overdueDays: number }) => ({ zh: `关 ${stageNo(s.sid)} ${s.def.zh}`, en: `Stage ${stageNo(s.sid)} ${s.def.en || s.def.zh}`, days: s.overdueDays }));
       /* REQ-068:学习期到了还没出关的新人(只有 PD / BD 拿得到)—— 等他们决定延长还是结束试用。REQ-092:每个人按自己的学习期(没有个人计划的按默认的) */
-      setR({ late, queue: (b.queue || []).length, prob: (b.probation || []).map((x: { user: string; weeks?: number }) => ({ user: x.user, weeks: x.weeks || b.config?.exit?.weeks || 12 })) });
+      setR({ late, queue: (b.queue || []).length, prob: (b.probation || []).map((x: { user: string; weeks?: number }) => ({ user: x.user, weeks: x.weeks || b.config?.exit?.weeks || 12 })), place: pendingMine(b.place?.mine || []) });
     }).catch(() => {});
     return () => { alive = false; };
   }, []);
-  if (!r || (!r.late.length && !r.queue && !r.prob.length)) return null;
+  if (!r || (!r.late.length && !r.queue && !r.prob.length && !r.place.length)) return null;
   return (
     <div className="panel" data-testid="training-reminder" style={{ padding: '10px 18px', marginBottom: 16, display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', background: '#fbf3e6', borderColor: '#f0d9a8' }}>
       <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--navy900)' }}>🎓 {t('培训', 'Training')}</span>
       {r.late.length > 0 && <span style={{ fontSize: 12.5, color: '#98342b' }}>{t('超过建议时间:', 'Past the suggested date: ')}{r.late.map((x) => `${lang === 'zh' ? x.zh : x.en}(${t(`${x.days} 天`, `${x.days}d`)})`).join(' · ')}</span>}
+      {r.place.map((x) => (
+        <span key={x.kind} style={{ fontSize: 12.5, color: '#8a5a08' }} data-testid="training-place" data-kind={x.kind}>
+          {x.kind === 'entry' ? t('入职定级还没做:', 'Placement — still to do: ') : t('管理测评还没做:', 'Management review — still to do: ')}
+          {x.steps.map((k) => (k === 'probe' ? t('业务摸底测验', 'baseline quiz') : t('管理案例题', 'management case'))).join(t('、', ', '))}
+        </span>
+      ))}
       {r.queue > 0 && <span style={{ fontSize: 12.5, color: '#8a5a08' }}>{t(`待我评估 ${r.queue} 项`, `${r.queue} waiting for your assessment`)}</span>}
       {r.prob.length > 0 && <span style={{ fontSize: 12.5, color: '#98342b' }} data-testid="training-prob">{t(`学习期到了还没出关:${r.prob.map((x) => `${x.user}(共 ${x.weeks} 周)`).join('、')} —— 请决定延长还是结束试用`, `Learning period over, not through yet: ${r.prob.map((x) => `${x.user} (${x.weeks} weeks)`).join(', ')} — please extend or end the probation`)}</span>}
       <div style={{ flex: 1 }} />

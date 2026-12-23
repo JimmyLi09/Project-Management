@@ -17,6 +17,7 @@ import { DocPeek } from './DocPeek';
 import { MyExtras } from './Extra087';
 import { PlanBlock, PlanNotice } from './Plan092';
 import { PersonMods } from './PersonMods091';
+import { MyReviews, PlaceRows } from './Place093';
 import { KindTag, LvBadge, ScoreLine, StatusTag, dueText, fmtDay, stageLabel, stepStateText, trainAct, type Bundle } from './shared';
 
 export function StageGrid({ v, sel, onSel }: { v: PersonView; sel: string | null; onSel: (key: string) => void }) {
@@ -128,6 +129,8 @@ export function StageDetail({ v, s, b, readOnly, onData }: { v: PersonView; s: S
     return true;
   };
   const rubricOf = (st: StepView) => (st.def.rubric ? b.config.rubrics[st.def.rubric] : undefined);
+  /* REQ-093:这个人的入职定级(只有关 0 用;自己的从 place.mine 拿,带教人看学员时从 place.rows 拿) */
+  const place = s.key === 's0' ? (v.user === b.me.name ? b.place?.mine : b.place?.rows)?.find((x) => x.kind === 'entry' && x.user === v.user) || null : null;
 
   const stepRow = (st: StepView) => {
     const [txt, color] = stepStateText(st, t);
@@ -207,7 +210,14 @@ export function StageDetail({ v, s, b, readOnly, onData }: { v: PersonView; s: S
             title={gateLocked ? t('先把这一关的学习步骤做完', 'Finish the learning steps first') : ''}
             onClick={() => run({ op: 'book', key: st.key })}>🎤 {st.state === 'failed' ? t('重新约评估', 'Book again') : t('约评估', 'Book the assessment')}</button>
         )}
-        {st.def.kind === 'placement' && st.state !== 'passed' && <div style={{ fontSize: 12, color: 'var(--text2)', marginTop: 4 }}>{t('自评问卷和面谈完成后,由带教人填定级结果。', 'Your mentor records the placement after the self-assessment and interview.')}</div>}
+        {st.def.kind === 'placement' && st.state !== 'passed' && <div style={{ fontSize: 12, color: 'var(--text2)', marginTop: 4 }}>{t('自评问卷、摸底测验、管理案例题和面谈都完成后,由带教人填定级结果。', 'Your mentor records the placement after the self-assessment, baseline quiz, management case and interview.')}</div>}
+        {/* REQ-093:定级时带教人选的要修的模块和学习期(升级前定级的人没有这一行) */}
+        {st.def.kind === 'placement' && place?.result?.mods && (
+          <div style={{ fontSize: 12.5, marginTop: 4 }} data-testid="place-my-result">
+            {t('要修的管理模块:', 'Management modules to take: ')}<b>{place.result.mods.join(' · ') || t('没有', 'none')}</b> · {t(`学习期 ${place.result.weeks} 周`, `learning period ${place.result.weeks} weeks`)}
+            <span style={{ color: 'var(--text2)' }}> · {place.result.plan ? t('已按这个排了个人计划草稿,等 PD / BD 定稿(见最上面「我的个人计划」)', 'a personal plan draft was arranged from this and waits for PD / BD (see “My personal plan” at the top)') : t('个人计划见最上面', 'see your personal plan at the top')}</span>
+          </div>
+        )}
         {/* 记录 */}
         {st.history.length > 0 && (
           <div style={{ marginTop: 4 }}>
@@ -236,8 +246,14 @@ export function StageDetail({ v, s, b, readOnly, onData }: { v: PersonView; s: S
       {locked && <div style={{ fontSize: 12.5, color: 'var(--text2)', padding: '6px 0' }} data-testid="locked-note">🔒 {t('还没解锁:可以先看内容,前一关过了才能提交。', 'Locked: you can read ahead, but you can only submit once the previous stage is passed.')}</div>}
       {s.status === 'exempt' && <div style={{ fontSize: 12.5, color: '#7A4FB5', padding: '6px 0' }}>{s.exemptBy === 'placement' ? t('入职定级时已经定到这一级,这一关免修。', 'Your placement already put you at this level, so this stage is exempt.') : t('能力矩阵里已经到这一级,这一关不用再做。', 'The matrix already has you at this level, so this stage is not needed.')}</div>}
       <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text2)', marginTop: 8 }}>{t('学习步骤(顺序自由)', 'Learning steps (any order)')}</div>
-      {s.steps.map(stepRow)}
-      <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text2)', marginTop: 14 }}>{t('过关评估(学习步骤全部做完才能约)', 'Assessment (once every learning step is done)')}</div>
+      {/* REQ-093:关 0 = 入职定级五步。第 2 步摸底测验、第 3 步管理案例题插在自评问卷后面(本人做;带教人看学员时只读) */}
+      {s.steps.map((st, i) => (
+        <React.Fragment key={st.key}>
+          {stepRow(st)}
+          {place && (st.def.kind === 'self' || (i === s.steps.length - 1 && !s.steps.some((x) => x.def.kind === 'self'))) && <PlaceRows pv={place} b={b} onData={onData} readOnly={readOnly || v.user !== b.me.name} />}
+        </React.Fragment>
+      ))}
+      <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text2)', marginTop: 14 }}>{place ? t('定级结果(前面 4 步都完成后由带教人填)', 'Placement result (recorded by your mentor once the 4 steps above are done)') : t('过关评估(学习步骤全部做完才能约)', 'Assessment (once every learning step is done)')}</div>
       {s.gate.map(stepRow)}
       {peek && <DocPeek id={peek} onClose={async () => { setPeek(null); const r = await fetch('/api/train'); if (r.ok) onData(await r.json()); }} />}
       {quiz && <QuizModal stepKey={quiz} onClose={() => setQuiz(null)} onDone={onData} />}
@@ -368,6 +384,8 @@ export default function MyTraining({ b, onData, legacy }: { b: Bundle; onData: (
       <MyCoach />
       {/* REQ-081:自己的动作明细(只读;没填过的不显示) */}
       <MyActs />
+      {/* REQ-093:PD / BD 给我发起的管理测评(在职的人;只有一道案例题) */}
+      <MyReviews b={b} onData={onData} />
       {b.myLevels && !v?.novice && <MyLevels levels={b.myLevels} />}
       {/* REQ-087:带教人 / PD / BD 只给我加的额外培训内容(没有就不显示;不影响过关) */}
       <MyExtras b={b} onData={onData} />
