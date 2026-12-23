@@ -18,6 +18,7 @@
    操作(POST /api/train):planCreate / planAuto / planAdd / planMove / planDel / planSet / planFinal / planEnd / planAck。其他人 403。 */
 import type Database from 'better-sqlite3';
 import { fromTags098 } from './kpi098store';
+import { teamFor } from './teamTrain';
 import { bad, deny, locked } from './trainErr';
 import { INDEPENDENT, bizLabel, stageNo, type PersonView, type TrainConfig } from '@/lib/train';
 import { localDay } from '@/lib/localDate';
@@ -114,6 +115,7 @@ export function planSrc(d: Db, cfg: TrainConfig, v: PersonView, extras: SrcExtra
     extras,
     fixes,   // REQ-095:排进计划的补训项
     from: fromTags098(d, v.user),   // REQ-098:哪些模块是「来自 KPI / 来自改进项」
+    team: teamFor(d, v.user),       // REQ-099:团队培训规划里对象有他的场次(现取,不存在计划里)
   };
 }
 

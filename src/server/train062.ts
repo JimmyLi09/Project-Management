@@ -11,6 +11,7 @@
    - REQ-086:加业务、改名、停用 / 启用、删除:PD / BD(其他人接口 403)
    - REQ-087:额外培训内容 —— 加、改、删、签核、打分:PD / BD 和这个人的带教人;「我读完了」只有本人(其他人接口 403);看:本人、带教人、PD / BD */
 import type Database from 'better-sqlite3';
+import { hints099 } from './team099';
 import { getDb, listProjects } from './db';
 import {
   GATE_KEY, addAssess, addTrack, kbIndex, rowToAssess, allLevels, finishAssess, gateOn, getAssess, getConfig, getQuiz, isConfigPart, levelsOf, listAttend,
@@ -327,6 +328,8 @@ export function bundle(user: Pick<User, 'name' | 'role'>, now = Date.now()) {
     plans, myPlan, planLate,            // REQ-092
     /* REQ-098:个人计划这一块多显示的 —— 每月改进项(一行)、「待补训」里来自 KPI / 改进项的模块。我能管的人的 + 我自己的 */
     k98: { people: Object.fromEntries(reviewable.map((v) => [v.user, k98For(d, cfg, v.user, v.exit?.mods || [])])), mine: k98For(d, cfg, me.name, myView.exit?.mods || []) },
+    /* REQ-099:带教人做过关检查时的提示 —— 这个人参加过的、挂了这个模块的团队培训(只给我能评估的人的) */
+    t99: Object.fromEntries(reviewable.map((v) => [v.user, hints099(d, v.user)] as const).filter(([, h]) => Object.keys(h).length)),
     fix: bundle095(d, ctx095(d, me, cfg, now, (n) => (n === me.name ? myView : views.find((x) => x.user === n) || view(n))), { reviewable: reviewable.map((v) => v.user), now }),   // REQ-095:管理行为评分、补训(建议 / 已加)、补训对应表
     /* REQ-093 入职定级:
        rows   我能评估的人的五步 / 在职测评(带教人:自己带的人;PD / BD:所有人)

@@ -6,6 +6,7 @@ import { identityOf } from '@/lib/permissions';
 import { ctx098 } from '@/server/train062';
 import { act098, board098 } from '@/server/kpi098';
 import { OPS_098 } from '@/lib/kpi098';
+import { trySync099 } from '@/server/team099';
 import { profileNames } from '@/lib/profile096';
 
 /* REQ-070 KPI 看板:质量分(5 个指标)、晋级三条件、项目结束评分卡、Sales 季度反馈、季度评估、月度改进项。
@@ -40,6 +41,7 @@ export async function POST(req: NextRequest) {
   try {
     const d = getDb(), now = Date.now();
     const result = OPS_098.has(String(body.op ?? '')) ? act098(d, ctx098(d, user, now), body, now) : act070(d, identityOf(user), body, now);
+    trySync099(d, now);   // REQ-099:「加入计划」、改进项选模块会开模块 / 排计划 → 看一眼团队培训的系统汇总
     /* 做完带回最新的看板数据;这个人进不了看板(比如开关关着时 PM 填自评、Sales 填反馈)就只回 ok */
     try { return NextResponse.json({ ...data(user, typeof body.from === 'string' ? body.from : null, typeof body.to === 'string' ? body.to : null), result: result ?? null, ok: true }); }
     catch { return NextResponse.json({ ok: true, result: result ?? null }); }

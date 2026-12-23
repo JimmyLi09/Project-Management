@@ -96,7 +96,10 @@ export interface ProfileKpi {
   sugCan: boolean;                       // 我能不能替他点「加入计划 / 这次不加」(PD / BD、他的带教人;本人不能)
   improve: Improve[];                    // 改进项(最近 6 条,新的在前):带对应的模块、下一次问的「改善了没有」
 }
-export interface TeamRow { id: number; when: { month: string; week: number }; content: string; status: 'todo' | 'done'; attended: boolean; targeted: boolean }
+export interface TeamRow {
+  id: number; when: { month: string; week: number }; content: string; status: 'todo' | 'done'; attended: boolean; targeted: boolean;
+  mods?: { ref: string; code: string; zh: string; en: string }[]; docs?: { id: string; title: string }[];   // REQ-099:这一场挂的模块、教材
+}
 export interface ProfileData {
   user: string; self: boolean; names: string[];
   basic: {

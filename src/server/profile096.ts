@@ -13,6 +13,7 @@ import { getSwitches } from './kpi070store';
 import { kpiRowOf, listMonthly, listReviews, noviceSet } from './kpi070';
 import { readPosInfo } from './ladder094';
 import { loadTp, pmPeople } from './teamTrain';
+import { lib099 } from './team099';
 import { rereadOf } from './kb097';
 import { pointRulesFor } from './kpiRules';
 import { recentQuarterPoints } from '@/lib/kpi';
@@ -107,7 +108,12 @@ export function profileFor(d: Db, user: Pick<User, 'name' | 'role'>, who: string
     const targeted = p.audience.includes(target) || (p.audience.includes(ALL) && everyone.has(target));
     return { p, targeted, attended: p.status === 'done' && p.attended.includes(target) };
   }).filter((x) => x.targeted || x.attended);
-  const row = (x: (typeof mine)[number]): TeamRow => ({ id: x.p.id, when: { month: x.p.month, week: x.p.week }, content: x.p.content, status: x.p.status, attended: x.attended, targeted: x.targeted });
+  const lib = mine.some((x) => (x.p.mods || []).length || (x.p.docs || []).length) ? lib099(d, cfg) : { mods: [], docs: [] };   // REQ-099:这一场挂的模块、教材
+  const row = (x: (typeof mine)[number]): TeamRow => ({
+    id: x.p.id, when: { month: x.p.month, week: x.p.week }, content: x.p.content, status: x.p.status, attended: x.attended, targeted: x.targeted,
+    mods: (x.p.mods || []).map((ref) => { const m = lib.mods.find((y) => y.ref === ref); return m ? { ref, code: m.code, zh: m.zh, en: m.en } : null; }).filter((y): y is NonNullable<typeof y> => !!y),
+    docs: (x.p.docs || []).map((id) => lib.docs.find((y) => y.id === id)).filter((y): y is NonNullable<typeof y> => !!y),
+  });
   const qRows = mine.filter((x) => inQ.has(x.p.month) && x.targeted);
 
   return {

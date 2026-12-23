@@ -4,7 +4,10 @@
    两块,结构一样:深圳制作团队(负责人 FW,进展按组)、新加坡 PM 团队(负责人 JM,进展按人)。
    每块:顶部的数(本季度的值和目标)→ ① 要求 → ② 本季度计划 → ③ 进展 → ④ 每月反馈。
    所有有账号的人都能看两块、提要求;回复、排计划、标已完成、交反馈只有这一块的负责人(按钮只给负责人,接口同样判,别人 403)。
-   数据从 /api/team-training 拿,操作 POST 同一个接口。 */
+   数据从 /api/team-training 拿,操作 POST 同一个接口。
+   REQ-099:① 新加坡那一块多「系统汇总」的要求(同一个模块在 N 个或更多人的个人计划 / 待补训里、都还没过关);
+   ② 排计划时多两个选填:对应的模块、教材(知识库文档;选了模块默认带出模块的教材),列表里显示、可以点过去;
+   ③ 「进展」里新加坡那一块的人名可以点到他的成长档案(能打开他档案的人才能点)。 */
 import React, { useCallback, useEffect, useState } from 'react';
 import { useLang } from '@/lib/i18n';
 import { useGone, useStore, useWho } from '../store';
@@ -12,6 +15,7 @@ import {
   ALL, BLOCKS, METRICS, REQ_STATUS, audienceText, blockName, monthLabel, monthsOfQuarter, planWhen, quarterLabel, shiftMonth, shiftQuarter,
   type Block, type FbState, type Member, type MetricKey, type TpAlert, type TpBriefing, type TpFeedback, type TpPlan, type TpRequest, type TpRules, type TpTodo,
 } from '@/lib/teamTrain';
+import { AUTO_BY, autoText, docsOfMods, modLabel, parseRef, type Lib099 } from '@/lib/team099';
 
 interface BlockView {
   owner: string; ownerOff: boolean; members: Member[];
@@ -29,6 +33,7 @@ export interface TpBundle {
   train: Record<string, { status: string; week: number; weeks: number; aware: number; pmLevel: string }>;
   users: { name: string; role: string }[];
   blocks: Record<Block, BlockView>; alerts: TpAlert[]; todos: TpTodo[]; result?: unknown;
+  lib?: Lib099;   // REQ-099:模块库(管理 + 技能)、知识库文档的标题
 }
 export async function tpAct(body: Record<string, unknown>): Promise<{ ok: true; data: TpBundle } | { ok: false; error: string }> {
   const r = await fetch('/api/team-training', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
@@ -62,9 +67,36 @@ function Picker({ members, value, onChange, all, testid }: { members: Member[]; 
 }
 
 /* 计划一行的表单(新加 / 修改 / 回复时排进计划) */
-interface PlanDraft { month: string; week: number; content: string; audience: string[]; note: string }
-function PlanFields({ d, set, months, members, noContent }: { d: PlanDraft; set: (d: PlanDraft) => void; months: string[]; members: Member[]; noContent?: boolean }) {
+interface PlanDraft { month: string; week: number; content: string; audience: string[]; note: string; mods: string[]; docs: string[] }
+const NO_LIB: Lib099 = { mods: [], docs: [] };
+/* REQ-099:一场挂的模块和教材(列表里、成长档案里都这样画;可以点过去) */
+export function SessionTags({ mods, docs, lib }: { mods: string[]; docs: string[]; lib: Lib099 }) {
   const { lang, t } = useLang();
+  const { setView } = useStore();
+  if (!mods.length && !docs.length) return null;
+  return (
+    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 4, alignItems: 'center' }} data-testid="tp-tags">
+      {mods.map((ref) => {
+        const p = parseRef(ref);
+        return <button type="button" key={ref} className="badge" data-testid="tp-tag-mod" data-ref={ref} title={t('打开模块', 'Open the module')} style={{ background: '#e8eff9', color: '#2F6FB0', cursor: 'pointer', border: 'none' }}
+          onClick={() => setView({ name: 'training', sub: p?.kind === 'mod' ? `mods:${p.id}` : 'mods' })}>{modLabel(lib.mods, ref, lang)}</button>;
+      })}
+      {docs.map((id) => {
+        const doc = lib.docs.find((x) => x.id === id);
+        return <button type="button" key={id} data-testid="tp-tag-doc" data-doc={id} title={t('打开这篇文档', 'Open this document')} style={{ fontSize: 11.5, color: 'var(--info)', textDecoration: 'underline', background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}
+          onClick={() => setView({ name: 'knowledge', sub: `doc:${id}` })}>📄 {doc ? doc.title : t('(文档已删除)', '(document deleted)')}</button>;
+      })}
+    </div>
+  );
+}
+function PlanFields({ d, set, months, members, noContent, lib }: { d: PlanDraft; set: (d: PlanDraft) => void; months: string[]; members: Member[]; noContent?: boolean; lib: Lib099 }) {
+  const { lang, t } = useLang();
+  /* 可以选的模块:没停用的 + 这一场已经挂着的;点一下选 / 取消。新选一个模块时,把它挂的教材一起带出来(可以再去掉) */
+  const pickable = lib.mods.filter((m) => !m.off || d.mods.includes(m.ref));
+  const toggleMod = (ref: string) => {
+    if (d.mods.includes(ref)) { set({ ...d, mods: d.mods.filter((x) => x !== ref) }); return; }
+    set({ ...d, mods: [...d.mods, ref], docs: [...new Set([...d.docs, ...docsOfMods(lib.mods, [ref])])] });
+  };
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }} data-testid="plan-fields">
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -82,6 +114,30 @@ function PlanFields({ d, set, months, members, noContent }: { d: PlanDraft; set:
         <Picker members={members} value={d.audience} onChange={(audience) => set({ ...d, audience })} all testid="plan-audience" />
         <input className="in sm" style={{ width: 200 }} value={d.note} maxLength={100} onChange={(e) => set({ ...d, note: e.target.value })} placeholder={t('补充(选填):如 各组长 + 骨干', 'Note (optional), e.g. team leads')} data-testid="plan-note" />
       </div>
+      {/* REQ-099:对应的模块、教材(都是选填) */}
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }} data-testid="plan-mods">
+        <span style={{ fontSize: 12, color: 'var(--text2)' }}>{t('对应的模块(选填)', 'Modules (optional)')}</span>
+        {pickable.length === 0 && <span style={{ fontSize: 12, color: 'var(--text2)' }}>{t('模块库里还没有模块', 'The module library is empty')}</span>}
+        {pickable.map((m) => {
+          const on = d.mods.includes(m.ref);
+          return <button type="button" key={m.ref} className={`chip ${on ? 'active' : ''}`} data-testid="plan-mod" data-ref={m.ref} data-on={on ? '1' : '0'} title={lang === 'zh' ? m.zh : m.en} style={{ padding: '2px 8px', fontSize: 12 }} onClick={() => toggleMod(m.ref)}>{m.code}{m.off ? t('(已停用)', ' (disabled)') : ''}</button>;
+        })}
+        {d.mods.length > 0 && <span style={{ fontSize: 11.5, color: 'var(--text2)' }} data-testid="plan-mods-text">{d.mods.map((r) => modLabel(lib.mods, r, lang)).join(lang === 'zh' ? '、' : ', ')}</span>}
+      </div>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }} data-testid="plan-docs">
+        <span style={{ fontSize: 12, color: 'var(--text2)' }}>{t('教材(选填)', 'Materials (optional)')}</span>
+        {d.docs.map((id) => (
+          <span key={id} className="badge" data-testid="plan-doc" data-doc={id} style={{ background: '#f1efea', color: 'var(--text)' }}>
+            {lib.docs.find((x) => x.id === id)?.title || t('(文档已删除)', '(document deleted)')}
+            <button type="button" data-testid="plan-doc-del" title={t('去掉', 'Remove')} style={{ marginLeft: 6, border: 'none', background: 'none', cursor: 'pointer', color: 'var(--text2)' }} onClick={() => set({ ...d, docs: d.docs.filter((x) => x !== id) })}>×</button>
+          </span>
+        ))}
+        <select className="in sm" style={{ maxWidth: 260 }} value="" data-testid="plan-doc-add" onChange={(e) => { if (e.target.value) set({ ...d, docs: [...d.docs, e.target.value] }); }}>
+          <option value="">{lib.docs.length ? t('＋ 从知识库选一篇', '＋ Add a knowledge-base document') : t('知识库里还没有文档', 'The knowledge base is empty')}</option>
+          {lib.docs.filter((x) => !d.docs.includes(x.id)).map((x) => <option key={x.id} value={x.id}>{x.title}</option>)}
+        </select>
+        <span style={{ fontSize: 11.5, color: 'var(--text2)' }}>{t('选了模块会带出模块挂的教材,可以去掉', 'Choosing a module adds its materials; remove any you do not need')}</span>
+      </div>
     </div>
   );
 }
@@ -93,7 +149,8 @@ function BlockPanel({ b, block, run }: { b: TpBundle; block: Block; run: (body: 
   const mine = b.me.owns.includes(block);
   const months = [...new Set([...monthsOfQuarter(b.quarter), ...monthsOfQuarter(shiftQuarter(b.quarter, 1))])];
   const defMonth = months.includes(b.today.slice(0, 7)) ? b.today.slice(0, 7) : months[0];
-  const blank = (): PlanDraft => ({ month: defMonth, week: 0, content: '', audience: [], note: '' });
+  const lib = b.lib || NO_LIB;
+  const blank = (): PlanDraft => ({ month: defMonth, week: 0, content: '', audience: [], note: '', mods: [], docs: [] });
   const [text, setText] = useState('');
   const [replyId, setReplyId] = useState<number | null>(null);
   const [reply, setReply] = useState('');
@@ -168,6 +225,7 @@ function BlockPanel({ b, block, run }: { b: TpBundle; block: Block; run: (body: 
         <div className="panel-head" style={head}>
           <span className="panel-title">{t('① 要求', '① Requests')}</span>
           <span style={{ fontSize: 11.5, color: 'var(--text2)' }}>{t(`谁都可以提;负责人 ${b.rules.replyDays} 个工作日内回复`, `Anyone can raise one; the owner replies within ${b.rules.replyDays} working days`)}</span>
+          {block === 'sg' && <span style={{ fontSize: 11.5, color: 'var(--text2)' }} data-testid="tp-auto-hint">· {t(`同一个模块在 ${b.rules.autoMin} 个或更多人的个人计划 / 待补训里、都还没过关时,系统会自动汇总成一条要求`, `When ${b.rules.autoMin} or more people have the same unpassed module in their personal plan or remedial queue, the system raises a request automatically`)}</span>}
         </div>
         <div style={{ overflowX: 'auto' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 760 }}>
@@ -179,9 +237,12 @@ function BlockPanel({ b, block, run }: { b: TpBundle; block: Block; run: (body: 
                 const plan = r.planId ? v.plans.find((p) => p.id === r.planId) : null;
                 return (
                   <React.Fragment key={r.id}>
-                    <tr data-testid="tp-req" data-id={r.id} data-status={r.status} data-by={r.by} data-over={r.over}>
-                      <td style={{ ...td, fontWeight: 600, whiteSpace: 'nowrap' }}>{r.by}</td>
-                      <td style={{ ...td, minWidth: 220 }}>{r.content}</td>
+                    <tr data-testid="tp-req" data-id={r.id} data-status={r.status} data-by={r.by} data-over={r.over} data-auto={r.auto ? '1' : '0'} data-mod={r.auto ? (r.mods || [])[0] || '' : ''} data-people={r.auto ? (r.people || []).join('|') : ''}>
+                      <td style={{ ...td, fontWeight: 600, whiteSpace: 'nowrap' }}>{r.auto ? <span className="badge" data-testid="tp-req-auto" style={{ background: '#e8eff9', color: '#2F6FB0', fontWeight: 700 }}>{t(AUTO_BY, 'System summary')}</span> : r.by}</td>
+                      <td style={{ ...td, minWidth: 220 }} data-testid="tp-req-content">
+                        {r.auto && (r.mods || []).length ? (() => { const x = autoText(lib.mods, r.mods![0], r.people || []); return lang === 'zh' ? x.zh : x.en; })() : r.content}
+                        {r.auto && <SessionTags mods={r.mods || []} docs={[]} lib={lib} />}
+                      </td>
                       <td style={{ ...td, whiteSpace: 'nowrap' }}>{dayOf(r.at)}</td>
                       <td style={{ ...td, whiteSpace: 'nowrap' }}>
                         <span className="badge" data-testid="tp-req-status" style={{ background: s.bg, color: s.fg, fontWeight: 600 }}>{lang === 'zh' ? s.zh : s.en}</span>
@@ -191,7 +252,12 @@ function BlockPanel({ b, block, run }: { b: TpBundle; block: Block; run: (body: 
                       </td>
                       <td style={{ ...td, minWidth: 200 }} data-testid="tp-req-reply">{r.reply || '—'}{plan ? <div style={{ fontSize: 11.5, color: 'var(--text2)', marginTop: 2 }}>{t(`排在 ${planWhen(plan, 'zh')}`, `Planned for ${planWhen(plan, 'en')}`)}</div> : null}</td>
                       <td style={{ ...td, whiteSpace: 'nowrap', textAlign: 'right' }}>
-                        {mine && r.status === 'open' && <button className="btn-navy sm" data-testid="tp-reply" onClick={() => { setReplyId(replyId === r.id ? null : r.id); setReply(''); setWithPlan(true); setRp({ ...blank(), content: r.content.slice(0, 300) }); }}>{replyId === r.id ? t('收起', 'Close') : t('回复', 'Reply')}</button>}
+                        {mine && r.status === 'open' && <button className="btn-navy sm" data-testid="tp-reply" onClick={() => {
+                          setReplyId(replyId === r.id ? null : r.id); setReply(''); setWithPlan(true);
+                          /* REQ-099:系统汇总的 —— 对象、模块、教材先带上那几个人、那个模块和它挂的教材(可以改) */
+                          setRp(r.auto ? { ...blank(), content: (r.mods || []).map((x) => modLabel(lib.mods, x, lang)).join(lang === 'zh' ? '、' : ', '), audience: (r.people || []).filter((n) => v.members.some((m) => m.id === n)), mods: r.mods || [], docs: docsOfMods(lib.mods, r.mods || []) }
+                            : { ...blank(), content: r.content.slice(0, 300) });
+                        }}>{replyId === r.id ? t('收起', 'Close') : t('回复', 'Reply')}</button>}
                         {r.by === b.me.name && r.status === 'open' && <button className="btn-line sm" style={{ marginLeft: 6 }} data-testid="tp-withdraw" onClick={() => { if (confirm(t('撤回这条要求?', 'Withdraw this request?'))) run({ op: 'withdraw', id: r.id }); }}>{t('撤回', 'Withdraw')}</button>}
                       </td>
                     </tr>
@@ -202,7 +268,7 @@ function BlockPanel({ b, block, run }: { b: TpBundle; block: Block; run: (body: 
                           <label style={{ fontSize: 12.5, display: 'flex', gap: 6, alignItems: 'center', cursor: 'pointer' }}>
                             <input type="checkbox" checked={withPlan} onChange={(e) => setWithPlan(e.target.checked)} data-testid="tp-reply-plan" />{t('排进计划(下面「② 本季度计划」自动多一行)', 'Add to the plan (a row is added under “② Plan” below)')}
                           </label>
-                          {withPlan && <PlanFields d={rp} set={setRp} months={months} members={v.members} />}
+                          {withPlan && <PlanFields d={rp} set={setRp} months={months} members={v.members} lib={lib} />}
                           <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                             {(() => { const dis = !reply.trim() || (withPlan && !planOk(rp)); return (
                               <button className="btn-navy sm" disabled={dis} style={off(dis)} data-testid="tp-reply-ok"
@@ -237,7 +303,7 @@ function BlockPanel({ b, block, run }: { b: TpBundle; block: Block; run: (body: 
         </div>
         {adding && (
           <div style={{ padding: '12px 18px', background: '#faf9f6', display: 'flex', flexDirection: 'column', gap: 8 }} data-testid="tp-plan-form">
-            <PlanFields d={np} set={setNp} months={months} members={v.members} />
+            <PlanFields d={np} set={setNp} months={months} members={v.members} lib={lib} />
             <div style={{ display: 'flex', gap: 6 }}>
               <button className="btn-navy sm" disabled={!planOk(np)} style={off(!planOk(np))} data-testid="tp-plan-save" onClick={async () => { if (await run({ op: 'planAdd', block, ...np })) setAdding(false); }}>{t('保存', 'Save')}</button>
               <button className="btn-line sm" onClick={() => setAdding(false)}>{t('取消', 'Cancel')}</button>
@@ -253,7 +319,9 @@ function BlockPanel({ b, block, run }: { b: TpBundle; block: Block; run: (body: 
                 <React.Fragment key={p.id}>
                   <tr data-testid="tp-plan" data-id={p.id} data-status={p.status} data-from={p.requestId || ''}>
                     <td style={{ ...td, whiteSpace: 'nowrap', fontWeight: 600 }}>{planWhen(p, lang)}</td>
-                    <td style={{ ...td, minWidth: 220 }}>{p.content}{p.requestId ? <span style={{ fontSize: 11.5, color: 'var(--text2)' }}> · {t('来自要求', 'from a request')}</span> : null}</td>
+                    <td style={{ ...td, minWidth: 220 }}>{p.content}{p.requestId ? <span style={{ fontSize: 11.5, color: 'var(--text2)' }}> · {v.requests.find((r) => r.id === p.requestId)?.auto ? t('来自系统汇总', 'from a system summary') : t('来自要求', 'from a request')}</span> : null}
+                      <SessionTags mods={p.mods || []} docs={p.docs || []} lib={lib} />
+                    </td>
                     <td style={td} data-testid="tp-plan-audience">{audienceText(p, shown, lang)}</td>
                     <td style={{ ...td, minWidth: 150 }}>
                       {p.status === 'done'
@@ -263,8 +331,8 @@ function BlockPanel({ b, block, run }: { b: TpBundle; block: Block; run: (body: 
                     <td style={{ ...td, whiteSpace: 'nowrap', textAlign: 'right' }}>
                       {mine && p.status !== 'done' && <button className="btn-navy sm" data-testid="tp-plan-done" onClick={() => { setDoneId(doneId === p.id ? null : p.id); setAtt(p.audience.includes(ALL) ? v.members.map((m) => m.id) : p.audience); setEditId(null); }}>{t('标已完成', 'Mark done')}</button>}
                       {mine && p.status === 'done' && <button className="btn-line sm" data-testid="tp-plan-reopen" onClick={() => run({ op: 'planReopen', id: p.id })}>{t('改回未开始', 'Reopen')}</button>}
-                      {mine && <button className="btn-line sm" style={{ marginLeft: 6 }} data-testid="tp-plan-edit" onClick={() => { setEditId(editId === p.id ? null : p.id); setEp({ month: p.month, week: p.week, content: p.content, audience: p.audience, note: p.note }); setDoneId(null); }}>{t('改', 'Edit')}</button>}
-                      {mine && !p.requestId && <button className="btn-line sm danger" style={{ marginLeft: 6 }} data-testid="tp-plan-del" onClick={() => { if (confirm(t('删掉这一场?', 'Delete this session?'))) run({ op: 'planDelete', id: p.id }); }}>{t('删', 'Delete')}</button>}
+                      {mine && <button className="btn-line sm" style={{ marginLeft: 6 }} data-testid="tp-plan-edit" onClick={() => { setEditId(editId === p.id ? null : p.id); setEp({ month: p.month, week: p.week, content: p.content, audience: p.audience, note: p.note, mods: p.mods || [], docs: p.docs || [] }); setDoneId(null); }}>{t('改', 'Edit')}</button>}
+                      {mine && (!p.requestId || v.requests.find((r) => r.id === p.requestId)?.auto) && <button className="btn-line sm danger" style={{ marginLeft: 6 }} data-testid="tp-plan-del" onClick={() => { if (confirm(t('删掉这一场?', 'Delete this session?'))) run({ op: 'planDelete', id: p.id }); }}>{t('删', 'Delete')}</button>}
                     </td>
                   </tr>
                   {doneId === p.id && (
@@ -279,7 +347,7 @@ function BlockPanel({ b, block, run }: { b: TpBundle; block: Block; run: (body: 
                   {editId === p.id && (
                     <tr><td colSpan={5} style={{ ...td, background: '#faf9f6' }}>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }} data-testid="tp-edit-form">
-                        <PlanFields d={ep} set={setEp} months={[...new Set([p.month, ...months])].sort()} members={v.members} />
+                        <PlanFields d={ep} set={setEp} months={[...new Set([p.month, ...months])].sort()} members={v.members} lib={lib} />
                         <div style={{ display: 'flex', gap: 6 }}>
                           <button className="btn-navy sm" disabled={!planOk(ep)} style={off(!planOk(ep))} data-testid="tp-edit-ok" onClick={async () => { if (await run({ op: 'planEdit', id: p.id, ...ep })) setEditId(null); }}>{t('保存', 'Save')}</button>
                           <button className="btn-line sm" onClick={() => setEditId(null)}>{t('取消', 'Cancel')}</button>
@@ -307,7 +375,9 @@ function BlockPanel({ b, block, run }: { b: TpBundle; block: Block; run: (body: 
             const pct = m.expected ? Math.round((m.attended / m.expected) * 100) : 0;
             return (
               <div key={m.id} data-testid="tp-member" data-id={m.id} data-attended={m.attended} data-expected={m.expected} style={{ border: '1px solid var(--border)', borderRadius: 10, padding: '10px 12px' }}>
-                <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--navy900)' }}>{lang === 'zh' ? m.zh : m.en}{m.size ? <span style={{ fontWeight: 400, color: 'var(--text2)' }}> · {t(`${m.size} 人`, `${m.size} people`)}</span> : null}</div>
+                <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--navy900)' }}>
+                  {/* REQ-099:新加坡那一块的人名可以点 → 他的成长档案(能打开他档案的人:PD / BD、带教人、本人) */}
+                  {tr ? <button type="button" data-testid="tp-member-name" title={t('打开成长档案', 'Open the growth profile')} style={{ font: 'inherit', color: 'inherit', background: 'none', border: 'none', padding: 0, cursor: 'pointer', textDecoration: 'underline', textDecorationStyle: 'dotted', textUnderlineOffset: 3 }} onClick={() => setView({ name: 'profile', sub: m.id })}>{lang === 'zh' ? m.zh : m.en}</button> : (lang === 'zh' ? m.zh : m.en)}{m.size ? <span style={{ fontWeight: 400, color: 'var(--text2)' }}> · {t(`${m.size} 人`, `${m.size} people`)}</span> : null}</div>
                 <div style={{ fontSize: 12.5, margin: '4px 0' }} data-testid="tp-member-count">{t(`已参加 ${m.attended} / ${m.expected} 场`, `Attended ${m.attended} / ${m.expected}`)}</div>
                 <div style={{ height: 6, borderRadius: 3, background: '#f1efea', overflow: 'hidden' }}><div style={{ width: `${pct}%`, height: '100%', background: pct >= 100 ? GREEN : 'var(--navy900)' }} /></div>
                 {tr && (

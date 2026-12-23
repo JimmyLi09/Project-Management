@@ -16,7 +16,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useLang } from '@/lib/i18n';
 import { DAY } from '@/lib/train';
-import { KIND_ROWS, PLAN_WEEKS, weekStart, type PlanAvail, type PlanCell, type PlanKind, type PlanView } from '@/lib/plan092';
+import { KIND_ROWS, PLAN_WEEKS, TEAM_ROW, weekStart, type PlanAvail, type PlanCell, type PlanKind, type PlanView } from '@/lib/plan092';
 import { localDay } from '@/lib/localDate';
 import { fixCellId, fixIdOfCell } from '@/lib/fix095';
 import { FROM_TEXT, RESULT_TEXT, improveSpans, improveTop, monthOf, type Improve } from '@/lib/kpi098';
@@ -34,13 +34,17 @@ const noteText = (n: PlanCell['note'], t: (zh: string, en: string) => string, li
 
 function Chip({ c, picked, onPick, canDrag }: { c: PlanCell; picked: boolean; onPick?: () => void; canDrag: boolean }) {
   const { lang, t } = useLang();
-  const [bg, fg, bd] = c.done ? ['#e6f2ec', GREEN, '#bfe0d0'] : c.late > 0 ? ['#fdecea', RED, '#f3c4be'] : c.gone ? ['#f1efea', '#8A8478', 'var(--border)'] : ['#fff', 'var(--text)', 'var(--border)'];
+  const [bg, fg, bd] = c.done ? ['#e6f2ec', GREEN, '#bfe0d0'] : c.late > 0 ? ['#fdecea', RED, '#f3c4be'] : c.gone || c.absent ? ['#f1efea', '#8A8478', 'var(--border)'] : ['#fff', 'var(--text)', 'var(--border)'];
+  /* REQ-099:团队培训那一行已经写着「团队培训」,格子里只写内容 */
+  const label = c.kind === 'team' ? (lang === 'zh' ? c.zh : c.en || c.zh).replace(/^(团队培训:|Team training: )/, '') : lang === 'zh' ? c.zh : c.en || c.zh;
   return (
-    <div data-testid="plan-chip" data-kind={c.kind} data-ref={c.ref} data-week={c.week} data-done={c.done ? '1' : '0'} data-late={c.late} data-id={c.id}
+    <div data-testid="plan-chip" data-kind={c.kind} data-ref={c.ref} data-week={c.week} data-done={c.done ? '1' : '0'} data-late={c.late} data-id={c.id} data-absent={c.absent ? '1' : '0'}
       draggable={canDrag} onDragStart={canDrag ? (e) => { e.dataTransfer.setData('text/plain', String(c.id)); onPick?.(); } : undefined}
       onClick={onPick} role={onPick ? 'button' : undefined}
       style={{ padding: '5px 8px', borderRadius: 8, fontSize: 12, lineHeight: 1.35, background: bg, color: fg, border: picked ? '2px solid var(--navy900)' : `1px solid ${bd}`, cursor: onPick ? 'pointer' : 'default', textDecoration: c.gone ? 'line-through' : undefined }}>
-      {c.done ? '✓ ' : ''}{lang === 'zh' ? c.zh : c.en || c.zh}
+      {c.done ? '✓ ' : ''}{label}
+      {c.kind === 'team' && c.done && <div style={{ fontSize: 10.5, fontWeight: 600 }} data-testid="plan-team-attended">{t('参加了', 'Attended')}</div>}
+      {c.absent && <div style={{ fontSize: 10.5, fontWeight: 700, color: AMBER }} data-testid="plan-team-absent" title={t('不算落后;带教人可以另外安排', 'Not counted as behind — the mentor can arrange a catch-up')}>{t('没参加', 'Did not attend')}</div>}
       {c.late > 0 && <div style={{ fontSize: 11, fontWeight: 700 }} data-testid="plan-late">{t(`落后 ${c.late} 周`, `${c.late} week${c.late > 1 ? 's' : ''} behind`)}</div>}
       {c.from && <div style={{ fontSize: 10.5, color: BLUE, fontWeight: 600 }} data-testid="plan-from" data-from={c.from}>{t(FROM_TEXT[c.from].zh, FROM_TEXT[c.from].en)}</div>}
       {c.note && <div style={{ fontSize: 10.5, color: AMBER }}>{noteText(c.note, t, false)}</div>}
@@ -67,8 +71,11 @@ function Grid({ p, pick, setPick, onDropWeek, improve = [] }: { p: PlanView; pic
   const { lang, t } = useLang();
   const weeks = Array.from({ length: p.weeks }, (_, i) => i + 1);
   const live = p.status === 'active';
-  const rows = KIND_ROWS.filter((r) => r.kind !== 'exit' || p.novice || p.cells.some((c) => c.kind === 'exit'));
-  const canPickItem = (c: PlanCell) => !!setPick && p.can.move && c.kind !== 'extra' && c.kind !== 'exit' && !(c.kind === 'fix' && c.done);   // REQ-095:补训可以挪;已经完成的不用挪了
+  /* REQ-099:「团队培训」一行只在有场次落在这份计划里时才画(场次是团队培训规划那边排的,这里不能挪) */
+  const base = KIND_ROWS.filter((r) => r.kind !== 'exit' || p.novice || p.cells.some((c) => c.kind === 'exit'));
+  const at = base.findIndex((r) => r.kind === 'skill') + 1;
+  const rows: { kind: PlanCell['kind']; zh: string; en: string }[] = p.cells.some((c) => c.kind === 'team') ? [...base.slice(0, at), TEAM_ROW, ...base.slice(at)] : base;
+  const canPickItem = (c: PlanCell) => !!setPick && p.can.move && c.kind !== 'extra' && c.kind !== 'exit' && c.kind !== 'team' && !(c.kind === 'fix' && c.done);   // REQ-095:补训可以挪;已经完成的不用挪了
   const head: React.CSSProperties = { position: 'sticky', left: 0, background: '#faf9f6', zIndex: 1, textAlign: 'left', padding: '8px 10px', fontSize: 12, fontWeight: 700, color: 'var(--navy900)', borderTop: '1px solid var(--row-line)', whiteSpace: 'nowrap', verticalAlign: 'top' };
   const colBg = (w: number) => (live && w === p.week ? '#f3f7fd' : live && w < p.week ? '#fbfaf8' : '#fff');
   const drop = (w: number) => (onDropWeek && pick ? {
@@ -119,7 +126,7 @@ function Grid({ p, pick, setPick, onDropWeek, improve = [] }: { p: PlanView; pic
           {rows.flatMap((r) => {
             const tr = (
               <tr key={r.kind} data-testid="plan-row" data-kind={r.kind}>
-                <th style={head}>{lang === 'zh' ? r.zh : r.en}</th>
+                <th style={head}>{lang === 'zh' ? r.zh : r.en}{r.kind === 'team' && <div style={{ fontSize: 10.5, fontWeight: 400, color: 'var(--text2)' }}>{t('团队培训规划里排的', 'from Team training')}</div>}</th>
                 {weeks.map((w) => (
                   <td key={w} data-testid="plan-cell" data-kind={r.kind} data-week={w} {...drop(w)}
                     style={{ padding: 6, borderTop: '1px solid var(--row-line)', borderLeft: '1px solid var(--row-line)', background: colBg(w), verticalAlign: 'top', cursor: onDropWeek && pick ? 'copy' : undefined }}>
