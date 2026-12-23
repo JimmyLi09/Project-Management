@@ -247,7 +247,7 @@ export function ContentCard({ b, admin, save }: { b: Bundle; admin: boolean; sav
 }
 
 /* ── 带教人和评审人 ── */
-export function AssessorsCard({ b, admin, save }: { b: Bundle; admin: boolean; save: Save }) {
+export function AssessorsCard({ b, admin, save, extra }: { b: Bundle; admin: boolean; save: Save; extra?: React.ReactNode }) {
   const { t } = useLang();
   const cur = b.config.assessors;
   /* REQ-088: 名单里账号已删除的人不显示(他们本来也已经不能打分);存着的名单不改 */
@@ -284,6 +284,8 @@ export function AssessorsCard({ b, admin, save }: { b: Bundle; admin: boolean; s
           <span style={{ fontSize: 11.5, color: 'var(--text2)' }}>{hint}</span>
         </div>
       ))}
+      {/* REQ-095:「管理行为评分人」名单(自己一行,自己保存) */}
+      {extra}
     </div>
   );
 }

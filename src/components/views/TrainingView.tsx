@@ -10,6 +10,7 @@
    - 模块库(REQ-091):代替原来的「6 个月课程」页签。管理模块 M0 – M8 + 技能模块 S1 – S7(= 原来的课程)。
      看得到培训的人都有这个页签:PD / BD 能改;带教人只读、看得到评分要点;其他人只读。学员名单、点名、考核还是只给 PD / BD。
      旧网址 ?v=training&s=courses 落到这个页签。
+   - 评估与补训(REQ-095):带教人、PD / BD。统一的规则(只读)、补训对应表(PD / BD 可改)、补训一览;数字 = 等我确认的补训建议
    - 入职定级(REQ-093):带教人、PD / BD。五步的说明、在等定级的人、在职的人做一次测评、案例题库与评分细则
    - 每周带教(REQ-080):带教人、PD / BD;本人看自己的在「我的培训」里(只读)
    - 情境卡(REQ-082):所有 PM 可读;带教人、PD / BD 可以增改、抽题打分
@@ -25,13 +26,14 @@ import Matrix from './training/Matrix';
 import Paths from './training/Paths';
 import ModLibrary from './training/Mods091';
 import PlaceTab from './training/Place093';
+import FixTab from './training/Fix095';
 import Coach from './training/Coach';
 import Cards from './training/Cards';
 import { canManageTraining } from '@/lib/train083';
 import type { Bundle } from './training/shared';
 
-type Tab = 'mine' | 'review' | 'place' | 'coach' | 'cards' | 'matrix' | 'paths' | 'mods' | 'legacy';
-const TABS: Tab[] = ['mine', 'review', 'place', 'coach', 'cards', 'matrix', 'paths', 'mods', 'legacy'];
+type Tab = 'mine' | 'review' | 'fix' | 'place' | 'coach' | 'cards' | 'matrix' | 'paths' | 'mods' | 'legacy';
+const TABS: Tab[] = ['mine', 'review', 'fix', 'place', 'coach', 'cards', 'matrix', 'paths', 'mods', 'legacy'];
 /* REQ-091:「6 个月课程」页签没有了,旧书签(s=courses)落到「模块库」 */
 const OLD_TAB: Record<string, Tab> = { courses: 'mods' };
 
@@ -61,6 +63,8 @@ export default function TrainingView() {
   const tabs: [Tab, string, number?][] = [
     ['mine', t('我的培训', 'My training')],
     ...(reviewer ? [['review', t('待我评估', 'To assess'), b.queue.length] as [Tab, string, number]] : []),
+    /* REQ-095:评估与补训 —— 规则、补训对应表、补训一览。带教人、PD / BD;数字 = 等我确认的补训建议 */
+    ...(b.fix?.tab ? [['fix', t('评估与补训', 'Assessment & remedial'), (b.fix.pending || []).length] as [Tab, string, number]] : []),
     /* REQ-093:入职定级(五步)+ 在职的人做一次测评。带教人、PD / BD;数字 = 在等定级的人 + 进行中的测评 */
     ...(reviewer ? [['place', t('入职定级', 'Placement'), (b.place?.rows || []).filter((x) => x.status === 'open').length] as [Tab, string, number]] : []),
     ...(reviewer ? [['coach', t('每周带教', 'Weekly coaching')] as [Tab, string]] : []),
@@ -85,6 +89,7 @@ export default function TrainingView() {
       </div>
       {cur === 'mine' && <MyTraining b={b} onData={onData} legacy={<LegacyTraining only="mine" />} />}
       {cur === 'review' && <Review b={b} onData={onData} />}
+      {cur === 'fix' && <FixTab b={b} onData={onData} />}
       {cur === 'place' && <PlaceTab b={b} onData={onData} />}
       {cur === 'coach' && <Coach who={subWho} onWho={(n) => setTab('coach', n)} onMatrix={() => setTab('matrix')} />}
       {cur === 'cards' && <Cards who={subWho} onWho={(n) => setTab('cards', n)} />}

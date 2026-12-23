@@ -17,6 +17,7 @@ import { BOOL_OPTIONS, QUESTION_KINDS, type QuestionKind, type QuizQuestion } fr
 import { stageNo } from '@/lib/train';
 import { posName } from '@/lib/pos085';
 import { AssessorsCard, ContentCard, ExitCard } from './Paths068';
+import { BehavRubricCard, BehavScorersRow } from './Fix095';
 import { card, fieldL, td, th, trainAct, type Bundle } from './shared';
 import { BizModal, BizTools } from './Biz086';
 import { KbBlocks, LadderCard, SideFoot, SideMods } from './Ladder094';
@@ -254,6 +255,12 @@ export default function Paths({ b, onData, focus }: { b: Bundle; onData: (b: Bun
     if (!r.ok) { setToast(r.error); return false; }
     onData(r.data); setToast(t('已保存', 'Saved')); return true;
   };
+  /* REQ-095:管理行为五项的文字、评分人名单(不是 config 那几块,走自己的操作) */
+  const run095 = async (body: Record<string, unknown>) => {
+    const r = await trainAct(body);
+    if (!r.ok) { setToast(r.error); return false; }
+    onData(r.data); setToast(t('已保存', 'Saved')); return true;
+  };
   const stages = track === 'main' ? draft.main : draft.biz[track] || [];
   const setStages = (ss: TStage[]) => setDraft((d) => (track === 'main' ? { ...d, main: ss } : { ...d, biz: { ...d.biz, [track]: ss } }));
   const refresh = async () => { const r = await fetch('/api/train'); if (r.ok) onData(await r.json()); };
@@ -311,10 +318,12 @@ export default function Paths({ b, onData, focus }: { b: Bundle; onData: (b: Bun
       </div>
 
       <RubricsCard b={b} admin={admin} save={save} />
+      {/* REQ-095:第 4 张评分表「管理行为五项」的文字 */}
+      <BehavRubricCard b={b} admin={admin} run={run095} />
       {/* REQ-068:出关考核的参数和题库、必修模块 / 案例 / 复盘的内容、带教人和评审人 */}
       <ExitCard b={b} admin={admin} save={save} onQuiz={setQuiz} onData={onData} />
       <ContentCard b={b} admin={admin} save={save} />
-      <AssessorsCard b={b} admin={admin} save={save} />
+      <AssessorsCard b={b} admin={admin} save={save} extra={<BehavScorersRow b={b} admin={admin} run={run095} />} />
       {quiz && <QuizEditor stepKey={quiz} admin={admin} onClose={() => setQuiz(null)} onSaved={refresh} />}
     </div>
   );

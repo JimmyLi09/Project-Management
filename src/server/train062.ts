@@ -43,6 +43,7 @@ import { OPS_092, act092, canOf, createDraft, openPlan, pastPlans, planNote, pla
 import { lateRows, mondayOf, type PlanView } from '@/lib/plan092';
 import { OPS_093, act093, entryOf, needReady, parseExtras, placeStepName, placeViews, probeQuestions, readCases, saveEntryExtras, type PlaceExtras } from './place093';
 import { OPS_094, act094, kbNodes, readPosInfo, readSide } from './ladder094';
+import { OPS_095, act095, bundle095, onQuiz095, onRubric095, srcFixes, type Ctx095 } from './fix095';
 import { posTextOf, redactSide, sideAll } from '@/lib/ladder094';
 import { PROBE_KEY, type PlaceView } from '@/lib/place093';
 import type { ExtraItem } from '@/lib/extra087';
@@ -101,6 +102,25 @@ function ledCounts(projects: Project[]): Record<string, Record<string, number>> 
     for (const o of p.owners || []) for (const b of bizs) ((out[o] ||= {})[b] = (out[o][b] || 0) + 1);
   }
   return out;
+}
+
+/* REQ-095 用的:培训名单里的人(能力矩阵里、账号没停用没删除)、每个人的模块状态、开模块。view:页面数据里已经算过的就不再算一遍 */
+function ctx095(d: Database.Database, me: Me, cfg: TrainConfig, now: number, view?: (n: string) => PersonView): Ctx095 {
+  const all = trainUsers(d);
+  const vw = view || ((n: string) => viewOf(d, n, now, cfg));
+  const live = () => matrixPeople(d, all).filter((u) => !u.disabled && !u.deleted);
+  return {
+    me, cfg, canReview: (w) => canReview(me, w),
+    roster: () => live().map((u) => {
+      const v = vw(u.name);
+      return { name: u.name, level: !!u.pmLevel, novice: v.exit?.status === 'novice', at32: v.stages.some((st) => st.sid === 's4' && st.status !== 'locked'), mentor: u.mentor || '' };
+    }),
+    inRoster: (w) => live().some((u) => u.name === w),
+    mentorOf: (w) => all.find((u) => u.name === w)?.mentor || '',
+    mods: (w) => vw(w).exit?.mods || [],
+    openMod: (w, mod) => openModFor(d, w, mod, me.name, now),
+    userNames: () => all.filter((u) => !u.disabled && !u.deleted).map((u) => u.name),
+  };
 }
 
 export function bundle(user: Pick<User, 'name' | 'role'>, now = Date.now()) {
@@ -201,7 +221,7 @@ export function bundle(user: Pick<User, 'name' | 'role'>, now = Date.now()) {
   /* REQ-092:个人计划 —— 我能管的人的(现在的那一份 + 历史)、我自己的(只读)。别人的不发。
      定稿的计划里落后的项单独放 planLate(「超过建议时间」里多几行);排进计划的关由 planLate 那一行代表,不在 overdue 里重复 */
   const myExtras = extrasOf(d, [me.name], today);
-  const srcFor = (v: PersonView, ex: ExtraItem[]) => planSrc(d, cfg, v, ex.filter((x) => x.user === v.user).map((x) => ({ id: x.id, text: x.text, due: x.due, done: x.status === 'done' })));
+  const srcFor = (v: PersonView, ex: ExtraItem[]) => planSrc(d, cfg, v, ex.filter((x) => x.user === v.user).map((x) => ({ id: x.id, text: x.text, due: x.due, done: x.status === 'done' })), srcFixes(d, v.user));
   const plansOf = (v: PersonView, ex: ExtraItem[], admin: boolean, mentor: boolean): { cur: PlanView | null; past: PlanView[] } => {
     const cur = openPlan(d, v.user), past = pastPlans(d, v.user);
     if (!cur && !past.length) return { cur: null, past: [] };
@@ -288,6 +308,7 @@ export function bundle(user: Pick<User, 'name' | 'role'>, now = Date.now()) {
     extraLate: lateOf(extras),
     myExtras,
     plans, myPlan, planLate,            // REQ-092
+    fix: bundle095(d, ctx095(d, me, cfg, now, (n) => (n === me.name ? myView : views.find((x) => x.user === n) || view(n))), { reviewable: reviewable.map((v) => v.user), now }),   // REQ-095:管理行为评分、补训(建议 / 已加)、补训对应表
     /* REQ-093 入职定级:
        rows   我能评估的人的五步 / 在职测评(带教人:自己带的人;PD / BD:所有人)
        mine   我自己的(没有每题对错、没有弱项对应的模块)
@@ -447,7 +468,8 @@ export function act(user: Pick<User, 'name' | 'role'>, b: Body, now = Date.now()
       const g = grade(q.questions, (b.answers || {}) as Record<string, string[]>);
       const passScore = q.passScore ?? st.def.passScore ?? cfg.pass.quiz;
       const passed = g.score >= passScore;
-      addAssess(d, { user: me.name, key, kind: 'quiz', status: passed ? 'passed' : 'failed', score: g.score, by: me.name, at: now, doneAt: now, doneBy: me.name });
+      const quizId = addAssess(d, { user: me.name, key, kind: 'quiz', status: passed ? 'passed' : 'failed', score: g.score, by: me.name, at: now, doneAt: now, doneBy: me.name });
+      onQuiz095(d, { cfg, user: me.name, key, score: g.score, passScore, passed, ref: quizId, now });   // REQ-095:没及格 → 给一条补训建议(评估人确认后才加);及格 → 对应的补训自动完成
       touched.add(me.name);
       result = { score: g.score, right: g.right, total: g.total, passed, passScore };
       break;
@@ -486,6 +508,7 @@ export function act(user: Pick<User, 'name' | 'role'>, b: Body, now = Date.now()
       const r = rubricResult(scores.map((x) => x.s), cfg.pass);
       if (!r.valid) throw bad('每项 1 – 5 分', 'Each item is scored 1 – 5');
       finishAssess(d, a.id, { status: r.passed ? 'passed' : 'failed', scores, comment: s(b.comment, 2000), by: me.name, at: now });
+      onRubric095(d, { cfg, user: a.user, key: a.key, scores: scores.map((x) => x.s), passed: r.passed, avg: r.avg, ref: a.id, by: me.name, now });   // REQ-095:低于最低分的项 → 补训建议;再评到线 → 自动完成
       touched.add(a.user);
       result = r;
       break;
@@ -710,7 +733,7 @@ export function act(user: Pick<User, 'name' | 'role'>, b: Body, now = Date.now()
           me, canReview: (w) => canReview(me, w),
           /* 能力矩阵里的人都可以有计划(已转正、没有带教人的 PM 也行;那种只有 PD / BD 能建) */
           inTraining: (w) => matrixPeople(d, all).some((x) => x.name === w),
-          src: (w) => planSrc(d, cfg, viewOf(d, w, now, cfg), extrasOf(d, [w], today).map((x) => ({ id: x.id, text: x.text, due: x.due, done: x.status === 'done' }))),
+          src: (w) => planSrc(d, cfg, viewOf(d, w, now, cfg), extrasOf(d, [w], today).map((x) => ({ id: x.id, text: x.text, due: x.due, done: x.status === 'done' })), srcFixes(d, w)),
           openMod: (w, mod) => openModFor(d, w, mod, me.name, now),
           /* 「排进个人计划 = 进名单」:和 PD / BD 在技能模块页上把他加进名单是同一份数据(课程清单里的 participants) */
           enroll: (w, course) => {
@@ -732,6 +755,10 @@ export function act(user: Pick<User, 'name' | 'role'>, b: Body, now = Date.now()
       }
       if (OPS_094.has(op)) {   // REQ-094:每关并排的管理模块 / 1 对 1 提问 / 案例、晋级路线每级 4 段说明。只有 PD / BD;不 reconcile:只是说明文字,不改过关、级别
         result = act094(d, { me, bizKeys: allBizKeys(cfg), modIds: cfg.mods.map((m) => m.id), posKeys: getPositions(d).map((p) => p.key) }, op, b, now);
+        break;
+      }
+      if (OPS_095.has(op)) {   // REQ-095:管理行为五项评分、补训对应表、确认 / 关掉补训。不 reconcile:这些都不改过关、级别
+        result = act095(d, ctx095(d, me, cfg, now), op, b, now);
         break;
       }
       if (!OPS_068.has(op)) throw bad('不认识的操作', 'Unknown action');

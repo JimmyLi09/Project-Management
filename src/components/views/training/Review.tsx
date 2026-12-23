@@ -21,6 +21,7 @@ import { AddPersonModal } from './Positions085';
 import { BizModal } from './Biz086';
 import { ExtraBlock } from './Extra087';
 import { EXTRA_KIND_NAME } from '@/lib/extra087';
+import { BehavDuePanel, FixPendingPanel, PersonFix } from './Fix095';
 
 const ADD_BIZ = '__add__';   // REQ-086:「选业务」下拉里的「+ 添加业务…」
 
@@ -172,6 +173,10 @@ export default function Review({ b, onData }: { b: Bundle; onData: (b: Bundle) =
         })}
       </div>
 
+      {/* REQ-095:等我确认的补训建议;本季度还没打管理行为分的人(只提醒) */}
+      <FixPendingPanel b={b} run={run} />
+      <BehavDuePanel b={b} run={run} />
+
       <div className="panel clip" data-testid="overdue-list">
         <div className="panel-head"><span className="panel-title">{t('超过建议时间', 'Past the suggested date')} ({b.overdue.length + (b.extraLate || []).length + (b.planLate || []).length})</span><span style={{ fontSize: 11.5, color: 'var(--text2)' }}>{t('只提醒,不自动判不通过;学员在「我的培训」里也看得到', 'A reminder only — nothing fails automatically; learners see it in My training too')}</span></div>
         {b.overdue.length === 0 && !(b.extraLate || []).length && !(b.planLate || []).length && <div style={{ padding: 18, fontSize: 12.5, color: 'var(--text2)' }}>{t('没有超时的关。', 'Nothing overdue.')}</div>}
@@ -205,16 +210,18 @@ export default function Review({ b, onData }: { b: Bundle; onData: (b: Bundle) =
           ))}
           {/* REQ-085:这一排最后的「+ 添加」—— 把一个已有的账号加进培训名单(只有 PD / BD) */}
           {b.me.admin && <button className="chip" data-testid="add-open" style={{ borderStyle: 'dashed' }} onClick={() => setAddOpen(true)}>＋ {t('添加', 'Add')}</button>}
-          {/* REQ-092:已转正、没有带教人的 PM 不在这一排 —— PD / BD 从这里选他、给他建个人计划;建了以后他就出现在这一排 */}
+          {/* REQ-092:已转正、没有带教人的 PM 不在这一排 —— PD / BD 从这里选他、给他建个人计划;建了以后他就出现在这一排。REQ-095:选中以后同时显示他的管理行为评分和补训 */}
           {b.me.admin && (b.planable || []).length > 0 && (
             <select className="in sm" value={planFor} data-testid="plan-other" onChange={(e) => setPlanFor(e.target.value)} style={{ marginLeft: 'auto' }}>
-              <option value="">{t('给不在这一排的人建个人计划…', 'Create a personal plan for someone not listed…')}</option>
+              <option value="">{t('看不在这一排的人(个人计划、管理行为评分与补训)…', 'Open someone not listed (personal plan, behaviour scores, remedial items)…')}</option>
               {b.planable.map((n) => <option key={n} value={n}>{n}</option>)}
             </select>
           )}
         </div>
       </div>
       {planFor && !b.people.some((p) => p.user === planFor) && <PlanBlock user={planFor} data={undefined} b={b} run={async (body) => { const ok = await run(body); if (ok) { setWho(planFor); setSel(null); setPlanFor(''); } return ok; }} />}
+      {/* REQ-095:不在这一排的人(已转正、没有带教人)也能看他的管理行为评分和补训 */}
+      {planFor && !b.people.some((p) => p.user === planFor) && <PersonFix user={planFor} b={b} run={run} />}
       {addBiz && <BizModal list={b.config.bizx || []} onClose={() => setAddBiz(false)} onDone={(nb, key) => { onData(nb); setAddBiz(false); setNewBiz(key); }} />}
       {person && (
         <>
@@ -235,6 +242,8 @@ export default function Review({ b, onData }: { b: Bundle; onData: (b: Bundle) =
           </div>
           {/* REQ-092:这个人的个人计划(按周)。带教人 / PD / BD 建草稿、排;定稿只有 PD / BD。REQ-096 做完后搬进成长档案 */}
           <PlanBlock user={person.user} data={b.plans?.[person.user]} b={b} run={run} />
+          {/* REQ-095:这个人的管理行为评分、补训(建议 / 补训中 / 已结束)。不影响过关 */}
+          <PersonFix user={person.user} b={b} run={run} />
           {/* REQ-087:只给这个人加的额外培训内容(不影响过关) */}
           <ExtraBlock b={b} user={person.user} onData={onData} />
           {person.novice

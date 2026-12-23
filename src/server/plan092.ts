@@ -22,7 +22,7 @@ import { INDEPENDENT, bizLabel, stageNo, type PersonView, type TrainConfig } fro
 import { localDay } from '@/lib/localDate';
 import {
   PLAN_WEEKS, autoArrange, clampWeeks, dayMs, fitWeeks, isPlanKind, labelOf, mondayOf, planAvail, planCells, weekNow,
-  type Plan, type PlanCan, type PlanItem, type PlanKind, type PlanLog, type PlanSrc, type PlanStatus, type PlanView, type SrcExtra, type SrcSkill,
+  type Plan, type PlanCan, type PlanItem, type PlanKind, type PlanLog, type PlanSrc, type PlanStatus, type PlanView, type SrcExtra, type SrcFix, type SrcSkill,
 } from '@/lib/plan092';
 
 type Db = Database.Database;
@@ -79,6 +79,7 @@ export const pastPlans = (d: Db, user: string): Plan[] => (hasTables(d) ? (d.pre
 /* 有过计划的人(草稿 / 进行中 / 历史;放弃的草稿不算) */
 export const plannedUsers = (d: Db): Set<string> => new Set(hasTables(d) ? (d.prepare("SELECT DISTINCT user FROM tr_plan WHERE status IN ('draft', 'active', 'ended')").all() as { user: string }[]).map((r) => r.user) : []);
 const logsOf = (d: Db, plan: number): PlanLog[] => (d.prepare('SELECT id, at, by, zh, en FROM tr_plan_log WHERE plan = ? ORDER BY id DESC LIMIT 200').all(plan) as PlanLog[]);
+export const logPlan = (d: Db, plan: number, by: string, at: number, action: string, zh: string, en: string) => addLog(d, plan, by, at, action, zh, en);   // REQ-095:加补训时在计划的改动记录里留一条
 const addLog = (d: Db, plan: number, by: string, at: number, action: string, zh: string, en: string) =>
   d.prepare('INSERT INTO tr_plan_log (plan, at, by, action, zh, en) VALUES (?, ?, ?, ?, ?, ?)').run(plan, at, by, action, zh.slice(0, 600), en.slice(0, 600));
 
@@ -93,7 +94,7 @@ export function skillStates(d: Db, cfg: TrainConfig, user: string, levels: Recor
     return { id: c.id, code: c.code, zh: c.zh, en: c.en, enrolled: c.participants.includes(user), done };
   });
 }
-export function planSrc(d: Db, cfg: TrainConfig, v: PersonView, extras: SrcExtra[]): PlanSrc {
+export function planSrc(d: Db, cfg: TrainConfig, v: PersonView, extras: SrcExtra[], fixes: SrcFix[] = []): PlanSrc {
   /* 格子里的名字:主线的关写标题(关 1 · 基础认知);业务的关写业务名(关 2 · 效果图、关 3-1 · 动画) */
   const lab = (sid: string, zh: string, en: string, track: string, lang: 'zh' | 'en') =>
     `${lang === 'zh' ? '关' : 'Stage'} ${stageNo(sid)} · ${track !== 'main' ? bizLabel(track, lang) : lang === 'zh' ? zh : en || zh}`;
@@ -104,6 +105,7 @@ export function planSrc(d: Db, cfg: TrainConfig, v: PersonView, extras: SrcExtra
     mods: (v.exit?.mods || []).map((m) => ({ id: m.id, zh: m.zh, en: m.en, on: m.on, required: m.required, passed: m.state === 'passed', off: m.off })),
     skills: skillStates(d, cfg, v.user, v.levels),
     extras,
+    fixes,   // REQ-095:排进计划的补训项
   };
 }
 
