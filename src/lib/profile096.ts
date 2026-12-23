@@ -5,6 +5,7 @@
      季度评估结果仍然只给 PD / BD(REQ-070 原有的规则,这一条没有放宽)。
    · 晋级条件:用平台现有的晋级条件核对(lib/train.ts 的 Promo),每一条后面写「现在怎么样」。 */
 import type { Reread } from './kb097';
+import type { Improve, KpiSug } from './kpi098';
 import type { BandState } from './kpi';
 import type { Promo } from './train';
 import type { QKey } from './qualityRules';
@@ -89,6 +90,11 @@ export interface ProfileKpi {
   reviewSeen: boolean;
   monthly: { month: string; item: string }[];   // 每月 1 对 1 定的改进项(最近 3 个月,新的在前)
   month: string;                         // 本月 YYYY-MM
+  /* REQ-098 */
+  weak: number;                          // 短板线(这个季度那一版 KPI 规则里的)
+  sugs: KpiSug[];                        // 本季度的建议补训(还没定的、已加入计划的、这次不加的)
+  sugCan: boolean;                       // 我能不能替他点「加入计划 / 这次不加」(PD / BD、他的带教人;本人不能)
+  improve: Improve[];                    // 改进项(最近 6 条,新的在前):带对应的模块、下一次问的「改善了没有」
 }
 export interface TeamRow { id: number; when: { month: string; week: number }; content: string; status: 'todo' | 'done'; attended: boolean; targeted: boolean }
 export interface ProfileData {

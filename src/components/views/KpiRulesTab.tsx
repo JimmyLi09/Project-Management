@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Q_KEYS, qName, qWeightSum, type QKey, type QualityRules } from '@/lib/qualityRules';
+import { FixMapEditor } from './Kpi098';
 import { kqPost } from './Kpi070';
 import { useStore } from '../store';
 import { isBuiltinPos } from '@/lib/pos085';
@@ -362,7 +363,13 @@ function Quality070({ draft, setDraft, isAdmin }: { draft: KpiRules; setDraft: R
   const set = (up: Partial<QualityRules>) => setDraft((x) => ({ ...x, quality: { ...x.quality, ...up } }));
   const num = (v: string) => (Number.isFinite(Number(v)) ? Math.round(Number(v) * 10) / 10 : 0);
   const sum = Math.round(qWeightSum(q.weights) * 10) / 10;
-  const field = (label: string, key: keyof Omit<QualityRules, 'weights'>, step = 1) => (
+  /* REQ-098:对应表可以选的管理模块(接口只给 PD / BD) */
+  const [mods098, setMods098] = useState<{ id: string; zh: string; en: string; off: boolean }[]>([]);
+  useEffect(() => {
+    if (!isAdmin) return;
+    fetch('/api/kpi-rules').then((r) => (r.ok ? r.json() : null)).then((j) => { if (j && Array.isArray(j.mods)) setMods098(j.mods); }).catch(() => undefined);
+  }, [isAdmin]);
+  const field = (label: string, key: keyof Omit<QualityRules, 'weights' | 'fixMap'>, step = 1) => (
     <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
       <span style={{ color: 'var(--text2)' }}>{label}</span>
       <input className="in sm" type="number" step={step} min={0} style={{ width: 96 }} disabled={!isAdmin} data-testid={`kq-rule-${key}`} value={q[key]} onChange={(e) => set({ [key]: num(e.target.value) } as Partial<QualityRules>)} />
@@ -404,6 +411,12 @@ function Quality070({ draft, setDraft, isAdmin }: { draft: KpiRules; setDraft: R
           {field(t('M1 开完后几个工作日内发 E1', 'Working days after M1 to send E1'), 'e1Days')}
           {field(t('第 3 轮开始后几个工作日内发 E5', 'Working days after round 3 starts to send E5'), 'e5Days')}
         </div>
+        {/* REQ-098:短板线 + 5 项 → 模块的对应表(跟着这一版规则一起存) */}
+        {isAdmin && (
+          <div style={{ borderTop: '1px solid var(--row-line)', paddingTop: 12 }}>
+            <FixMapEditor q={q} set={set} mods={mods098} />
+          </div>
+        )}
         <div style={{ borderTop: '1px solid var(--row-line)', paddingTop: 12 }}>
           <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text2)', marginBottom: 6 }}>{t('谁能看 KPI（马上生效）', 'Who can see KPI (takes effect immediately)')}</div>
           <div style={{ fontSize: 11.5, color: 'var(--text2)', marginBottom: 8 }} data-testid="kq-sw-note">{t('PD / BD（含 FW）一直能看全部（PM 成长 → KPI 看板）。下面这个打开以后，PM 在「PM 成长 → 我的成长」里多一块 KPI，只看到自己的；带教人在自己带的人的成长档案里也看得到那个人的。关着的时候这一块不显示（接口也不下发）。Sales 不看 KPI；他们的季度反馈在「我的待办」里填。JM 评分、Sales 的反馈、季度评估结果任何时候都只有 PD / BD 看得到。', 'PD / BD (incl. FW) always see everything (PM Growth → KPI Board). With the switch below on, PMs get a KPI block under PM Growth → My growth showing only their own; mentors also see it in the growth profiles of the people they mentor. While it is off the block is not shown (and the API does not send it). Sales do not see KPI; they fill in the quarterly feedback under My Tasks. JM reviews, Sales feedback and quarterly results are always PD / BD only.')}</div>

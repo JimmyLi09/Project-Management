@@ -10,17 +10,20 @@
    格子:列 = 第 1 周 … 第 N 周,行 = 业务关 / 管理模块 / 技能模块 / 补训(REQ-095)/ 额外内容 / 1 对 1(固定显示,不记完成)/ 出关考核。
    补训(REQ-095)不存在计划的项里:评估人确认以后排进下一周,可以挪(带教人、PD / BD),不能从这里去掉(完成靠再评,或 PD / BD 写原因关掉);
    还没排进哪一周的在格子上面的「待补训」里。
-   完成没完成是从关卡、模块、课程、额外内容现算的,这里没有手动勾的地方。落后只是提醒,不挡任何东西。 */
+   完成没完成是从关卡、模块、课程、额外内容现算的,这里没有手动勾的地方。落后只是提醒,不挡任何东西。
+   REQ-098:格子最上面多一行「改进项」(每月 1 对 1 定的那一句,落在那个月的各周上;没有计划时显示在这一块顶上);
+   KPI 建议补训 / 改进项带进来的管理模块标「来自 KPI」「来自改进项」;没有定稿计划时这些模块在「待补训」里(有草稿时可以点一下排进某一周)。 */
 import React, { useCallback, useEffect, useState } from 'react';
 import { useLang } from '@/lib/i18n';
 import { DAY } from '@/lib/train';
 import { KIND_ROWS, PLAN_WEEKS, weekStart, type PlanAvail, type PlanCell, type PlanKind, type PlanView } from '@/lib/plan092';
 import { localDay } from '@/lib/localDate';
 import { fixCellId, fixIdOfCell } from '@/lib/fix095';
+import { FROM_TEXT, RESULT_TEXT, improveSpans, improveTop, monthOf, type Improve } from '@/lib/kpi098';
 import { fmtDay, type Bundle } from './shared';
 import { useMine } from '../../mine096';
 
-const GREEN = '#0f6a48', RED = '#98342b', AMBER = '#a8690b';
+const GREEN = '#0f6a48', RED = '#98342b', AMBER = '#a8690b', BLUE = '#2c5aa0';
 type Run = (b: Record<string, unknown>) => Promise<boolean>;
 type Pick = { type: 'item'; id: number } | { type: 'avail'; kind: PlanKind; ref: string };
 export interface PlanPair { cur: PlanView | null; past: PlanView[] }
@@ -39,14 +42,28 @@ function Chip({ c, picked, onPick, canDrag }: { c: PlanCell; picked: boolean; on
       style={{ padding: '5px 8px', borderRadius: 8, fontSize: 12, lineHeight: 1.35, background: bg, color: fg, border: picked ? '2px solid var(--navy900)' : `1px solid ${bd}`, cursor: onPick ? 'pointer' : 'default', textDecoration: c.gone ? 'line-through' : undefined }}>
       {c.done ? '✓ ' : ''}{lang === 'zh' ? c.zh : c.en || c.zh}
       {c.late > 0 && <div style={{ fontSize: 11, fontWeight: 700 }} data-testid="plan-late">{t(`落后 ${c.late} 周`, `${c.late} week${c.late > 1 ? 's' : ''} behind`)}</div>}
+      {c.from && <div style={{ fontSize: 10.5, color: BLUE, fontWeight: 600 }} data-testid="plan-from" data-from={c.from}>{t(FROM_TEXT[c.from].zh, FROM_TEXT[c.from].en)}</div>}
       {c.note && <div style={{ fontSize: 10.5, color: AMBER }}>{noteText(c.note, t, false)}</div>}
       {c.gone && <div style={{ fontSize: 10.5 }}>{t('已经不存在', 'no longer exists')}</div>}
     </div>
   );
 }
 
+/* REQ-098:一条改进项(月份、一句话、对应的模块、改善了没有) */
+const monthShort = (m: string, lang: 'zh' | 'en') => (lang === 'zh' ? `${Number(m.slice(5))} 月` : ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(m.slice(5)) - 1]);
+function ImproveChip({ x }: { x: Improve }) {
+  const { lang, t } = useLang();
+  return (
+    <div data-testid="plan-improve" data-month={x.month} data-mod={x.mod} data-result={x.result} style={{ padding: '5px 8px', borderRadius: 8, fontSize: 12, lineHeight: 1.4, background: '#f3f7fd', border: '1px solid #cfdcf0', color: 'var(--text)' }}>
+      <b style={{ color: BLUE }}>{monthShort(x.month, lang)}</b> · {x.item}
+      {x.mod && <span className="badge" style={{ marginLeft: 6, background: '#e8eff9', color: BLUE }}>{x.mod} {lang === 'zh' ? x.modZh : x.modEn || x.modZh}</span>}
+      {x.result && <span className="badge" style={{ marginLeft: 6, background: x.result === 'yes' ? '#e6f2ec' : '#fdf3e3', color: x.result === 'yes' ? GREEN : AMBER }}>{t(RESULT_TEXT[x.result].zh, RESULT_TEXT[x.result].en)}</span>}
+    </div>
+  );
+}
+
 /* 一张按周的格子(只读或可排) */
-function Grid({ p, pick, setPick, onDropWeek }: { p: PlanView; pick: Pick | null; setPick?: (x: Pick | null) => void; onDropWeek?: (week: number) => void }) {
+function Grid({ p, pick, setPick, onDropWeek, improve = [] }: { p: PlanView; pick: Pick | null; setPick?: (x: Pick | null) => void; onDropWeek?: (week: number) => void; improve?: Improve[] }) {
   const { lang, t } = useLang();
   const weeks = Array.from({ length: p.weeks }, (_, i) => i + 1);
   const live = p.status === 'active';
@@ -79,6 +96,26 @@ function Grid({ p, pick, setPick, onDropWeek }: { p: PlanView; pick: Pick | null
           </tr>
         </thead>
         <tbody>
+          {/* REQ-098:改进项 —— 落在那个月的各周上(一周算哪个月看周四);这份计划的周数里没有改进项就不画这一行 */}
+          {(() => {
+            const spans = improveSpans(p.start, p.weeks, improve.map((x) => x.month));
+            if (!spans.length) return null;
+            const tds: React.ReactNode[] = [];
+            for (let w = 1; w <= p.weeks; w++) {
+              const sp = spans.find((x) => x.from === w);
+              if (sp) {
+                const x = improve.find((i) => i.month === sp.month)!;
+                tds.push(<td key={w} colSpan={sp.to - sp.from + 1} data-testid="plan-improve-cell" data-from={sp.from} data-to={sp.to} data-month={sp.month} style={{ padding: 6, borderTop: '1px solid var(--row-line)', borderLeft: '1px solid var(--row-line)', verticalAlign: 'top' }}><ImproveChip x={x} /></td>);
+                w = sp.to;
+              } else tds.push(<td key={w} style={{ padding: 6, borderTop: '1px solid var(--row-line)', borderLeft: '1px solid var(--row-line)', background: colBg(w) }} />);
+            }
+            return (
+              <tr key="improve" data-testid="plan-row" data-kind="improve">
+                <th style={head}>{t('改进项', 'Improvement item')}<div style={{ fontSize: 10.5, fontWeight: 400, color: 'var(--text2)' }}>{t('每月 1 对 1 定的', 'from the monthly 1-on-1')}</div></th>
+                {tds}
+              </tr>
+            );
+          })()}
           {rows.flatMap((r) => {
             const tr = (
               <tr key={r.kind} data-testid="plan-row" data-kind={r.kind}>
@@ -129,6 +166,9 @@ export function PlanBlock({ user, data, b, run, mine }: { user: string; data: Pl
   const okWeeks = Number.isInteger(weeks) && weeks >= PLAN_WEEKS.min && weeks <= PLAN_WEEKS.max;
   /* REQ-095:已经加了、还没排进哪一周的补训(没有计划时也列出来) */
   const waiting = ((mine ? b.fix?.mine : b.fix?.people?.[user]) || []).filter((f) => f.status === 'open' && f.week == null);
+  /* REQ-098:改进项;来自 KPI / 改进项、还没排进计划的模块 */
+  const k98 = (mine ? b.k98?.mine : b.k98?.people?.[user]) || { improve: [], wait: [] };
+  const topImprove = !p ? improveTop(k98.improve, monthOf(Date.now())) : [];
   const picked = p && pick ? (pick.type === 'item' ? p.cells.find((c) => c.id === pick.id) || waiting.map((f) => ({ zh: f.zh, en: f.en })).find((_, i) => fixCellId(waiting[i].id) === pick.id) : p.avail.find((a) => a.kind === pick.kind && a.ref === pick.ref)) : null;
   const dropWeek = async (w: number) => {
     if (!p || !pick) return;
@@ -138,7 +178,7 @@ export function PlanBlock({ user, data, b, run, mine }: { user: string; data: Pl
     if (ok) setPick(null);
   };
   const interactive = !!p && (p.can.move || p.can.edit);
-  const waitStrip = waiting.length > 0 && (
+  const waitStrip = (waiting.length > 0 || k98.wait.length > 0) && (
     <div data-testid="plan-wait" style={{ padding: '8px 18px', background: '#f3f7fd', borderTop: '1px solid var(--row-line)', display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', fontSize: 12.5 }}>
       <b style={{ color: 'var(--navy900)' }}>🩹 {t('待补训', 'Remedial — waiting')}</b>
       <span style={{ color: 'var(--text2)', fontSize: 11.5 }}>{!p ? t('还没有计划;建了计划以后可以排进某一周', 'No plan yet; these can be placed in a week once there is one')
@@ -148,6 +188,16 @@ export function PlanBlock({ user, data, b, run, mine }: { user: string; data: Pl
         return (
           <div key={f.id} role={can ? 'button' : undefined} data-testid="plan-wait-chip" data-id={f.id} onClick={can ? () => setPick(on ? null : { type: 'item', id }) : undefined}
             style={{ padding: '5px 8px', borderRadius: 8, fontSize: 12, background: '#fff', cursor: can ? 'pointer' : 'default', border: on ? '2px solid var(--navy900)' : '1px dashed var(--border)' }}>{lang === 'zh' ? f.zh : f.en || f.zh}</div>
+        );
+      })}
+      {/* REQ-098:KPI 建议补训 / 改进项开的模块,还没排进计划 —— 就是「可以排的」里的那个模块,有草稿(或 PD / BD 对着定稿的计划)时点一下再点某一周 */}
+      {k98.wait.map((m) => {
+        const can = !!p && p.can.edit && p.avail.some((a) => a.kind === 'mod' && a.ref === m.id), on = pick?.type === 'avail' && pick.kind === 'mod' && pick.ref === m.id;
+        return (
+          <div key={`k${m.id}`} role={can ? 'button' : undefined} data-testid="plan-wait-kpi" data-id={m.id} data-from={m.from} onClick={can ? () => setPick(on ? null : { type: 'avail', kind: 'mod', ref: m.id }) : undefined}
+            style={{ padding: '5px 8px', borderRadius: 8, fontSize: 12, background: '#fff', cursor: can ? 'pointer' : 'default', border: on ? '2px solid var(--navy900)' : '1px dashed var(--border)' }}>
+            {m.id} {lang === 'zh' ? m.zh : m.en || m.zh} <span style={{ fontSize: 10.5, color: BLUE, fontWeight: 600 }}>· {t(FROM_TEXT[m.from].zh, FROM_TEXT[m.from].en)}</span>
+          </div>
         );
       })}
     </div>
@@ -173,6 +223,13 @@ export function PlanBlock({ user, data, b, run, mine }: { user: string; data: Pl
         {p?.can.end && <button className="btn-line sm danger" disabled={busy} data-testid="plan-end" onClick={() => { if (confirm(p.status === 'draft' ? t('放弃这份草稿?', 'Discard this draft?') : t(`结束 ${user} 的这份计划?结束后进「历史计划」,可以再建新的。`, `End ${user}'s plan? It moves to Past plans and a new one can be created.`))) go({ op: 'planEnd', plan: p.id }); }}>{p.status === 'draft' ? t('放弃草稿', 'Discard draft') : t('结束这份计划', 'End this plan')}</button>}
       </div>
 
+      {!p && topImprove.length > 0 && (
+        <div data-testid="plan-improve-top" style={{ padding: '10px 18px', background: '#f8fafd', borderBottom: '1px solid var(--row-line)', display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', fontSize: 12.5 }}>
+          <b style={{ color: 'var(--navy900)' }}>{t('改进项', 'Improvement item')}</b>
+          <span style={{ color: 'var(--text2)', fontSize: 11.5 }}>{t('每月 1 对 1 定的', 'from the monthly 1-on-1')}</span>
+          {topImprove.map((x) => <ImproveChip key={x.month} x={x} />)}
+        </div>
+      )}
       {!p && (
         <div style={{ padding: '14px 18px', fontSize: 13 }} data-testid="plan-none">
           <div style={{ color: 'var(--text2)' }}>{mine ? t('还没有计划。带教人或 PD / BD 给你排了以后会显示在这里。', 'No plan yet. It appears here once your mentor or PD / BD has arranged one.') : t('还没有计划。', 'No plan yet.')}</div>
@@ -250,7 +307,7 @@ export function PlanBlock({ user, data, b, run, mine }: { user: string; data: Pl
               </div>
             )}
             <div style={{ flex: 1, minWidth: 0 }}>
-              <Grid p={p} pick={pick} setPick={interactive ? setPick : undefined} onDropWeek={interactive ? dropWeek : undefined} />
+              <Grid p={p} pick={pick} setPick={interactive ? setPick : undefined} onDropWeek={interactive ? dropWeek : undefined} improve={k98.improve} />
             </div>
           </div>
           <div style={{ padding: '8px 18px', borderTop: '1px solid var(--row-line)' }}>
@@ -268,7 +325,7 @@ export function PlanBlock({ user, data, b, run, mine }: { user: string; data: Pl
               <button className="btn-line sm" style={{ margin: '3px 0' }} data-testid="plan-past-open" onClick={() => setPastOpen(pastOpen === h.id ? null : h.id)}>
                 {pastOpen === h.id ? '▾' : '▸'} {t(`${h.startDay} 开始 · 共 ${h.weeks} 周 · ${fmtDay(h.endedAt)} ${endText(h, t)} · 完成 ${h.cells.filter((c) => c.done).length} / ${h.cells.length} 项`, `Started ${h.startDay} · ${h.weeks} weeks · ${fmtDay(h.endedAt)} ${endText(h, t)} · ${h.cells.filter((c) => c.done).length} / ${h.cells.length} items done`)}
               </button>
-              {pastOpen === h.id && <><Grid p={h} pick={null} /><LogList p={h} /></>}
+              {pastOpen === h.id && <><Grid p={h} pick={null} improve={k98.improve} /><LogList p={h} /></>}
             </div>
           ))}
         </div>

@@ -20,6 +20,7 @@ import KpiLimited from './Kpi070';
 import MyTraining from './training/Mine';
 import { PersonStages } from './training/Person096';
 import { PlanBlock, PlanNotice } from './training/Plan092';
+import { ImproveRows, SugList } from './Kpi098';
 import { MyReviews, StepChips } from './training/Place093';
 import { MyFix, PersonFix } from './training/Fix095';
 import { AddPersonModal } from './training/Positions085';
@@ -94,6 +95,11 @@ export default function ProfileView() {
     if (el) el.scrollIntoView({ block: 'start' });
   }, [block, p?.user, !!b]);   // eslint-disable-line react-hooks/exhaustive-deps
 
+  /* REQ-098:建议补训点完以后(接口是 KPI 那边的):培训数据(个人计划、模块)和档案都重新拿一遍 */
+  const reload098 = useCallback(async () => {
+    const r = await fetch('/api/train').catch(() => null);
+    if (r && r.ok) onData((await r.json()) as Bundle); else setRev((n) => n + 1);
+  }, [onData]);
   const run = useCallback(async (body: Record<string, unknown>) => {
     const r = await trainAct(body);
     if (!r.ok) { setToast(r.error); return false; }
@@ -179,7 +185,8 @@ export default function ProfileView() {
     .concat(p.reread.length ? [{ id: 'remind', zh: '提醒', en: 'Reminders' }] : []);
   const modName = (id: string) => { const m = b.config.mods?.find((x) => x.id === id); return m ? `${id} ${lang === 'zh' ? m.zh : m.en || m.zh}` : id; };
   const k = p.kpi;
-  const hasMyPlan = !!(b.myPlan?.cur || (b.myPlan?.past || []).length > 0 || (b.mine && !admin));
+  /* REQ-098:没有计划、但有改进项或「待补训」的模块时,也画计划那一块(改进项显示在它顶上) */
+  const hasMyPlan = !!(b.myPlan?.cur || (b.myPlan?.past || []).length > 0 || (b.mine && !admin) || (b.k98?.mine.improve.length || 0) > 0 || (b.k98?.mine.wait.length || 0) > 0);
   const hasMyFix = !!b.fix && (b.fix.behav.mine.length > 0 || b.fix.mine.length > 0);
   const lvCount = [4, 3, 2, 1].map((v) => [v, p.levels.filter((x) => x.level === v).length] as const).filter(([, n]) => n > 0);
   const teamLine = (r: TeamRow) => (
@@ -359,7 +366,7 @@ export default function ProfileView() {
                 {!k.has && <div style={{ fontSize: 12, color: 'var(--text2)' }}>{t('这个季度还没有算进来的项目。', 'No project counted this quarter yet.')}</div>}
                 {k.parts.map((x) => (
                   <div key={x.key} data-testid="pf-kpi-part" data-key={x.key} style={{ display: 'flex', gap: 6, fontSize: 12, padding: '2px 0', alignItems: 'baseline' }}>
-                    <span style={{ flex: 1 }}>{lang === 'zh' ? x.zh : x.en}</span><b className="tnum">{x.score ?? '—'}</b><span style={{ color: 'var(--text2)', minWidth: 44, textAlign: 'right' }}>{t(`权重 ${x.weight}%`, `wt ${x.weight}%`)}</span>
+                    <span style={{ flex: 1 }}>{lang === 'zh' ? x.zh : x.en}{x.score !== null && typeof k.weak === 'number' && x.score < k.weak ? <span className="badge" data-testid="pf-kpi-weak" data-key={x.key} title={t(`低于短板线 ${k.weak}`, `Below the weak-item line ${k.weak}`)} style={{ marginLeft: 6, background: '#fdecea', color: '#b91c1c', fontWeight: 700 }}>{t('短板', 'Weak')}</span> : null}</span><b className="tnum">{x.score ?? '—'}</b><span style={{ color: 'var(--text2)', minWidth: 44, textAlign: 'right' }}>{t(`权重 ${x.weight}%`, `wt ${x.weight}%`)}</span>
                   </div>
                 ))}
               </div>
@@ -374,11 +381,24 @@ export default function ProfileView() {
                 )}
                 <div data-testid="pf-kpi-monthly">
                   <div style={{ fontSize: 12, color: 'var(--text2)' }}>{t('本月的改进项', 'This month’s improvement item')}</div>
-                  {(() => { const m = k.monthly.find((x) => x.month === k.month); return m
-                    ? <div style={{ fontSize: 13, marginTop: 4 }}>{m.item}</div>
+                  {(() => { const m = (k.improve || []).find((x) => x.month === k.month); return m
+                    ? <div style={{ fontSize: 13, marginTop: 4 }} data-testid="pf-kpi-monthly-now">{m.item}{m.mod ? <span className="badge" data-testid="pf-kpi-monthly-mod" style={{ marginLeft: 6, background: '#e8eff9', color: '#2c5aa0' }}>{m.mod} {lang === 'zh' ? m.modZh : m.modEn || m.modZh}</span> : null}</div>
                     : <div style={{ fontSize: 13, color: 'var(--text2)', marginTop: 4 }}>{t('这个月还没定。', 'Not set for this month yet.')}</div>; })()}
+                  {/* REQ-098:最近几个月的(对应的模块、下一次问的「改善了没有」) */}
+                  {(k.improve || []).some((x) => x.month !== k.month) && (
+                    <div style={{ marginTop: 8 }} data-testid="pf-kpi-improve">
+                      <div style={{ fontSize: 12, color: 'var(--text2)', marginBottom: 2 }}>{t('最近几个月', 'Recent months')}</div>
+                      <ImproveRows list={(k.improve || []).filter((x) => x.month !== k.month)} pm={p.user} admin={false} month={k.month} max={5} />
+                    </div>
+                  )}
                 </div>
               </div>
+              {/* REQ-098:建议补训(本季度某一项低于短板线)。PD / BD、带教人有两个按钮;本人只看 */}
+              {(k.sugs || []).length > 0 && (
+                <div style={{ gridColumn: '1 / -1', borderTop: '1px solid var(--row-line)', paddingTop: 10 }} data-testid="pf-kpi-sugs">
+                  <SugList sugs={k.sugs} can={k.sugCan} self={self} admin={admin} onDone={() => { reload098(); }} />
+                </div>
+              )}
               <div style={{ gridColumn: '1 / -1', display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 {admin && <button type="button" className="btn-line sm" data-testid="pf-kpi-go" onClick={() => go({ name: 'kpi' })}>{t('去 KPI 看板 →', 'Open the KPI board →')}</button>}
                 {self && kpiScope === 'own' && <button type="button" className="btn-line sm" data-testid="pf-kpi-detail" onClick={() => setDetail(!detail)}>{detail ? t('收起明细', 'Hide the detail') : t('看每一分怎么来的', 'See how each score is derived')}</button>}
