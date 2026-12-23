@@ -14,7 +14,7 @@
    函数都带 d,单元测试用内存库直接调。 */
 import type Database from 'better-sqlite3';
 import {
-  DEFAULT_COURSES_NOTE, LEVELS, RUBRIC_KEYS, STAGE_TARGET, TRAIN_BIZ_KEYS, defaultBizStages, defaultConfig, isTrainBiz,
+  DAY, DEFAULT_COURSES_NOTE, LEVELS, RUBRIC_KEYS, STAGE_TARGET, TRAIN_BIZ_KEYS, defaultBizStages, defaultConfig, isTrainBiz,
   personView, pmLevelFromPosition, readyToPass, rotStage, setBizNames,
   type Assess, type Course, type KbIndex, type PersonView, type Placement, type Promo, type QuizInfo, type StageId, type StepKind,
   type TStage, type TStep, type TrainConfig, type TrainData,
@@ -24,6 +24,8 @@ import { DEFAULT_ASSESSORS, DEFAULT_EXIT, DEFAULT_MODULES, type Assessors, type 
 import type { QuizQuestion } from '@/lib/training';
 import { ENGINEER, defaultPositions, normPositions, posName, posNext, type Position } from '@/lib/pos085';
 import { loadMods, readMods } from './mods091';
+import { activePlan, autoEndPlan, planSrc } from './plan092';
+import { stageDues } from '@/lib/plan092';
 import { BIZX_CFG_KEY, customStages, isBizxKey, type XBizRow } from '@/lib/biz086';
 
 type Db = Database.Database;
@@ -487,8 +489,20 @@ export function viewOf(d: Db, user: string, now: number, cfg = getConfig(d)): Pe
   const qi = quizInfo(d);
   const v = personView(cfg, data, kbIndex(d), qi, mapDocId062(d), now, usesDocIds(cfg) ? kbTitles(d) : undefined);
   /* REQ-068:必修模块、出关考核、试用期状态。已转正 / 试用结束的人不再提醒「超过建议时间」 */
-  v.exit = exitView(cfg, data, v, loadExit(d, user, qi), now);
+  /* REQ-092:有定稿的个人计划的人 —— 新人的「第几周 / 共几周」按计划的学习期、从计划第 1 周的周一算 */
+  const plan = activePlan(d, user);
+  v.exit = exitView(cfg, data, v, { ...loadExit(d, user, qi), plan: plan ? { start: plan.start, weeks: plan.weeks } : null }, now);
   if (v.exit.status === 'confirmed' || v.exit.status === 'ended') for (const st of v.stages) st.overdueDays = 0;
+  /* REQ-092:排进计划的关,「建议完成时间」= 排的那一周的周末;没排进去的关照旧按「建议第 N 天」。只是提醒,过关规则不变 */
+  if (plan) {
+    const dues = stageDues(plan);
+    for (const st of v.stages) {
+      const x = dues[st.key];
+      if (!x) continue;
+      st.due = x.due; st.planWeek = x.week;
+      st.overdueDays = st.status === 'open' && now > x.due ? Math.floor((now - x.due) / DAY) + 1 : 0;
+    }
+  }
   return v;
 }
 
@@ -502,6 +516,10 @@ export function setProbation(d: Db, user: string, o: { status: ProbStatus; by: s
     ON CONFLICT(user) DO UPDATE SET status = excluded.status, at = excluded.at, by = excluded.by, until = excluded.until, note = excluded.note`)
     .run(user, o.status, o.at, o.by, o.until ?? null, (o.note || '').slice(0, 1000));
   d.prepare('INSERT INTO tr_probation_log (user, action, at, by, until, note) VALUES (?, ?, ?, ?, ?, ?)').run(user, o.status, o.at, o.by, o.until ?? null, (o.note || '').slice(0, 1000));
+  /* REQ-092:出关(转正)/ 试用结束 → 这个人进行中的个人计划自动结束、存档 */
+  if (o.status === 'confirmed' || o.status === 'ended') {
+    autoEndPlan(d, user, o.by, o.at, o.status === 'confirmed' ? 'exit' : 'prob', () => { const cfg = getConfig(d); return planSrc(d, cfg, viewOf(d, user, o.at, cfg), []); });
+  }
 }
 export const probationLog = (d: Db, user?: string) => (user
   ? d.prepare('SELECT * FROM tr_probation_log WHERE user = ? ORDER BY at, id').all(user)

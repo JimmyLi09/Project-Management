@@ -15,8 +15,9 @@ import { MyActs } from '../../Skill081';
 import type { QuizQuestion } from '@/lib/training';
 import { DocPeek } from './DocPeek';
 import { MyExtras } from './Extra087';
+import { PlanBlock, PlanNotice } from './Plan092';
 import { PersonMods } from './PersonMods091';
-import { KindTag, LvBadge, ScoreLine, StatusTag, fmtDay, stageLabel, stepStateText, trainAct, type Bundle } from './shared';
+import { KindTag, LvBadge, ScoreLine, StatusTag, dueText, fmtDay, stageLabel, stepStateText, trainAct, type Bundle } from './shared';
 
 export function StageGrid({ v, sel, onSel }: { v: PersonView; sel: string | null; onSel: (key: string) => void }) {
   const { lang, t } = useLang();
@@ -25,7 +26,7 @@ export function StageGrid({ v, sel, onSel }: { v: PersonView; sel: string | null
     <button key={s.key} onClick={() => onSel(s.key)} data-testid="stage-box" data-key={s.key} data-status={s.status}
       style={{ flex: 1, minWidth: 150, textAlign: 'left', padding: '10px 12px', borderRadius: 10, cursor: 'pointer',
         border: sel === s.key ? '2px solid var(--navy900)' : '1px solid var(--border)', background: s.status === 'locked' ? '#faf9f6' : '#fff', opacity: s.status === 'locked' ? 0.75 : 1 }}>
-      <div style={{ fontSize: 11.5, color: 'var(--text2)' }}>{lang === 'zh' ? `关 ${stageNo(s.sid)}` : `Stage ${stageNo(s.sid)}`}{s.due ? ` · ${t('建议', 'by')} ${fmtDay(s.due)}` : ''}</div>
+      <div style={{ fontSize: 11.5, color: 'var(--text2)' }}>{lang === 'zh' ? `关 ${stageNo(s.sid)}` : `Stage ${stageNo(s.sid)}`}{dueText(s, t)}</div>
       <div style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--navy900)', margin: '3px 0 6px' }}>{lang === 'zh' ? s.def.zh : s.def.en || s.def.zh}</div>
       <StatusTag s={s} />
     </button>
@@ -251,7 +252,7 @@ export function PersonHeader({ v }: { v: PersonView }) {
       <div>
         <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--navy900)' }}>{v.user}</div>
         <div style={{ fontSize: 12, color: 'var(--text2)' }} data-testid="novice-week">
-          {v.novice && v.exit && v.exit.status === 'novice' ? t(`新人期 · 第 ${v.exit.week} 周 / 共 ${v.exit.weeks} 周 · 入职 ${fmtDay(v.noviceStart)}`, `Induction · week ${v.exit.week} of ${v.exit.weeks} · started ${fmtDay(v.noviceStart)}`)
+          {v.novice && v.exit && v.exit.status === 'novice' ? t(`新人期 · 第 ${v.exit.week} 周 / 共 ${v.exit.weeks} 周${v.exit.byPlan ? '(按个人计划)' : ''} · 入职 ${fmtDay(v.noviceStart)}`, `Induction · week ${v.exit.week} of ${v.exit.weeks}${v.exit.byPlan ? ' (personal plan)' : ''} · started ${fmtDay(v.noviceStart)}`)
             : v.novice ? t(`新人期 ${fmtDay(v.noviceStart)} 开始`, `Induction since ${fmtDay(v.noviceStart)}`) : t('新人期之外加开的业务', 'Extra services outside the induction')}
           {v.mentor ? ` · ${t('带教人', 'Mentor')} ${v.mentor}` : ''}
         </div>
@@ -360,6 +361,9 @@ export default function MyTraining({ b, onData, legacy }: { b: Bundle; onData: (
   const myMods = <PersonMods user={b.me.name} mods={b.myMods} tasks={b.myTasks} b={b} run={run} title={t('我的管理模块', 'My management modules')} />;
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      {/* REQ-092:我的个人计划(按周,只读)放在最上面;定稿 / 被改动的提醒点「知道了」消失。PD / BD 自己没有计划就不显示 */}
+      <PlanNotice b={b} run={run} />
+      {(b.myPlan?.cur || (b.myPlan?.past || []).length > 0 || (v && !b.me.admin)) && <PlanBlock user={b.me.name} data={b.myPlan} b={b} run={run} mine />}
       {/* REQ-080:每周带教 —— 这周只改一件事、自己的 4 张趋势图(本人只读;没有带教记录、不在带教名单里的人不显示)。放在关卡上面(原型) */}
       <MyCoach />
       {/* REQ-081:自己的动作明细(只读;没填过的不显示) */}

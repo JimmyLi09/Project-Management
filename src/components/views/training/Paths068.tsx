@@ -1,7 +1,7 @@
 'use client';
 
 /* ===== REQ-068 ·「路径与评分表」里新加的三块(PD / BD 可改,别人只读)=====
-   - 出关考核:新人期共几周、综合笔试抽几题 / 限时 / 及格分、案例评审人数、复盘及格平均分;题库各有几题 + 导入题库(68 题)
+   - 出关考核:没有个人计划时的默认学习期(原来叫「新人期共几周」,REQ-092 改名,存的还是同一个数)、综合笔试抽几题 / 限时 / 及格分、案例评审人数、复盘及格平均分;题库各有几题 + 导入题库(68 题)
    - 必修模块 / 综合案例演练 / 实战复盘的内容和评分表(演练题、答案与评分要点只有 PD / BD、带教人、评审人看得到)
    - 带教人和评审人名单(空 = 默认规则) */
 import React, { useState } from 'react';
@@ -63,7 +63,7 @@ export function ExitCard({ b, admin, save, onQuiz, onData }: { b: Bundle; admin:
       </div>
       {edit ? (
         <div style={{ ...card, display: 'flex', gap: 14, flexWrap: 'wrap' }}>
-          {num('weeks', t('新人期共几周', 'Induction weeks'), 1, 52)}
+          {num('weeks', t('没有个人计划时的默认学习期(周)', 'Default learning period without a personal plan (weeks)'), 1, 52)}
           {num('nG', t('笔试 · 通用规则抽几题', 'Exam · general questions'), 0, 50)}
           {num('nBiz', t('笔试 · 每个业务抽几题', 'Exam · per service'), 0, 20)}
           {num('minutes', t('笔试 · 限时(分钟)', 'Exam · minutes'), 5, 240)}
@@ -73,7 +73,7 @@ export function ExitCard({ b, admin, save, onQuiz, onData }: { b: Bundle; admin:
         </div>
       ) : (
         <div style={{ ...card, fontSize: 12.5, lineHeight: 1.9 }} data-testid="exit-summary">
-          <div>· {t(`新人期共 ${cfg.weeks} 周;到第 ${cfg.weeks} 周还没出关,提醒 PD / BD 决定延长还是结束试用。`, `The induction is ${cfg.weeks} weeks; anyone not through by week ${cfg.weeks} is flagged to PD / BD, who extend or end the probation.`)}</div>
+          <div data-testid="exit-weeks-line">· {t(`没有个人计划时的默认学习期:${cfg.weeks} 周(有定稿的个人计划的人按他自己的学习期,4 – 16 周);学习期到了还没出关,提醒 PD / BD 决定延长还是结束试用。`, `Default learning period without a personal plan: ${cfg.weeks} weeks (people with a finalised personal plan follow their own, 4 – 16 weeks); anyone not through when it ends is flagged to PD / BD, who extend or end the probation.`)}</div>
           <div>· {t(`综合笔试:通用规则抽 ${cfg.exam.nG} 题 + 7 个业务各抽 ${cfg.exam.nBiz} 题 = ${examTotal(cfg.exam)} 题;限时 ${cfg.exam.minutes} 分钟;${cfg.exam.pass} 分及格;系统判分。`, `Written exam: ${cfg.exam.nG} general + ${cfg.exam.nBiz} from each of the 7 services = ${examTotal(cfg.exam)} questions; ${cfg.exam.minutes} minutes; pass mark ${cfg.exam.pass}; marked by the system.`)}</div>
           <div>· {t(`综合案例演练:评审各自打分后逐项取平均;平均 ≥ ${b.config.pass.avg} 且没有一项低于 ${b.config.pass.min}(和上面评分表的及格线是同一个)。评审名单空着时要 ${cfg.case.reviewers} 位 PD / BD 打分。`, `Integrated case: each assessor scores separately and items are averaged; average ≥ ${b.config.pass.avg}, no item below ${b.config.pass.min} (the same pass marks as the rubrics above). With no assessor list, ${cfg.case.reviewers} of PD / BD must score.`)}</div>
           <div>· {t(`实战复盘:${cfg.retro.rubric.items.length} 项平均 ≥ ${cfg.retro.avg}。`, `Retrospective: the ${cfg.retro.rubric.items.length} items must average ≥ ${cfg.retro.avg}.`)}</div>

@@ -13,7 +13,7 @@ import Markdown from '../../Markdown';
 import { TRAIN_BIZ, bizColor, bizLabel, isTrainBiz, rubricResult, stageNo, type Assess, type PersonView, type StageView } from '@/lib/train';
 import { biSplit, examTotal, retroResult, type ExitView, type ItemState } from '@/lib/train068';
 import type { RubricX } from '@/lib/train068cfg';
-import { LvBadge, StatusTag, fmtDay, trainAct, type Bundle } from './shared';
+import { LvBadge, StatusTag, dueLabel, dueText, fmtDay, trainAct, type Bundle } from './shared';
 import { WaiveLine } from './Waive091';
 
 const GREEN = '#0f6a48', RED = '#98342b', AMBER = '#a8690b', GREY = '#8A8478';
@@ -149,7 +149,7 @@ export function StageBox({ s, sel, onSel }: { s: StageView; sel: boolean; onSel:
     <button onClick={() => onSel(s.key)} data-testid="stage-box" data-key={s.key} data-status={s.status}
       style={{ flex: 1, minWidth: 150, textAlign: 'left', padding: '10px 12px', borderRadius: 10, cursor: 'pointer',
         border: sel ? '2px solid var(--navy900)' : '1px solid var(--border)', background: s.status === 'locked' ? '#faf9f6' : '#fff', opacity: s.status === 'locked' ? 0.75 : 1 }}>
-      <div style={{ fontSize: 11.5, color: 'var(--text2)' }}>{lang === 'zh' ? `关 ${stageNo(s.sid)}` : `Stage ${stageNo(s.sid)}`}{s.due ? ` · ${t('建议', 'by')} ${fmtDay(s.due)}` : ''}</div>
+      <div style={{ fontSize: 11.5, color: 'var(--text2)' }}>{lang === 'zh' ? `关 ${stageNo(s.sid)}` : `Stage ${stageNo(s.sid)}`}{dueText(s, t)}</div>
       <div style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--navy900)', margin: '3px 0 6px' }}>{lang === 'zh' ? s.def.zh : s.def.en || s.def.zh}</div>
       <StatusTag s={s} />
     </button>
@@ -171,7 +171,8 @@ export function RotationPanel({ v, sel, onSel, mentor, run }: { v: PersonView; s
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 8, padding: 12 }}>
         {x.rotation.map((r) => {
           const bz = TRAIN_BIZ.find((b) => b.key === r.biz);
-          const site = v.stages.find((s) => s.key === r.stageKey)?.steps.find((s) => s.def.id === 'site');
+          const stg = v.stages.find((s) => s.key === r.stageKey);
+          const site = stg?.steps.find((s) => s.def.id === 'site');
           return (
             <div key={r.biz} data-testid="rot-cell" data-biz={r.biz} data-status={r.status} data-quiz={r.quiz} data-site={r.site} onClick={() => onSel(r.stageKey)}
               style={{ padding: '10px 12px', borderRadius: 10, cursor: 'pointer', border: sel === r.stageKey ? '2px solid var(--navy900)' : '1px solid var(--border)', background: r.level >= 1 ? '#f4faf6' : r.status === 'locked' ? '#faf9f6' : '#fff' }}>
@@ -186,6 +187,8 @@ export function RotationPanel({ v, sel, onSel, mentor, run }: { v: PersonView; s
                   : r.quiz === 'noquiz' ? t('还没出题', 'No questions yet')
                   : r.status === 'locked' ? t('关 1 过了才开始', 'Starts after stage 1') : t('完成测验', 'Take the quiz')}
               </div>
+              {/* REQ-092:这一关的建议完成时间(排进个人计划的 = 那一周的周末;没排的 = 原来的建议天数)。过了 / 免修的不用显示 */}
+              {stg && stg.due && r.status !== 'passed' && r.status !== 'exempt' && <div style={{ fontSize: 11, marginTop: 3, color: stg.overdueDays > 0 ? RED : 'var(--text2)' }} data-testid="rot-due" data-plan={stg.planWeek ?? ''}>{dueLabel(stg, t)}</div>}
               {r.site !== 'none' && site && (
                 <div style={{ fontSize: 11.5, marginTop: 3, color: r.site === 'done' ? GREEN : AMBER }} data-testid="rot-site">
                   ＋ {(lang === 'zh' ? site.def.zh : site.def.en || site.def.zh).replace(/^现场任务:|^On-site task: /, '')}{r.site === 'done' ? ' ✓' : t(' · 带教人勾选', ' · mentor ticks')}

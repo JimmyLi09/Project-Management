@@ -322,6 +322,7 @@ export interface StageView {
   steps: StepView[]; gate: StepView[]; learnDone: boolean; gateDone: boolean;
   gateOpen: boolean;      // 可以约评估 / 开始测验了:学习步骤(不算标了 late 的)都做完
   due: number | null; overdueDays: number; passedAt: number | null; exemptBy: string;
+  planWeek?: number;                 // REQ-092:这一关排进了他定稿的个人计划的第几周 —— due 是那一周的周末(下周一 0 点)
   unlocked: boolean;      // 前一关是否已过(免修的关也要前一关过了,后面的关才解锁)
 }
 export interface PersonView {
