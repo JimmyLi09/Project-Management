@@ -27,6 +27,7 @@ import { ensure080, rename080 } from './coach080';
 import { ensure081, rename081 } from './skill081';
 import { ensure082, rename082 } from './card082';
 import { ensure087, rename087 } from './extra087';
+import { migrate090 } from './req090';
 import { migrateMaker077, stampProjectMakers } from './maker077';
 import { APPROVE_058, apply058, LEGACY_058, MIG_058, plan058, report058, SYN_KEY as SYN_KEY_058 } from '@/lib/mig058';
 import { isApproach } from '@/lib/approach';
@@ -278,7 +279,7 @@ function setup062(d: Database.Database) {
     const lines = ['# REQ-062 按「职位」预填 PM 级别 · 上线报告', '', `时间:${t.toLocaleString('zh-CN')}`, '',
       `PM 角色共 ${filled.length} 人:预填 ${filled.filter((x) => x.level).length} 人,认不出来留空 ${filled.filter((x) => !x.level).length} 人。只写了新加的 pm_level 列,「职位」原样不动。`,
       '请 PD / BD 在「新人培训 → 能力矩阵」里逐个核对、补上留空的。', '', '| 姓名 | 职位 | 预填的 PM 级别 |', '|---|---|---|',
-      ...filled.map((x) => `| ${x.name} | ${x.position || '(空)'} | ${x.level ? ({ coord: 'Project Coordinator', pm: 'PM', senior: 'Senior PM', director: 'PM Director' } as Record<string, string>)[x.level] : '(留空)'} |`)];
+      ...filled.map((x) => `| ${x.name} | ${x.position || '(空)'} | ${x.level ? ({ coord: 'Project Coordinator', pm: 'Project Manager', senior: 'Senior Project Manager', director: 'Project Director' } as Record<string, string>)[x.level] : '(留空)'} |`)];
     fs.writeFileSync(file, lines.join('\n') + '\n', 'utf8');
     console.log(`[REQ-062] 按职位预填 PM 级别:${filled.filter((x) => x.level).length} / ${filled.length} 人,报告 ${file}`);
   } catch (e) { console.warn('[REQ-062] 预填报告没写成(数据已写,不影响使用):', e); }
@@ -1101,6 +1102,8 @@ function migrateSchema(d: Database.Database) {
   ensure085(d);
   /* REQ-087:只给某一个人加的额外培训内容 —— 只加一张表 tr_extra(不影响过关、转正、级别、晋级、派项目限制) */
   ensure087(d);
+  /* REQ-090:3 个内置职位改名 —— 把 tr_config.positions 里存的名字改一次(原值留在 meta,报告写到 data/migrations);不加表 */
+  try { migrate090(d, DATA_DIR, Date.now()); } catch (e) { console.warn('[REQ-090] 内置职位改名没做成(页面上照样显示新名字,下次启动再试):', e); }
   /* REQ-037: KPI 规则。和积分规则同一套做法 —— 只增不改,带生效日。 */
   d.exec(`CREATE TABLE IF NOT EXISTS kpi_rules (
     version INTEGER PRIMARY KEY AUTOINCREMENT,

@@ -314,7 +314,7 @@ function Rev063({ draft, setDraft, isAdmin, since, onSince }: {
             );
           })}
           <div style={{ fontSize: 11, color: 'var(--text2)', lineHeight: 1.6 }}>
-            {t('只用来在看板上提示,系统不会自动改级别。职位在「新人培训 → 能力矩阵 → 管理职位」里增加;那里填的区间和这里是同一份。', 'Used for hints on the board only — the system never changes anyone’s level. Positions are added under “Training → Matrix → Manage positions”; the ranges there are these same ones.')}
+            {t('只用来在看板上提示,系统不会自动改级别。职位在「PM 成长 → 培训管理 → 能力矩阵 → 管理职位」里增加;那里填的区间和这里是同一份。', 'Used for hints on the board only — the system never changes anyone’s level. Positions are added under “PM Growth → Training admin → Matrix → Manage positions”; the ranges there are these same ones.')}
           </div>
         </div>
         <div>
@@ -368,8 +368,9 @@ function Quality070({ draft, setDraft, isAdmin }: { draft: KpiRules; setDraft: R
       <input className="in sm" type="number" step={step} min={0} style={{ width: 96 }} disabled={!isAdmin} data-testid={`kq-rule-${key}`} value={q[key]} onChange={(e) => set({ [key]: num(e.target.value) } as Partial<QualityRules>)} />
     </label>
   );
-  async function flip(up: Partial<typeof kpi070>) {
-    const r = await kqPost({ op: 'switches', switches: { ...kpi070, ...up } });
+  /* REQ-090:只剩「PM 看自己的」一个开关(「Sales 看全部」去掉了;库里存着的值不删,服务端原样留着) */
+  async function flip(up: { pmOwn: boolean }) {
+    const r = await kqPost({ op: 'switches', switches: up });
     if (!r.ok) { setToast(`⚠ ${r.error}`); return; }
     await refreshKpiRules();
     setToast(t('已保存，马上生效', 'Saved — effective immediately'));
@@ -404,13 +405,10 @@ function Quality070({ draft, setDraft, isAdmin }: { draft: KpiRules; setDraft: R
           {field(t('第 3 轮开始后几个工作日内发 E5', 'Working days after round 3 starts to send E5'), 'e5Days')}
         </div>
         <div style={{ borderTop: '1px solid var(--row-line)', paddingTop: 12 }}>
-          <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text2)', marginBottom: 6 }}>{t('谁能看 KPI 看板（马上生效）', 'Who can open the KPI board (takes effect immediately)')}</div>
-          <div style={{ fontSize: 11.5, color: 'var(--text2)', marginBottom: 8 }}>{t('PD / BD（含 FW）一直能看全部。下面两个默认是关的，打开以后对应角色的侧栏才出现「KPI 看板」。JM 评分、Sales 的反馈、季度评估结果任何时候都只有 PD / BD 看得到。', 'PD / BD (incl. FW) always see everything. The two below are off by default; once on, “KPI Board” appears in that role’s sidebar. JM reviews, Sales feedback and quarterly results are always PD / BD only.')}</div>
-          <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 12.5, marginBottom: 6, cursor: isAdmin ? 'pointer' : 'default' }}>
-            <input type="checkbox" data-testid="kq-sw-pm" checked={kpi070.pmOwn} disabled={!isAdmin} onChange={(e) => flip({ pmOwn: e.target.checked })} />{t('PM 可以看 KPI 看板 —— 只看到自己这一行', 'PMs can open the KPI board — their own row only')}
-          </label>
+          <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text2)', marginBottom: 6 }}>{t('谁能看 KPI（马上生效）', 'Who can see KPI (takes effect immediately)')}</div>
+          <div style={{ fontSize: 11.5, color: 'var(--text2)', marginBottom: 8 }} data-testid="kq-sw-note">{t('PD / BD（含 FW）一直能看全部（PM 成长 → KPI 看板）。下面这个打开以后，PM 在「PM 成长」里多一个「我的 KPI」，只看到自己的质量分。Sales 不看 KPI；他们的季度反馈在「我的待办」里填。JM 评分、Sales 的反馈、季度评估结果任何时候都只有 PD / BD 看得到。', 'PD / BD (incl. FW) always see everything (PM Growth → KPI Board). With the switch below on, PMs get a “My KPI” tab under PM Growth showing only their own quality score. Sales do not see KPI; they fill in the quarterly feedback under My Tasks. JM reviews, Sales feedback and quarterly results are always PD / BD only.')}</div>
           <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 12.5, cursor: isAdmin ? 'pointer' : 'default' }}>
-            <input type="checkbox" data-testid="kq-sw-sales" checked={kpi070.salesAll} disabled={!isAdmin} onChange={(e) => flip({ salesAll: e.target.checked })} />{t('Sales 可以看 KPI 看板 —— 看全部 PM 的质量分', 'Sales can open the KPI board — every PM’s quality score')}
+            <input type="checkbox" data-testid="kq-sw-pm" checked={kpi070.pmOwn} disabled={!isAdmin} onChange={(e) => flip({ pmOwn: e.target.checked })} />{t('PM 可以看「我的 KPI」—— 只看到自己的质量分', 'PMs can open “My KPI” — their own quality score only')}
           </label>
         </div>
       </div>

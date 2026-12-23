@@ -67,7 +67,7 @@ export interface KpiRuleSet {
 /* REQ-063:PM 级别的每季度项目分值区间(PM Director 不设 = null) */
 export type PmLevelKey = 'coord' | 'pm' | 'senior' | 'director';
 export const PM_LEVEL_ORDER: PmLevelKey[] = ['coord', 'pm', 'senior', 'director'];
-export const PM_LEVEL_NAME: Record<PmLevelKey, string> = { coord: 'Project Coordinator', pm: 'PM', senior: 'Senior PM', director: 'PM Director' };
+export const PM_LEVEL_NAME: Record<PmLevelKey, string> = { coord: 'Project Coordinator', pm: 'Project Manager', senior: 'Senior Project Manager', director: 'Project Director' };   // REQ-090 改名
 /* REQ-085:职位可以增加,区间按职位的 key 存(原来 4 个 key 不变;加出来的职位没填 = 这里没有这个 key = 不设区间)。
    只存这一份 ——「管理职位」里改的也是它,按规则版本保存。 */
 export type LevelBands = Record<string, { lo: number; hi: number } | null>;

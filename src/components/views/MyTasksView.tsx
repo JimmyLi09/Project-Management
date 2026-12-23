@@ -336,7 +336,7 @@ function TrainingReminder() {
   if (!r || (!r.late.length && !r.queue && !r.prob.length)) return null;
   return (
     <div className="panel" data-testid="training-reminder" style={{ padding: '10px 18px', marginBottom: 16, display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', background: '#fbf3e6', borderColor: '#f0d9a8' }}>
-      <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--navy900)' }}>🎓 {t('新人培训', 'Training')}</span>
+      <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--navy900)' }}>🎓 {t('培训', 'Training')}</span>
       {r.late.length > 0 && <span style={{ fontSize: 12.5, color: '#98342b' }}>{t('超过建议时间:', 'Past the suggested date: ')}{r.late.map((x) => `${lang === 'zh' ? x.zh : x.en}(${t(`${x.days} 天`, `${x.days}d`)})`).join(' · ')}</span>}
       {r.queue > 0 && <span style={{ fontSize: 12.5, color: '#8a5a08' }}>{t(`待我评估 ${r.queue} 项`, `${r.queue} waiting for your assessment`)}</span>}
       {r.prob.length > 0 && <span style={{ fontSize: 12.5, color: '#98342b' }} data-testid="training-prob">{t(`到第 ${r.weeks} 周还没出关:${r.prob.join('、')} —— 请决定延长还是结束试用`, `Not through by week ${r.weeks}: ${r.prob.join(', ')} — decide whether to extend or end the probation`)}</span>}

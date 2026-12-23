@@ -27,9 +27,9 @@ export const INDEPENDENT: Lv = 3;
 export type PmLevel = '' | 'coord' | 'pm' | 'senior' | 'director';
 export const PM_LEVELS: { v: Exclude<PmLevel, ''>; zh: string; en: string }[] = [
   { v: 'coord', zh: 'Project Coordinator', en: 'Project Coordinator' },
-  { v: 'pm', zh: 'PM', en: 'PM' },
-  { v: 'senior', zh: 'Senior PM', en: 'Senior PM' },
-  { v: 'director', zh: 'PM Director', en: 'PM Director' },
+  { v: 'pm', zh: 'Project Manager', en: 'Project Manager' },
+  { v: 'senior', zh: 'Senior Project Manager', en: 'Senior Project Manager' },
+  { v: 'director', zh: 'Project Director', en: 'Project Director' },
 ];
 export const isPmLevel = (x: unknown): x is PmLevel => x === '' || PM_LEVELS.some((l) => l.v === x);
 export const pmLevelName = (v: string) => PM_LEVELS.find((l) => l.v === v)?.en || '';

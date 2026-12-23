@@ -22,7 +22,7 @@ import { BUILTIN_POSITIONS, posName, type PosLite } from '@/lib/pos085';
 import { customBiz, setBizNames, type XBiz } from '@/lib/train';
 
 export interface View {
-  name: 'overview' | 'projects' | 'team' | 'mytasks' | 'dupdate' | 'stats' | 'contacts' | 'finance' | 'registers' | 'avhome' | 'avconfig' | 'avcostquote' | 'avlibrary' | 'avinquiry' | 'ledingest' | 'ledstudio' | 'prjstudio' | 'elvstudio' | 'pvstudio' | 'avcost' | 'avquote' | 'avcases' | 'avprices' | 'users' | 'templates' | 'rules' | 'knowledge' | 'training' | 'teamtrain' | 'kpi' | 'project';
+  name: 'overview' | 'projects' | 'team' | 'mytasks' | 'dupdate' | 'stats' | 'contacts' | 'finance' | 'registers' | 'avhome' | 'avconfig' | 'avcostquote' | 'avlibrary' | 'avinquiry' | 'ledingest' | 'ledstudio' | 'prjstudio' | 'elvstudio' | 'pvstudio' | 'avcost' | 'avquote' | 'avcases' | 'avprices' | 'users' | 'templates' | 'rules' | 'knowledge' | 'training' | 'teamtrain' | 'kpi' | 'growth' | 'mykpi' | 'project';   // REQ-090:growth = 进「PM 成长」(默认页签);mykpi = PM 的「我的 KPI」
   pid?: string;
   tab?: 'overview' | 'schedule' | 'checklist' | 'jobrecord' | 'revisions';   // REQ-063:修改记录
   pkg?: number;
@@ -61,7 +61,7 @@ export const normalizeView = (v: View): View => {
 
 /* 进入这些页面时网址带上当前 AV 项目 */
 export const AV_FLOW_VIEWS: View['name'][] = ['avinquiry', 'ledingest', 'avconfig', 'avcostquote'];
-const VIEW_NAMES = new Set<string>(['overview', 'projects', 'team', 'mytasks', 'dupdate', 'stats', 'contacts', 'finance', 'registers', 'avhome', 'avconfig', 'avcostquote', 'avlibrary', 'avinquiry', 'ledingest', 'ledstudio', 'prjstudio', 'elvstudio', 'pvstudio', 'avcost', 'avquote', 'avcases', 'avprices', 'users', 'templates', 'rules', 'knowledge', 'training', 'teamtrain', 'kpi', 'project']);
+const VIEW_NAMES = new Set<string>(['overview', 'projects', 'team', 'mytasks', 'dupdate', 'stats', 'contacts', 'finance', 'registers', 'avhome', 'avconfig', 'avcostquote', 'avlibrary', 'avinquiry', 'ledingest', 'ledstudio', 'prjstudio', 'elvstudio', 'pvstudio', 'avcost', 'avquote', 'avcases', 'avprices', 'users', 'templates', 'rules', 'knowledge', 'training', 'teamtrain', 'kpi', 'growth', 'mykpi', 'project']);
 
 export function viewToQuery(v: View, avProject: string): string {
   const q = new URLSearchParams();

@@ -10,10 +10,16 @@ export interface PosLite { key: string; name: string; next: string }
 
 export const BUILTIN_POSITIONS: Position[] = [
   { key: 'coord', name: 'Project Coordinator', mentor: false, next: 'pm', builtin: true },
-  { key: 'pm', name: 'PM', mentor: false, next: 'senior', builtin: true },
-  { key: 'senior', name: 'Senior PM', mentor: true, next: 'director', builtin: true },
-  { key: 'director', name: 'PM Director', mentor: true, next: '', builtin: true },
+  { key: 'pm', name: 'Project Manager', mentor: false, next: 'senior', builtin: true },
+  { key: 'senior', name: 'Senior Project Manager', mentor: true, next: 'director', builtin: true },
+  { key: 'director', name: 'Project Director', mentor: true, next: '', builtin: true },
 ];
+/* REQ-090(JM 1222):3 个内置职位改了显示名,key 不变。升级时把库里存的名字也改一次(server/req090.ts),回退脚本改回去。 */
+export const POS_RENAME_090: Record<string, { from: string; to: string }> = {
+  pm: { from: 'PM', to: 'Project Manager' },
+  senior: { from: 'Senior PM', to: 'Senior Project Manager' },
+  director: { from: 'PM Director', to: 'Project Director' },
+};
 export const BUILTIN_KEYS = BUILTIN_POSITIONS.map((p) => p.key);
 export const isBuiltinPos = (key: string) => BUILTIN_KEYS.includes(key);
 /* 升级时自动加的那一个:区间空、不可当带教人、没有下一级,等 PD / BD 填 */

@@ -256,8 +256,8 @@ export default function KpiView() {
 
       <BandTable bands={rules.bands} positions={positions} />
       <div style={{ fontSize: 11.5, color: 'var(--text2)', lineHeight: 1.75, padding: '0 4px' }}>
-        {t('· 项目分值 = 这个人在所选周期所在那个季度的积分(REQ-038 积分规则),现算不存档;不随业务筛选。级别由 PD / BD 设(上表下拉,或在「新人培训 · 能力矩阵」里),系统只提示,不自动晋级。',
-           '· Project score = the person’s points for the quarter containing the selected period (REQ-038 rules), computed live and not stored; not filtered by service. Levels are set by PD / BD (dropdown above, or Training · Competency matrix); the system only hints — no automatic promotion.')}
+        {t('· 项目分值 = 这个人在所选周期所在那个季度的积分(REQ-038 积分规则),现算不存档;不随业务筛选。级别由 PD / BD 设(上表下拉,或在「PM 成长 · 培训管理 · 能力矩阵」里),系统只提示,不自动晋级。',
+           '· Project score = the person’s points for the quarter containing the selected period (REQ-038 rules), computed live and not stored; not filtered by service. Levels are set by PD / BD (dropdown above, or PM Growth · Training admin · Competency matrix); the system only hints — no automatic promotion.')}
         <br />
         {t('· 平均修改轮数越低越好;修改费回收率 = 客户已确认收费的轮数 ÷ 应收费的轮数(PD 批准免收的算没收回)。两个新维度默认不计入加权总分,PD / BD 在「规则设置 · KPI 规则」里打开并分配权重后才算。',
            '· Fewer revision rounds is better; fee recovery = rounds the client confirmed ÷ chargeable rounds (waived counts as not recovered). The two new dimensions are off by default — PD / BD turn them on and weight them in Rules · KPI rules.')}

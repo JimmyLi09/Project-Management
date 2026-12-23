@@ -298,7 +298,7 @@ function BlockPanel({ b, block, run }: { b: TpBundle; block: Block; run: (body: 
       <div className="panel clip" data-testid="tp-progress">
         <div className="panel-head" style={head}>
           <span className="panel-title">{t('③ 进展', '③ Progress')} · {quarterLabel(b.quarter, lang)}</span>
-          <span style={{ fontSize: 11.5, color: 'var(--text2)' }}>{block === 'sz' ? t('按组看(深圳同事没有平台账号,由负责人填每场哪几个组参加了)', 'By group (Shenzhen colleagues have no accounts; the owner records which groups attended)') : t('按人看;和「新人培训」的过关记录连在一起', 'By person; linked to each PM\'s Training record')}</span>
+          <span style={{ fontSize: 11.5, color: 'var(--text2)' }}>{block === 'sz' ? t('按组看(深圳同事没有平台账号,由负责人填每场哪几个组参加了)', 'By group (Shenzhen colleagues have no accounts; the owner records which groups attended)') : t('按人看;和「培训」里的过关记录连在一起', 'By person; linked to each PM\'s Training record')}</span>
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: 10, padding: 14 }}>
           {v.progress.length === 0 && <div style={{ fontSize: 12.5, color: 'var(--text2)' }}>{t('还没有人。', 'Nobody yet.')}</div>}
