@@ -6,7 +6,8 @@ import { canAdmin, identityOf } from '@/lib/permissions';
 import { DEFAULT_KPI_RULES, validateKpiRules } from '@/lib/kpi';
 import { getDb } from '@/server/db';
 import { getSwitches, scopeOf, since070Day } from '@/server/kpi070';
-import { getPositions } from '@/server/trainStore';
+import { getConfig, getPositions } from '@/server/trainStore';
+import { Q_KEYS } from '@/lib/qualityRules';
 import { hasProfile096 } from '@/server/profile096';
 
 /* REQ-037: KPI 规则。
@@ -22,7 +23,9 @@ export async function GET() {
   return NextResponse.json({ versions: kpiRuleVersions(), builtin: DEFAULT_KPI_RULES, since063: since063(), since070: since070Day(d), kpi070: sw, kpiScope: scopeOf(identityOf(user), sw),
     positions: getPositions(d).map((p) => ({ key: p.key, name: p.name, next: p.next })),
     /* REQ-096:这个账号有没有成长档案(「PM 成长」第一个页签出不出现)。只是一个是 / 否 */
-    growthProfile: hasProfile096(d, user) });
+    growthProfile: hasProfile096(d, user),
+    /* REQ-098:「质量分的项 → 建议补训的模块」对应表可以选的管理模块(名字、停用没有)。只给 PD / BD(只有他们改规则) */
+    mods: canAdmin(identityOf(user)) ? getConfig(d).mods.map((m) => ({ id: m.id, zh: m.zh, en: m.en || m.zh, off: !!m.off })) : [] });
 }
 
 export async function POST(req: NextRequest) {
@@ -40,6 +43,10 @@ export async function POST(req: NextRequest) {
   /* REQ-085:加出来的职位也有区间,报错时用职位的名字 */
   const v = validateKpiRules(body?.rules, Object.fromEntries(getPositions(getDb()).map((p) => [p.key, p.name])));
   if (!v.ok) return NextResponse.json({ error: v.error }, { status: 400 });
+  /* REQ-098:对应表里的模块要在模块库里 */
+  const modIds = new Set(getConfig(getDb()).mods.map((m) => m.id));
+  const gone = [...new Set(Q_KEYS.flatMap((k) => v.rules.quality.fixMap[k]))].filter((id) => !modIds.has(id));
+  if (gone.length) return NextResponse.json({ error: `建议补训的对应表里有模块库里没有的模块：${gone.join('、')} / The remedial mapping uses modules that are not in the module library: ${gone.join(', ')}` }, { status: 400 });
   const eff = String(body?.effectiveFrom || '').slice(0, 10);
   if (eff && !/^\d{4}-\d{2}-\d{2}$/.test(eff)) return NextResponse.json({ error: '生效日格式应为 YYYY-MM-DD' }, { status: 400 });
 

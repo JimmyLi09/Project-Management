@@ -15,6 +15,8 @@ import { CoachMonthNexts } from '../Coach080';
 import { CARD_DEFS, PROC_KINDS, REVIEW_RESULTS, SALES_FB_Q, type ReviewResult } from '@/lib/quality';
 import { Q_DEFS, Q_KEYS, qName, type QKey, type QualityRules } from '@/lib/qualityRules';
 import type { Card, Monthly, RowOut, SalesFb } from '@/server/kpi070';
+import type { Board098, Improve } from '@/lib/kpi098';
+import { ImproveRows, MonthlyForm, SugList } from './Kpi098';
 
 export interface Bundle070 {
   me: { name: string; role: string; admin: boolean; scope: 'all' | 'own' };
@@ -28,6 +30,7 @@ export interface Bundle070 {
   monthly: Monthly[];
   pms: string[];
   groups: { id: string; zh: string; en: string }[];
+  x98?: Board098;   // REQ-098:建议补训、改进项的模块和「改善了没有」、点名字能打开谁的成长档案
 }
 export async function kqPost(body: Record<string, unknown>): Promise<{ ok: true; data: Partial<Bundle070> } | { ok: false; error: string }> {
   const r = await fetch('/api/kpi-quality', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
@@ -103,7 +106,7 @@ function PromoCell({ r, q }: { r: RowOut; q: QualityRules }) {
 }
 
 /* 展开的一行:逐项「原始值 × 权重 = 得分」+ 每一项的记录 + (PD / BD)季度评估、改进项、反馈、评分卡 */
-function Breakdown({ b, r, act, onClose }: { b: Bundle070; r: RowOut; act: (body: Record<string, unknown>) => Promise<boolean>; onClose: () => void }) {
+function Breakdown({ b, r, act, onClose, onData }: { b: Bundle070; r: RowOut; act: (body: Record<string, unknown>) => Promise<boolean>; onClose: () => void; onData: (data: Record<string, unknown>) => void }) {
   const { lang, t } = useLang();
   const { openProject } = useStore();
   const admin = b.me.admin;
@@ -111,8 +114,8 @@ function Breakdown({ b, r, act, onClose }: { b: Bundle070; r: RowOut; act: (body
   const [result, setResult] = useState<string>(rv?.result || '');
   const [note, setNote] = useState(rv?.note || '');
   const month = b.today.slice(0, 7);
-  const cur = b.monthly.find((m) => m.pm === r.name && m.month === month);
-  const [item, setItem] = useState(cur?.item || '');
+  /* REQ-098:改进项带上对应的模块和「改善了没有」(x98 里的);没有 x98 时就是原来那几行 */
+  const imp: Improve[] = b.x98?.improve?.[r.name] || b.monthly.filter((m) => m.pm === r.name).map((m) => ({ month: m.month, item: m.item, by: m.by, mod: '', modZh: '', modEn: '', how: '' as const, result: '' as const, resultBy: '' }));
   const pids = new Set(r.projects.map((p) => p.id));
   const cards = b.cards.filter((c) => pids.has(c.project));
   const fbs = b.salesFb.filter((x) => x.pm === r.name);
@@ -175,14 +178,9 @@ function Breakdown({ b, r, act, onClose }: { b: Bundle070; r: RowOut; act: (body
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', borderTop: '1px solid var(--row-line)' }}>
         <div style={{ padding: '12px 16px' }} data-testid="kq-monthly">
           <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text2)', marginBottom: 6 }}>{t('每月一对一 · 下个月改 1 件事（不打分）', 'Monthly one-to-one · one thing to improve (not scored)')}</div>
-          {admin && r.role === 'pm' && (
-            <div style={{ display: 'flex', gap: 6, marginBottom: 8 }}>
-              <input className="in sm" style={{ flex: 1 }} value={item} maxLength={1000} onChange={(e) => setItem(e.target.value)} placeholder={t(`${monthText(month, 'zh')}定的改进项`, `Improvement item set in ${monthText(month, 'en')}`)} data-testid="kq-monthly-input" />
-              <button className="btn-navy sm" data-testid="kq-monthly-save" disabled={item === (cur?.item || '')} style={off(item === (cur?.item || ''))} onClick={() => act({ op: 'monthly', month, pm: r.name, item })}>{t('保存', 'Save')}</button>
-            </div>
-          )}
-          {b.monthly.filter((m) => m.pm === r.name).slice(0, 6).map((m) => <div key={m.month} style={{ fontSize: 12, padding: '2px 0' }} data-testid="kq-monthly-row"><b>{monthText(m.month, lang)}</b> · {m.item} <span style={sub}>({m.by})</span></div>)}
-          {!b.monthly.some((m) => m.pm === r.name) && <div style={sub}>{t('还没有记过', 'Nothing recorded yet')}</div>}
+          {admin && r.role === 'pm' && <MonthlyForm key={`${r.name}-${month}`} pm={r.name} month={month} list={imp} mods={b.x98?.mods || []} onDone={onData} />}
+          <ImproveRows list={imp} pm={r.name} admin={admin} month={month} onDone={admin && r.role === 'pm' ? onData : undefined} />
+          {!imp.length && <div style={sub}>{t('还没有记过', 'Nothing recorded yet')}</div>}
           {/* REQ-080:每周带教里这个月定过的「下周只改一件事」—— 只读,给当月改进项做参考(没有带教记录的人不显示) */}
           {r.role === 'pm' && <CoachMonthNexts user={r.name} month={month} />}
           {cards.filter((c) => c.kind === 'pm').map((c) => (
@@ -262,7 +260,7 @@ export function SalesFbForm({ quarter, pms, mine, onDone }: { quarter: string; p
 
 export function QualityBoard({ period, standalone }: { period?: { from: string; to: string }; standalone?: boolean }) {
   const { lang, t } = useLang();
-  const { setToast, go, posLabel } = useStore();
+  const { setToast, go, posLabel, setView } = useStore();
   const [b, setB] = useState<Bundle070 | null>(null);
   const [err, setErr] = useState('');
   const [own, setOwn] = useState<{ from: string; to: string } | null>(null);
@@ -284,6 +282,8 @@ export function QualityBoard({ period, standalone }: { period?: { from: string; 
     setToast(t('已保存', 'Saved'));
     return true;
   };
+  /* REQ-098:建议补训、改进项那几个按钮做完以后 —— 接口带回了最新的看板就直接用,没有就重新拿 */
+  const onData = (data: Record<string, unknown>) => { if (data.rows && !p) setB(data as unknown as Bundle070); else load(); };
   const shift = (n: number) => {
     if (!b) return;
     const d = new Date(`${b.period.from}T00:00:00Z`); d.setUTCMonth(d.getUTCMonth() + n * 3);
@@ -369,7 +369,7 @@ export function QualityBoard({ period, standalone }: { period?: { from: string; 
         </div>
       </div>
 
-      {open && <Breakdown key={`${open.name}-${b.period.from}`} b={b} r={open} act={act} onClose={() => setOpenName(null)} />}
+      {open && <Breakdown key={`${open.name}-${b.period.from}`} b={b} r={open} act={act} onClose={() => setOpenName(null)} onData={onData} />}
 
       <div className="panel clip" style={{ overflowX: 'auto' }}>
         <div className="panel-head" style={{ justifyContent: 'flex-start', gap: 10, flexWrap: 'wrap' }}>
@@ -388,22 +388,34 @@ export function QualityBoard({ period, standalone }: { period?: { from: string; 
               </tr>
             </thead>
             <tbody>
-              {rows.map((r) => (
-                <tr key={r.name} data-testid="kq-row" data-name={r.name} data-total={r.total ?? ''} data-novice={r.novice ? '1' : '0'} style={{ cursor: 'pointer', background: openName === r.name ? 'var(--hover-bg)' : undefined }} onClick={() => setOpenName(openName === r.name ? null : r.name)}>
-                  <td style={{ ...td, whiteSpace: 'nowrap' }}><b>{r.name}</b>
+              {rows.map((r) => { const sugs = b.x98?.sugs?.[r.name] || []; const weak = (k: QKey) => (b.x98?.marks?.[r.name]?.includes(k) ? <span className="badge" data-testid="kq-weak-mark" data-key={k} title={t(`${b.quarter.replace('-', ' ')} 这一项低于短板线 ${b.x98?.weak}`, `Below the weak-item line ${b.x98?.weak} in ${b.quarter.replace('-', ' ')}`)} style={{ marginLeft: 6, background: '#fdecea', color: RED, fontWeight: 700 }}>{t('短板', 'Weak')}</span> : null); return (
+                <React.Fragment key={r.name}>
+                <tr data-testid="kq-row" data-name={r.name} data-total={r.total ?? ''} data-novice={r.novice ? '1' : '0'} style={{ cursor: 'pointer', background: openName === r.name ? 'var(--hover-bg)' : undefined }} onClick={() => setOpenName(openName === r.name ? null : r.name)}>
+                  <td style={{ ...td, whiteSpace: 'nowrap' }}>{b.x98?.profiles?.includes(r.name)
+                    ? <button type="button" data-testid="kq-name" title={t('打开成长档案', 'Open the growth profile')} onClick={(e) => { e.stopPropagation(); setView({ name: 'profile', sub: `${r.name}#kpi` }); }}
+                      style={{ background: 'none', border: 'none', padding: 0, font: 'inherit', fontWeight: 700, color: 'var(--navy900)', cursor: 'pointer', textDecoration: 'underline', textUnderlineOffset: 3 }}>{r.name}</button>
+                    : <b>{r.name}</b>}
                     <div style={sub} data-testid="kq-level">{r.role === 'pm' || posLabel(r.level) ? (posLabel(r.level) || t('未设级别', 'Level not set')) : r.role}{r.novice ? t(' · 新人期', ' · induction') : ''}</div></td>
                   <td style={{ ...td, whiteSpace: 'nowrap' }} data-testid="kq-points">{r.role !== 'pm' && !posLabel(r.level) ? <span style={sub}>—</span> : <><b className="tnum">{r.quarter.points}</b>
                     <div style={sub}>{r.quarter.lo === null ? (lang === 'zh' ? BAND_TEXT[r.quarter.band][0] : BAND_TEXT[r.quarter.band][1]) : `${r.quarter.lo} – ${r.quarter.hi} · ${lang === 'zh' ? BAND_TEXT[r.quarter.band][0] : BAND_TEXT[r.quarter.band][1]}`}</div></>}</td>
-                  <td style={td} data-testid="kq-gate"><b className="tnum">{pctText(r.gate.pct)}</b>{r.gate.all ? <div style={sub}>{r.gate.hit} / {r.gate.all}</div> : null}</td>
-                  <td style={td} data-testid="kq-pmrounds"><CauseBand r={r} />{r.scores.pmRounds !== null ? <div style={sub}>{t(`PM 原因 ${r.rounds.avg} 轮 / 项目 → ${r.scores.pmRounds} 分`, `PM cause ${r.rounds.avg} per project → ${r.scores.pmRounds}`)}</div> : null}</td>
-                  <td style={td} data-testid="kq-recover"><b className="tnum">{pctText(r.recover.pct)}</b>{r.recover.fee.total ? <div style={sub}>{r.recover.fee.confirmed} / {r.recover.fee.total}</div> : null}</td>
-                  <td style={td} data-testid="kq-process"><b className="tnum">{pctText(r.process.pct)}</b>{r.process.all ? <div style={sub}>{r.process.hit} / {r.process.all}</div> : null}</td>
-                  <td style={td} data-testid="kq-sz"><b className="tnum">{r.sz.avg === null ? '—' : r.sz.avg}</b>{r.sz.avg !== null ? <div style={sub}>{t(`${r.sz.projects} 个项目`, `${r.sz.projects} project(s)`)}</div> : null}</td>
+                  <td style={td} data-testid="kq-gate"><b className="tnum">{pctText(r.gate.pct)}</b>{weak('gate')}{r.gate.all ? <div style={sub}>{r.gate.hit} / {r.gate.all}</div> : null}</td>
+                  <td style={td} data-testid="kq-pmrounds"><CauseBand r={r} />{weak('pmRounds')}{r.scores.pmRounds !== null ? <div style={sub}>{t(`PM 原因 ${r.rounds.avg} 轮 / 项目 → ${r.scores.pmRounds} 分`, `PM cause ${r.rounds.avg} per project → ${r.scores.pmRounds}`)}</div> : null}</td>
+                  <td style={td} data-testid="kq-recover"><b className="tnum">{pctText(r.recover.pct)}</b>{weak('recover')}{r.recover.fee.total ? <div style={sub}>{r.recover.fee.confirmed} / {r.recover.fee.total}</div> : null}</td>
+                  <td style={td} data-testid="kq-process"><b className="tnum">{pctText(r.process.pct)}</b>{weak('process')}{r.process.all ? <div style={sub}>{r.process.hit} / {r.process.all}</div> : null}</td>
+                  <td style={td} data-testid="kq-sz"><b className="tnum">{r.sz.avg === null ? '—' : r.sz.avg}</b>{weak('sz')}{r.sz.avg !== null ? <div style={sub}>{t(`${r.sz.projects} 个项目`, `${r.sz.projects} project(s)`)}</div> : null}</td>
                   <td style={td}>{r.novice ? <span className="badge" data-testid="kq-total" style={{ background: 'var(--hover-bg)', color: 'var(--text2)' }}>{t('新人期不算', 'Not scored in induction')}</span>
                     : <b className="tnum" data-testid="kq-total" style={{ fontSize: 18, color: qColor(r.total, b.q) }}>{r.total ?? '—'}</b>}</td>
                   <td style={td}><PromoCell r={r} q={b.q} /></td>
                 </tr>
-              ))}
+                {sugs.length > 0 && (
+                  <tr data-testid="kq-sug-row" data-name={r.name}>
+                    <td colSpan={9} style={{ padding: '6px 12px 10px 12px', background: '#fffdf8' }}>
+                      <SugList sugs={sugs} can={!!b.x98?.can?.includes(r.name)} self={r.name === b.me.name} admin={b.me.admin} onDone={onData} />
+                    </td>
+                  </tr>
+                )}
+                </React.Fragment>
+              ); })}
             </tbody>
           </table>
         )}

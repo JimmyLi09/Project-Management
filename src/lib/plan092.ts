@@ -59,6 +59,7 @@ export interface PlanSrc {
   exitDone: boolean;      // 已转正
   stages: SrcStage[]; mods: SrcMod[]; skills: SrcSkill[]; extras: SrcExtra[];
   fixes?: SrcFix[];       // REQ-095
+  from?: Record<string, 'kpi' | 'monthly'>;   // REQ-098:管理模块的来源(KPI 建议补训 / 每月改进项);没有 = 普通排的
 }
 const stageDone = (s: SrcStage) => s.status === 'passed' || s.status === 'exempt';
 
@@ -71,6 +72,7 @@ export interface PlanCell {
   late: number;                        // 落后几周(0 = 没落后;只有定稿、进行中的计划才算)
   gone?: boolean;                      // 引用的东西已经不存在(模块被删、路径被关)
   note?: 'open' | 'roster';            // 定稿时会顺手做的:open = 给他开这个模块;roster = 把他加进这门技能模块的名单
+  from?: 'kpi' | 'monthly';            // REQ-098:这个管理模块是 KPI 建议补训 / 每月改进项带进来的(只是一个标记)
 }
 export function labelOf(kind: PlanKind | 'extra', ref: string, src: PlanSrc): { zh: string; en: string; done: boolean; gone: boolean; note?: 'open' | 'roster' } {
   if (kind === 'stage') { const s = src.stages.find((x) => x.key === ref); return s ? { zh: s.zh, en: s.en, done: stageDone(s), gone: false } : { zh: ref, en: ref, done: false, gone: true }; }
@@ -93,7 +95,8 @@ export function planCells(plan: Plan, src: PlanSrc, now: number): PlanCell[] {
   const cells: PlanCell[] = plan.items.map((it) => {
     const l = labelOf(it.kind, it.ref, src);
     const done = plan.status === 'ended' && it.done != null ? !!it.done : l.done;   // 结束的计划:用结束那一刻记下的
-    return { id: it.id, kind: it.kind, ref: it.ref, week: it.week, zh: l.zh, en: l.en, done, late: l.gone ? 0 : late(it.week, done), ...(l.gone ? { gone: true } : {}), ...(l.note && plan.status !== 'ended' ? { note: l.note } : {}) };
+    const from = it.kind === 'mod' ? src.from?.[it.ref] : undefined;
+    return { id: it.id, kind: it.kind, ref: it.ref, week: it.week, zh: l.zh, en: l.en, done, late: l.gone ? 0 : late(it.week, done), ...(l.gone ? { gone: true } : {}), ...(l.note && plan.status !== 'ended' ? { note: l.note } : {}), ...(from ? { from } : {}) };
   });
   if (plan.status !== 'ended') for (const x of src.extras) {
     const t = dayMs(x.due);

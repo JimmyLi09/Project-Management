@@ -17,6 +17,7 @@
 
    操作(POST /api/train):planCreate / planAuto / planAdd / planMove / planDel / planSet / planFinal / planEnd / planAck。其他人 403。 */
 import type Database from 'better-sqlite3';
+import { fromTags098 } from './kpi098store';
 import { bad, deny, locked } from './trainErr';
 import { INDEPENDENT, bizLabel, stageNo, type PersonView, type TrainConfig } from '@/lib/train';
 import { localDay } from '@/lib/localDate';
@@ -80,6 +81,12 @@ export const pastPlans = (d: Db, user: string): Plan[] => (hasTables(d) ? (d.pre
 export const plannedUsers = (d: Db): Set<string> => new Set(hasTables(d) ? (d.prepare("SELECT DISTINCT user FROM tr_plan WHERE status IN ('draft', 'active', 'ended')").all() as { user: string }[]).map((r) => r.user) : []);
 const logsOf = (d: Db, plan: number): PlanLog[] => (d.prepare('SELECT id, at, by, zh, en FROM tr_plan_log WHERE plan = ? ORDER BY id DESC LIMIT 200').all(plan) as PlanLog[]);
 export const logPlan = (d: Db, plan: number, by: string, at: number, action: string, zh: string, en: string) => addLog(d, plan, by, at, action, zh, en);   // REQ-095:加补训时在计划的改动记录里留一条
+/* REQ-098:往进行中(定稿)的计划里加一个管理模块(KPI 建议补训、每月改进项选了模块)。就是计划里普通的一项(kind = mod),本人会收到「计划有改动」;
+   已经在计划里、已经过关的由调用的人先判断;改动记录由调用的人写(logPlan) */
+export function addModItem(d: Db, plan: Pick<Plan, 'id'>, mod: string, week: number, by: string, now: number) {
+  d.prepare('INSERT INTO tr_plan_item (plan, kind, ref, week, by, at) VALUES (?, ?, ?, ?, ?, ?)').run(plan.id, 'mod', mod, week, by, now);
+  d.prepare('UPDATE tr_plan SET notice_at = ? WHERE id = ?').run(now, plan.id);
+}
 const addLog = (d: Db, plan: number, by: string, at: number, action: string, zh: string, en: string) =>
   d.prepare('INSERT INTO tr_plan_log (plan, at, by, action, zh, en) VALUES (?, ?, ?, ?, ?, ?)').run(plan, at, by, action, zh.slice(0, 600), en.slice(0, 600));
 
@@ -106,6 +113,7 @@ export function planSrc(d: Db, cfg: TrainConfig, v: PersonView, extras: SrcExtra
     skills: skillStates(d, cfg, v.user, v.levels),
     extras,
     fixes,   // REQ-095:排进计划的补训项
+    from: fromTags098(d, v.user),   // REQ-098:哪些模块是「来自 KPI / 来自改进项」
   };
 }
 

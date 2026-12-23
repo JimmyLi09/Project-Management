@@ -3,7 +3,10 @@
    · 5 个指标的权重,合计必须是 100;
    · 「修改轮数(PM 原因)」换算:平均每个项目 ≤ pmFull 轮 = 100 分,≥ pmZero 轮 = 0 分,中间按比例;
    · 晋级线 line(质量分 ≥ 75)、关注线 watch(60)、积分连续几个季度 quarters(2);
-   · 流程执行里两封邮件的期限:M1 开完后 e1Days 个工作日内发 E1;第 3 轮开始后 e5Days 个工作日内发 E5。 */
+   · 流程执行里两封邮件的期限:M1 开完后 e1Days 个工作日内发 E1;第 3 轮开始后 e5Days 个工作日内发 E5。
+   REQ-098(JM 1222):多两样,只给「建议补训」用,**不参与算分**:
+   · 短板线 weak:某一项的得分低于它 = 短板。出厂 = 关注线;老的规则版本里没有这一项 → 用那一版自己的关注线;
+   · 对应表 fixMap:5 项各对应哪几个管理模块(附录 H),PD / BD 可以改;某一项留空 = 这一项不出建议。 */
 export type QKey = 'gate' | 'pmRounds' | 'recover' | 'process' | 'sz';
 export const Q_KEYS: QKey[] = ['gate', 'pmRounds', 'recover', 'process', 'sz'];
 export const Q_DEFS: Record<QKey, { zh: string; en: string; howZh: string; howEn: string; srcZh: string; srcEn: string }> = {
@@ -24,10 +27,17 @@ export interface QualityRules {
   quarters: number;
   e1Days: number;
   e5Days: number;
+  weak: number;                        // REQ-098:短板线
+  fixMap: Record<QKey, string[]>;      // REQ-098:质量分的项 → 建议补训的管理模块
 }
+/* REQ-098 · 附录 H:质量分 5 项 → 建议补训的模块 */
+export const DEFAULT_FIXMAP_098: Record<QKey, string[]> = { gate: ['M2', 'M4'], pmRounds: ['M7'], recover: ['M7'], process: ['M3'], sz: ['M3', 'M7'] };
+export const FIXMAP_MAX_098 = 6;
+const MOD_ID_RE = /^M\d{1,2}$/;
 export const DEFAULT_QUALITY: QualityRules = {
   weights: { gate: 30, pmRounds: 15, recover: 20, process: 15, sz: 20 },
   pmFull: 0.2, pmZero: 1.2, line: 75, watch: 60, quarters: 2, e1Days: 2, e5Days: 1,
+  weak: 60, fixMap: DEFAULT_FIXMAP_098,
 };
 export const qWeightSum = (w: Record<QKey, number>) => Q_KEYS.reduce((a, k) => a + (Number(w[k]) || 0), 0);
 
@@ -52,7 +62,22 @@ export function validateQuality(raw: unknown): { ok: true; rules: QualityRules }
   const quarters = int(r.quarters, DEFAULT_QUALITY.quarters), e1Days = int(r.e1Days, DEFAULT_QUALITY.e1Days), e5Days = int(r.e5Days, DEFAULT_QUALITY.e5Days);
   if (!(quarters >= 1 && quarters <= 8)) return { ok: false, error: '积分连续几个季度：填 1 – 8 / Consecutive quarters must be 1 – 8' };
   if (!(e1Days >= 0 && e1Days <= 30) || !(e5Days >= 0 && e5Days <= 30)) return { ok: false, error: 'E1 / E5 的期限填 0 – 30 个工作日 / E1 / E5 deadlines must be 0 – 30 working days' };
-  return { ok: true, rules: { weights, pmFull, pmZero, line, watch, quarters, e1Days, e5Days } };
+  /* REQ-098:短板线、对应表。老版本没有 → 短板线 = 这一版的关注线,对应表 = 附录 H */
+  const weak = r.weak === undefined || r.weak === null ? watch : n1(r.weak, NaN);
+  if (!(weak >= 0 && weak <= 100)) return { ok: false, error: '短板线填 0 – 100 / The weak-item line must be 0 – 100' };
+  const fixMap = {} as Record<QKey, string[]>;
+  const rawMap = r.fixMap as Partial<Record<QKey, unknown>> | undefined | null;
+  if (rawMap !== undefined && rawMap !== null && (typeof rawMap !== 'object' || Array.isArray(rawMap))) return { ok: false, error: '建议补训的对应表格式不对 / Invalid remedial mapping' };
+  for (const k of Q_KEYS) {
+    const v = rawMap ? rawMap[k] : undefined;
+    if (v === undefined) { fixMap[k] = rawMap ? [] : [...DEFAULT_FIXMAP_098[k]]; continue; }
+    if (!Array.isArray(v)) return { ok: false, error: `「${Q_DEFS[k].zh}」对应的模块格式不对 / Invalid modules for “${Q_DEFS[k].en}”` };
+    const ids = [...new Set(v.map((x) => String(x ?? '').trim()))];
+    if (ids.some((x) => !MOD_ID_RE.test(x))) return { ok: false, error: `「${Q_DEFS[k].zh}」对应的模块只能选管理模块(编号是 M 加数字,例如 M3) / “${Q_DEFS[k].en}” can only map to management modules (ids like M3)` };
+    if (ids.length > FIXMAP_MAX_098) return { ok: false, error: `「${Q_DEFS[k].zh}」最多对应 ${FIXMAP_MAX_098} 个模块 / “${Q_DEFS[k].en}” can map to at most ${FIXMAP_MAX_098} modules` };
+    fixMap[k] = ids;
+  }
+  return { ok: true, rules: { weights, pmFull, pmZero, line, watch, quarters, e1Days, e5Days, weak, fixMap } };
 }
 
 /* 平均每个项目几轮「PM 交代有误」→ 0 – 100 分(越低越好) */

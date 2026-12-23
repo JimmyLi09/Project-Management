@@ -44,6 +44,8 @@ import { lateRows, mondayOf, type PlanView } from '@/lib/plan092';
 import { OPS_093, act093, entryOf, needReady, parseExtras, placeStepName, placeViews, probeQuestions, readCases, saveEntryExtras, type PlaceExtras } from './place093';
 import { OPS_094, act094, kbNodes, readPosInfo, readSide } from './ladder094';
 import { OPS_095, act095, bundle095, onQuiz095, onRubric095, srcFixes, type Ctx095 } from './fix095';
+import { k98For, type Ctx098 } from './kpi098';
+import { identityOf } from '@/lib/permissions';
 import { posTextOf, redactSide, sideAll } from '@/lib/ladder094';
 import { PROBE_KEY, type PlaceView } from '@/lib/place093';
 import { profileNames } from '@/lib/profile096';
@@ -121,6 +123,20 @@ function ctx095(d: Database.Database, me: Me, cfg: TrainConfig, now: number, vie
     mods: (w) => vw(w).exit?.mods || [],
     openMod: (w, mod) => openModFor(d, w, mod, me.name, now),
     userNames: () => all.filter((u) => !u.disabled && !u.deleted).map((u) => u.name),
+  };
+}
+
+/* REQ-098 用的(KPI 看板、成长档案那边调):这个人的模块状态、开模块、培训名单。KPI 那边不 import 这里,所以由这里造好传过去 */
+export function ctx098(d: Database.Database, user: Pick<User, 'name' | 'role'>, now: number, cfg: TrainConfig = getConfig(d)): Ctx098 {
+  const me = meOf(d, user);
+  const views = new Map<string, PersonView>();
+  const vw = (n: string) => { let v = views.get(n); if (!v) { v = viewOf(d, n, now, cfg); views.set(n, v); } return v; };
+  let roster: string[] | null = null;
+  return {
+    me: { name: me.name, admin: me.admin, mentees: me.mentees }, ident: identityOf(user as User), cfg,
+    roster: () => (roster ||= matrixPeople(d, trainUsers(d)).filter((u) => !u.disabled && !u.deleted).map((u) => u.name)),
+    mods: (w) => vw(w).exit?.mods || [],
+    openMod: (w, mod) => { openModFor(d, w, mod, me.name, now); views.delete(w); },
   };
 }
 
@@ -309,6 +325,8 @@ export function bundle(user: Pick<User, 'name' | 'role'>, now = Date.now()) {
     extraLate: lateOf(extras),
     myExtras,
     plans, myPlan, planLate,            // REQ-092
+    /* REQ-098:个人计划这一块多显示的 —— 每月改进项(一行)、「待补训」里来自 KPI / 改进项的模块。我能管的人的 + 我自己的 */
+    k98: { people: Object.fromEntries(reviewable.map((v) => [v.user, k98For(d, cfg, v.user, v.exit?.mods || [])])), mine: k98For(d, cfg, me.name, myView.exit?.mods || []) },
     fix: bundle095(d, ctx095(d, me, cfg, now, (n) => (n === me.name ? myView : views.find((x) => x.user === n) || view(n))), { reviewable: reviewable.map((v) => v.user), now }),   // REQ-095:管理行为评分、补训(建议 / 已加)、补训对应表
     /* REQ-093 入职定级:
        rows   我能评估的人的五步 / 在职测评(带教人:自己带的人;PD / BD:所有人)

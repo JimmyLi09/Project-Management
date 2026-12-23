@@ -7,7 +7,8 @@
 import type Database from 'better-sqlite3';
 import { listProjects } from './db';
 import { getConfig, getPositions, levelsOf, promoChecks, trainUsers, viewOf } from './trainStore';
-import { matrixPeople, meOf } from './train062';
+import { ctx098, matrixPeople, meOf } from './train062';
+import { profile098 } from './kpi098';
 import { getSwitches } from './kpi070store';
 import { kpiRowOf, listMonthly, listReviews, noviceSet } from './kpi070';
 import { readPosInfo } from './ladder094';
@@ -80,9 +81,11 @@ export function profileFor(d: Db, user: Pick<User, 'name' | 'role'>, who: string
   /* KPI:看不了的人不下发 */
   let kpi: ProfileKpi | null = null;
   if (seeKpi) {
-    const { row, quarter } = kpiRowOf(d, target, now);
+    const { row, quarter, q } = kpiRowOf(d, target, now);
+    /* REQ-098:建议补训(本季度)、改进项的模块和「改善了没有」。新人期没有质量分 = 没有建议 */
+    const x98 = profile098(d, ctx098(d, user, now, cfg), target, inNovice ? null : row, q, quarter);
     const leveled = u.role === 'pm' || !!pos;
-    const base = { quarter, label: quarter.replace('-', ' '), month: today.slice(0, 7), reviewSeen: me.admin };
+    const base = { quarter, label: quarter.replace('-', ' '), month: today.slice(0, 7), reviewSeen: me.admin, weak: q.weak, sugs: x98.sugs, sugCan: x98.sugCan, improve: x98.improve };
     const monthly = listMonthly(d, target).slice(0, 3).map((m) => ({ month: m.month, item: m.item }));
     const rv = me.admin ? listReviews(d, quarter).find((x) => x.pm === target) || null : null;
     const review = rv ? { result: rv.result, by: rv.by } : null;

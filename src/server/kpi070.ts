@@ -136,13 +136,19 @@ function rowsFor(d: Db, period: Period, now: number, names?: string[]): { rows: 
   return { rows, q, rules, projects };
 }
 
+/* REQ-098:一个季度的质量分行和那个季度用的质量分规则(建议补训按季度算,不跟着看板上选的周期)。就是 rowsFor,不另算 */
+export function quarterRows(d: Db, quarter: string, now: number, names?: string[]): { rows: RowOut[]; q: QualityRules } {
+  const { rows, q } = rowsFor(d, quarterPeriod(quarter), now, names);
+  return { rows, q };
+}
+
 /* REQ-096:成长档案里 KPI 那一块 —— 一个人本季度的那一行。和看板默认打开时是同一个周期、同一个 rowsFor,不另算。
    谁能拿由成长档案那边判(lib/profile096 的 kpiSeen),这里不判权限 */
-export function kpiRowOf(d: Db, name: string, now: number): { row: RowOut | null; quarter: string } {
+export function kpiRowOf(d: Db, name: string, now: number): { row: RowOut | null; quarter: string; q: QualityRules } {
   const today = localDay(new Date(now));
   const cur = quarterOf(today);
-  const { rows } = rowsFor(d, { from: cur.from, to: cur.to }, now, [name]);
-  return { row: rows.find((r) => r.name === name) || null, quarter: qKey(today) };
+  const { rows, q } = rowsFor(d, { from: cur.from, to: cur.to }, now, [name]);
+  return { row: rows.find((r) => r.name === name) || null, quarter: qKey(today), q };   // q:REQ-098 要这个季度的短板线和对应表
 }
 
 /* 看板要的全部数据(按这个人能看的范围给) */
