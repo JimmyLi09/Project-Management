@@ -52,17 +52,20 @@ export interface SrcStage { key: string; track: string; sid: string; zh: string;
 export interface SrcMod { id: string; zh: string; en: string; on: boolean; required: boolean; passed: boolean; off: boolean }
 export interface SrcSkill { id: string; code: string; zh: string; en: string; enrolled: boolean; done: boolean }
 export interface SrcExtra { id: number; text: string; due: string; done: boolean }
+/* REQ-095:补训项(评估人确认加进计划以后才有)。plan / week = 排在哪份计划的第几周;不在 tr_plan_item 里,存在 tr_fix 自己身上 */
+export interface SrcFix { id: number; zh: string; en: string; done: boolean; plan: number | null; week: number | null }
 export interface PlanSrc {
   novice: boolean;        // 现在在新人期(计划最后一格放出关考核)
   exitDone: boolean;      // 已转正
   stages: SrcStage[]; mods: SrcMod[]; skills: SrcSkill[]; extras: SrcExtra[];
+  fixes?: SrcFix[];       // REQ-095
 }
 const stageDone = (s: SrcStage) => s.status === 'passed' || s.status === 'exempt';
 
 /* ── 格子 ── */
 export interface PlanCell {
-  id: number;                          // 计划里的项 id;额外内容用负数(-tr_extra.id),它不存在计划里
-  kind: PlanKind | 'extra'; ref: string; week: number;
+  id: number;                          // 计划里的项 id;额外内容用负数(-tr_extra.id),它不存在计划里;补训项用 -(1000000 + tr_fix.id)(REQ-095)
+  kind: PlanKind | 'extra' | 'fix'; ref: string; week: number;
   zh: string; en: string;
   done: boolean;
   late: number;                        // 落后几周(0 = 没落后;只有定稿、进行中的计划才算)
@@ -98,6 +101,11 @@ export function planCells(plan: Plan, src: PlanSrc, now: number): PlanCell[] {
     const w = weekNow(plan.start, t);
     if (w < 1 || w > plan.weeks) continue;
     cells.push({ id: -x.id, kind: 'extra', ref: String(x.id), week: w, zh: x.text, en: x.text, done: x.done, late: late(w, x.done) });
+  }
+  /* REQ-095:排进这份计划的补训项(结束了的计划里也留着:它是当时计划的一部分) */
+  for (const x of src.fixes || []) {
+    if (x.plan !== plan.id || x.week == null || x.week < 1 || x.week > plan.weeks) continue;
+    cells.push({ id: -(1_000_000 + x.id), kind: 'fix', ref: String(x.id), week: x.week, zh: x.zh, en: x.en || x.zh, done: x.done, late: late(x.week, x.done) });
   }
   return cells.sort((a, b) => a.week - b.week || a.id - b.id);
 }
@@ -166,14 +174,15 @@ export interface PlanView {
   can: PlanCan;
 }
 /* 「超过建议时间」里的一行 */
-export interface PlanLate { user: string; plan: number; item: number; kind: PlanKind | 'extra'; zh: string; en: string; week: number; late: number }
+export interface PlanLate { user: string; plan: number; item: number; kind: PlanKind | 'extra' | 'fix'; zh: string; en: string; week: number; late: number }
 export const lateRows = (v: Pick<PlanView, 'id' | 'user' | 'cells'>): PlanLate[] =>
   v.cells.filter((c) => c.late > 0 && c.kind !== 'extra').map((c) => ({ user: v.user, plan: v.id, item: c.id, kind: c.kind, zh: c.zh, en: c.en, week: c.week, late: c.late }));   // 额外内容超时已经在 REQ-087 那几行里
 
-export const KIND_ROWS: { kind: PlanKind | 'extra'; zh: string; en: string }[] = [
+export const KIND_ROWS: { kind: PlanKind | 'extra' | 'fix'; zh: string; en: string }[] = [
   { kind: 'stage', zh: '业务关', en: 'Service stages' },
   { kind: 'mod', zh: '管理模块', en: 'Management modules' },
   { kind: 'skill', zh: '技能模块', en: 'Skill modules' },
+  { kind: 'fix', zh: '补训', en: 'Remedial' },            // REQ-095:系统按评估结果建议、评估人确认后加的;完成靠再评
   { kind: 'extra', zh: '额外内容', en: 'Extra items' },
   { kind: 'exit', zh: '出关考核', en: 'Exit assessment' },
 ];

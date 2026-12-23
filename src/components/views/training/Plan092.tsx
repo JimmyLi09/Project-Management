@@ -7,7 +7,9 @@
                  定稿、定稿以后加减和改学习期只有 PD / BD(按钮按接口给的 can 显示,接口那边再判一次)。
    - PlanNotice  「我的培训」里:我的计划定稿了 / 被改动了,点「知道了」消失。
    - PlanTodos   「我的待办」里同一条提醒(只在平台内)。
-   格子:列 = 第 1 周 … 第 N 周,行 = 业务关 / 管理模块 / 技能模块 / 额外内容 / 1 对 1(固定显示,不记完成)/ 出关考核。
+   格子:列 = 第 1 周 … 第 N 周,行 = 业务关 / 管理模块 / 技能模块 / 补训(REQ-095)/ 额外内容 / 1 对 1(固定显示,不记完成)/ 出关考核。
+   补训(REQ-095)不存在计划的项里:评估人确认以后排进下一周,可以挪(带教人、PD / BD),不能从这里去掉(完成靠再评,或 PD / BD 写原因关掉);
+   还没排进哪一周的在格子上面的「待补训」里。
    完成没完成是从关卡、模块、课程、额外内容现算的,这里没有手动勾的地方。落后只是提醒,不挡任何东西。 */
 import React, { useCallback, useEffect, useState } from 'react';
 import { useLang } from '@/lib/i18n';
@@ -15,6 +17,7 @@ import { useStore } from '../../store';
 import { DAY } from '@/lib/train';
 import { KIND_ROWS, PLAN_WEEKS, weekStart, type PlanAvail, type PlanCell, type PlanKind, type PlanView } from '@/lib/plan092';
 import { localDay } from '@/lib/localDate';
+import { fixCellId, fixIdOfCell } from '@/lib/fix095';
 import { fmtDay, type Bundle } from './shared';
 
 const GREEN = '#0f6a48', RED = '#98342b', AMBER = '#a8690b';
@@ -48,7 +51,7 @@ function Grid({ p, pick, setPick, onDropWeek }: { p: PlanView; pick: Pick | null
   const weeks = Array.from({ length: p.weeks }, (_, i) => i + 1);
   const live = p.status === 'active';
   const rows = KIND_ROWS.filter((r) => r.kind !== 'exit' || p.novice || p.cells.some((c) => c.kind === 'exit'));
-  const canPickItem = (c: PlanCell) => !!setPick && p.can.move && c.kind !== 'extra' && c.kind !== 'exit';
+  const canPickItem = (c: PlanCell) => !!setPick && p.can.move && c.kind !== 'extra' && c.kind !== 'exit' && !(c.kind === 'fix' && c.done);   // REQ-095:补训可以挪;已经完成的不用挪了
   const head: React.CSSProperties = { position: 'sticky', left: 0, background: '#faf9f6', zIndex: 1, textAlign: 'left', padding: '8px 10px', fontSize: 12, fontWeight: 700, color: 'var(--navy900)', borderTop: '1px solid var(--row-line)', whiteSpace: 'nowrap', verticalAlign: 'top' };
   const colBg = (w: number) => (live && w === p.week ? '#f3f7fd' : live && w < p.week ? '#fbfaf8' : '#fff');
   const drop = (w: number) => (onDropWeek && pick ? {
@@ -124,13 +127,31 @@ export function PlanBlock({ user, data, b, run, mine }: { user: string; data: Pl
   useEffect(() => { setPick(null); setSetOpen(false); setLogOpen(false); setPastOpen(null); }, [user, p?.id]);
   const go = async (body: Record<string, unknown>) => { if (busy) return false; setBusy(true); const ok = await run(body); setBusy(false); return ok; };
   const okWeeks = Number.isInteger(weeks) && weeks >= PLAN_WEEKS.min && weeks <= PLAN_WEEKS.max;
-  const picked = p && pick ? (pick.type === 'item' ? p.cells.find((c) => c.id === pick.id) : p.avail.find((a) => a.kind === pick.kind && a.ref === pick.ref)) : null;
+  /* REQ-095:已经加了、还没排进哪一周的补训(没有计划时也列出来) */
+  const waiting = ((mine ? b.fix?.mine : b.fix?.people?.[user]) || []).filter((f) => f.status === 'open' && f.week == null);
+  const picked = p && pick ? (pick.type === 'item' ? p.cells.find((c) => c.id === pick.id) || waiting.map((f) => ({ zh: f.zh, en: f.en })).find((_, i) => fixCellId(waiting[i].id) === pick.id) : p.avail.find((a) => a.kind === pick.kind && a.ref === pick.ref)) : null;
   const dropWeek = async (w: number) => {
     if (!p || !pick) return;
-    const ok = pick.type === 'item' ? await go({ op: 'planMove', plan: p.id, item: pick.id, week: w }) : await go({ op: 'planAdd', plan: p.id, kind: pick.kind, ref: pick.ref, week: w });
+    const fix = pick.type === 'item' ? fixIdOfCell(pick.id) : null;   // REQ-095:补训的格子存在补训项自己身上
+    const ok = fix != null ? await go({ op: 'fixPlace', id: fix, week: w })
+      : pick.type === 'item' ? await go({ op: 'planMove', plan: p.id, item: pick.id, week: w }) : await go({ op: 'planAdd', plan: p.id, kind: pick.kind, ref: pick.ref, week: w });
     if (ok) setPick(null);
   };
   const interactive = !!p && (p.can.move || p.can.edit);
+  const waitStrip = waiting.length > 0 && (
+    <div data-testid="plan-wait" style={{ padding: '8px 18px', background: '#f3f7fd', borderTop: '1px solid var(--row-line)', display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', fontSize: 12.5 }}>
+      <b style={{ color: 'var(--navy900)' }}>🩹 {t('待补训', 'Remedial — waiting')}</b>
+      <span style={{ color: 'var(--text2)', fontSize: 11.5 }}>{!p ? t('还没有计划;建了计划以后可以排进某一周', 'No plan yet; these can be placed in a week once there is one')
+        : interactive && p.can.move ? t('还没排进哪一周:点一条,再点格子里的某一周', 'Not placed in a week yet: click one, then a week in the grid') : t('还没排进哪一周', 'Not placed in a week yet')}</span>
+      {waiting.map((f) => {
+        const id = fixCellId(f.id), can = interactive && !!p?.can.move, on = pick?.type === 'item' && pick.id === id;
+        return (
+          <div key={f.id} role={can ? 'button' : undefined} data-testid="plan-wait-chip" data-id={f.id} onClick={can ? () => setPick(on ? null : { type: 'item', id }) : undefined}
+            style={{ padding: '5px 8px', borderRadius: 8, fontSize: 12, background: '#fff', cursor: can ? 'pointer' : 'default', border: on ? '2px solid var(--navy900)' : '1px dashed var(--border)' }}>{lang === 'zh' ? f.zh : f.en || f.zh}</div>
+        );
+      })}
+    </div>
+  );
   const groups = (list: PlanAvail[]) => KIND_ROWS.map((r) => ({ r, items: list.filter((a) => a.kind === r.kind) })).filter((g) => g.items.length);
   const weekField = (v: number, on: (n: number) => void, tid: string) => (
     <label style={{ fontSize: 12.5, display: 'flex', gap: 6, alignItems: 'center' }}>{t('学习期', 'Learning period')}
@@ -146,7 +167,7 @@ export function PlanBlock({ user, data, b, run, mine }: { user: string; data: Pl
         {p && <span className="badge" data-testid="plan-status" style={p.status === 'draft' ? { background: '#fbf0dc', color: AMBER } : { background: '#e6f2ec', color: GREEN }}>{p.status === 'draft' ? t('草稿 · 还没定稿', 'Draft · not finalised') : t('进行中', 'In progress')}</span>}
         {p && <span style={{ fontSize: 12, color: 'var(--text2)' }} data-testid="plan-weeks-text">{statusLine(p, t)}</span>}
         <span style={{ flex: 1 }} />
-        {p && p.status === 'draft' && p.can.edit && <button className="btn-line sm" disabled={busy} data-testid="plan-auto" onClick={() => { if (!p.cells.some((c) => c.kind !== 'extra' && c.kind !== 'exit') || confirm(t('按现在的情况重新排一版?现在排的会被替换。', 'Arrange again from the current situation? The current arrangement will be replaced.'))) go({ op: 'planAuto', plan: p.id }); }}>⚙ {t('按现在的情况自动排一版', 'Arrange automatically')}</button>}
+        {p && p.status === 'draft' && p.can.edit && <button className="btn-line sm" disabled={busy} data-testid="plan-auto" onClick={() => { if (!p.cells.some((c) => c.kind !== 'extra' && c.kind !== 'exit' && c.kind !== 'fix') || confirm(t('按现在的情况重新排一版?现在排的会被替换。', 'Arrange again from the current situation? The current arrangement will be replaced.'))) go({ op: 'planAuto', plan: p.id }); }}>⚙ {t('按现在的情况自动排一版', 'Arrange automatically')}</button>}
         {p?.can.edit && <button className="btn-line sm" data-testid="plan-set-open" onClick={() => { setSetOpen(!setOpen); setStart(p.startDay); setWeeks(p.weeks); }}>{t('改开始日期 / 学习期', 'Change start / length')}</button>}
         {p?.can.final && <button className="btn-navy sm" disabled={busy} data-testid="plan-final" onClick={() => { if (confirm(t(`定稿 ${user} 的计划?定稿后他会收到提醒;计划里还没开的模块会开给他、还不在名单里的技能模块会把他加进名单。`, `Finalise ${user}'s plan? They will be notified; modules in the plan that are not open yet will be opened for them, and they will be added to the list of any skill module in the plan.`))) go({ op: 'planFinal', plan: p.id }); }}>✓ {t('定稿', 'Finalise')}</button>}
         {p?.can.end && <button className="btn-line sm danger" disabled={busy} data-testid="plan-end" onClick={() => { if (confirm(p.status === 'draft' ? t('放弃这份草稿?', 'Discard this draft?') : t(`结束 ${user} 的这份计划?结束后进「历史计划」,可以再建新的。`, `End ${user}'s plan? It moves to Past plans and a new one can be created.`))) go({ op: 'planEnd', plan: p.id }); }}>{p.status === 'draft' ? t('放弃草稿', 'Discard draft') : t('结束这份计划', 'End this plan')}</button>}
@@ -167,6 +188,8 @@ export function PlanBlock({ user, data, b, run, mine }: { user: string; data: Pl
           )}
         </div>
       )}
+
+      {!p && waitStrip}
 
       {p && (
         <>
@@ -193,10 +216,12 @@ export function PlanBlock({ user, data, b, run, mine }: { user: string; data: Pl
                 <option value="">{t('— 第几周 —', '— week —')}</option>
                 {Array.from({ length: p.weeks }, (_, i) => i + 1).map((w) => <option key={w} value={w}>{t(`第 ${w} 周`, `Week ${w}`)}</option>)}
               </select>
-              {pick.type === 'item' && p.can.edit && <button className="btn-line sm danger" disabled={busy} data-testid="plan-pick-del" onClick={async () => { if (await go({ op: 'planDel', plan: p.id, item: pick.id })) setPick(null); }}>{t('从计划里去掉', 'Remove from the plan')}</button>}
+              {pick.type === 'item' && fixIdOfCell(pick.id) != null && <span style={{ color: 'var(--text2)' }} data-testid="plan-pick-fix">{t('补训完成靠再评;不用补了请 PD / BD 在「管理行为评分与补训」里写原因关掉。', 'A remedial item completes on re-assessment; if it is no longer needed, PD / BD close it with a reason under “Management behaviour and remedial items”.')}</span>}
+              {pick.type === 'item' && fixIdOfCell(pick.id) == null && p.can.edit && <button className="btn-line sm danger" disabled={busy} data-testid="plan-pick-del" onClick={async () => { if (await go({ op: 'planDel', plan: p.id, item: pick.id })) setPick(null); }}>{t('从计划里去掉', 'Remove from the plan')}</button>}
               <button className="btn-line sm" onClick={() => setPick(null)}>{t('取消', 'Cancel')}</button>
             </div>
           )}
+          {waitStrip}
           <div style={{ display: 'flex', gap: 0, alignItems: 'stretch', flexWrap: 'wrap', borderTop: '1px solid var(--row-line)' }}>
             {p.can.edit && (
               <div style={{ flex: '0 0 196px', maxWidth: '100%', padding: '10px 12px', borderRight: '1px solid var(--row-line)', background: '#faf9f6' }} data-testid="plan-avail-box">
@@ -274,7 +299,7 @@ export function PlanLateRows({ b, onOpen }: { b: Bundle; onOpen: (user: string) 
     <>
       {(b.planLate || []).map((o) => (
         <div key={`p${o.item}`} data-testid="overdue-plan" data-user={o.user} data-kind={o.kind} data-late={o.late} style={{ display: 'flex', gap: 10, padding: '10px 18px', borderTop: '1px solid var(--row-line)', fontSize: 13, alignItems: 'center' }}>
-          <b>{o.user}</b><span>{t('个人计划', 'Personal plan')} · {t(`第 ${o.week} 周`, `week ${o.week}`)} · {lang === 'zh' ? o.zh : o.en || o.zh}</span>
+          <b>{o.user}</b><span>{t('个人计划', 'Personal plan')} · {t(`第 ${o.week} 周`, `week ${o.week}`)} · {o.kind === 'fix' ? t('补训 · ', 'Remedial · ') : ''}{lang === 'zh' ? o.zh : o.en || o.zh}</span>
           <div style={{ flex: 1 }} />
           <button className="btn-line sm" data-testid="overdue-plan-open" onClick={() => onOpen(o.user)}>{t('去看', 'Open')}</button>
           <span className="badge" style={{ background: '#fdecea', color: RED }}>{t(`落后 ${o.late} 周`, `${o.late} week${o.late > 1 ? 's' : ''} behind`)}</span>

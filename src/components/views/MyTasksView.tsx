@@ -20,6 +20,7 @@ import RevQuoteList from '../RevQuoteList';
 import { CoachTodos } from '../Coach080';
 import { ExtraTodos } from './training/Extra087';
 import { PlanTodos } from './training/Plan092';
+import { FixTodos } from './training/Fix095';
 import { MatQuoteList, MatTodos, MeetingTodos, RoundTodos, TeamTrainTodos } from '../RiskBoard';
 import Kpi070Todos from './Kpi070Todos';
 import { NudgeTodos, WaitingOnMe } from '../MyQueue';
@@ -132,6 +133,8 @@ export default function MyTasksView() {
       {/* REQ-087:带教人 / PD / BD 新给我加的额外培训内容(只提醒一次) */}
       {/* REQ-092:我的个人计划定稿了 / 被改动了(点「知道了」消失;只在平台内) */}
       <PlanTodos />
+      {/* REQ-095:给我 / 给我带的人加了补训(只在平台内提醒,点「知道了」消失) */}
+      <FixTodos />
       <ExtraTodos />
       {/* REQ-069:团队培训规划的负责人 —— 待回复的要求、要交的每月反馈、每季度第一周向 WB 讲进展和计划 */}
       <TeamTrainTodos />
@@ -326,7 +329,7 @@ function TrainingReminder() {
   const { go } = useStore();
   const { lang, t } = useLang();
   /* REQ-093:我自己还没做的入职定级步骤(摸底测验、管理案例题)/ PD / BD 给我发起的管理测评 */
-  const [r, setR] = React.useState<{ late: { zh: string; en: string; days: number }[]; queue: number; prob: { user: string; weeks: number }[]; place: { kind: 'entry' | 'review'; steps: ('probe' | 'case')[] }[] } | null>(null);
+  const [r, setR] = React.useState<{ late: { zh: string; en: string; days: number }[]; queue: number; prob: { user: string; weeks: number }[]; place: { kind: 'entry' | 'review'; steps: ('probe' | 'case')[] }[]; fix: number; behav: number; quarter: string } | null>(null);
   React.useEffect(() => {
     let alive = true;
     fetch('/api/train').then((x) => (x.ok ? x.json() : null)).then((b) => {
@@ -334,11 +337,13 @@ function TrainingReminder() {
       const late = (b.mine?.stages || []).filter((s: { overdueDays: number }) => s.overdueDays > 0)
         .map((s: { def: { zh: string; en: string }; sid: string; overdueDays: number }) => ({ zh: `关 ${stageNo(s.sid)} ${s.def.zh}`, en: `Stage ${stageNo(s.sid)} ${s.def.en || s.def.zh}`, days: s.overdueDays }));
       /* REQ-068:学习期到了还没出关的新人(只有 PD / BD 拿得到)—— 等他们决定延长还是结束试用。REQ-092:每个人按自己的学习期(没有个人计划的按默认的) */
-      setR({ late, queue: (b.queue || []).length, prob: (b.probation || []).map((x: { user: string; weeks?: number }) => ({ user: x.user, weeks: x.weeks || b.config?.exit?.weeks || 12 })), place: pendingMine(b.place?.mine || []) });
+      setR({ late, queue: (b.queue || []).length, prob: (b.probation || []).map((x: { user: string; weeks?: number }) => ({ user: x.user, weeks: x.weeks || b.config?.exit?.weeks || 12 })), place: pendingMine(b.place?.mine || []),
+        /* REQ-095:等我确认的补训建议;本季度还没打管理行为分的人(只提醒) */
+        fix: (b.fix?.pending || []).length, behav: (b.fix?.behav?.due || []).length, quarter: String(b.fix?.quarter || '').replace('-', ' ') });
     }).catch(() => {});
     return () => { alive = false; };
   }, []);
-  if (!r || (!r.late.length && !r.queue && !r.prob.length && !r.place.length)) return null;
+  if (!r || (!r.late.length && !r.queue && !r.prob.length && !r.place.length && !r.fix && !r.behav)) return null;
   return (
     <div className="panel" data-testid="training-reminder" style={{ padding: '10px 18px', marginBottom: 16, display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', background: '#fbf3e6', borderColor: '#f0d9a8' }}>
       <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--navy900)' }}>🎓 {t('培训', 'Training')}</span>
@@ -350,6 +355,8 @@ function TrainingReminder() {
         </span>
       ))}
       {r.queue > 0 && <span style={{ fontSize: 12.5, color: '#8a5a08' }}>{t(`待我评估 ${r.queue} 项`, `${r.queue} waiting for your assessment`)}</span>}
+      {r.fix > 0 && <span style={{ fontSize: 12.5, color: '#8a5a08' }} data-testid="training-fix">{t(`补训建议待确认 ${r.fix} 条`, `${r.fix} remedial suggestion${r.fix > 1 ? 's' : ''} to confirm`)}</span>}
+      {r.behav > 0 && <span style={{ fontSize: 12.5, color: '#8a5a08' }} data-testid="training-behav">{t(`${r.quarter} 还有 ${r.behav} 人没打管理行为分`, `${r.behav} ${r.behav > 1 ? 'people' : 'person'} without management behaviour scores for ${r.quarter}`)}</span>}
       {r.prob.length > 0 && <span style={{ fontSize: 12.5, color: '#98342b' }} data-testid="training-prob">{t(`学习期到了还没出关:${r.prob.map((x) => `${x.user}(共 ${x.weeks} 周)`).join('、')} —— 请决定延长还是结束试用`, `Learning period over, not through yet: ${r.prob.map((x) => `${x.user} (${x.weeks} weeks)`).join(', ')} — please extend or end the probation`)}</span>}
       <div style={{ flex: 1 }} />
       <button className="btn-line sm" onClick={() => go('training')}>{t('去看看', 'Open')} →</button>

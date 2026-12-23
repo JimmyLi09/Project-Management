@@ -13,6 +13,7 @@ import type { ModView, ModWaive } from '@/lib/mods091';
 import type { PlanLate, PlanView } from '@/lib/plan092';
 import type { CaseCfg, PlaceView } from '@/lib/place093';
 import type { KbNodes, PosTextView, SideAll } from '@/lib/ladder094';
+import type { FixBundle } from '@/lib/fix095';
 
 export interface TUserLite { name: string; role: string; pmLevel?: string; eligible: boolean }
 /* REQ-085:职位清单。key、名字谁都有;可当带教人、下一级、区间、谁在用、晋级条件填了没有只给 PD / BD(「管理职位」用) */
@@ -54,6 +55,8 @@ export interface Bundle {
   side: SideAll;
   kbNodes: Record<string, KbNodes>;
   posinfo: Record<string, PosTextView>;
+  /* REQ-095:管理行为五项评分、补训(建议 / 已加)、补训对应表、「我的待办」里的补训提醒 */
+  fix: FixBundle;
   exitQueue: { user: string; id: number; kind: string; scored: string[]; need: number; mode: string; names: string[] }[];
   quizInfo: QuizInfo;
   warn: { noquiz: string[]; empty: string[] };

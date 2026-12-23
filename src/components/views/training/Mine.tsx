@@ -16,6 +16,7 @@ import type { QuizQuestion } from '@/lib/training';
 import { DocPeek } from './DocPeek';
 import { MyExtras } from './Extra087';
 import { PlanBlock, PlanNotice } from './Plan092';
+import { FixTag, MyFix } from './Fix095';
 import { PersonMods } from './PersonMods091';
 import { MyReviews, PlaceRows } from './Place093';
 import { StageSide } from './Ladder094';
@@ -229,7 +230,11 @@ export function StageDetail({ v, s, b, readOnly, onData }: { v: PersonView; s: S
                   {a.note && <div>{a.note}</div>}
                   {a.comment && <div>{t('带教人:', 'Mentor: ')}{a.comment}{a.doneBy ? ` — ${a.doneBy}` : ''}</div>}
                 </div>
-              : <ScoreLine key={a.id} a={a} rubric={rubricOf(st)} cfg={b.config} />))}
+              : <React.Fragment key={a.id}>
+                  <ScoreLine a={a} rubric={rubricOf(st)} cfg={b.config} />
+                  {/* REQ-095:没过的那一次旁边 ——「已加补训:…」/「补训建议待确认」 */}
+                  {a.status === 'failed' && <FixTag b={b} user={v.user} assessId={a.id} />}
+                </React.Fragment>))}
           </div>
         )}
       </div>
@@ -390,6 +395,8 @@ export default function MyTraining({ b, onData, legacy }: { b: Bundle; onData: (
       {/* REQ-093:PD / BD 给我发起的管理测评(在职的人;只有一道案例题) */}
       <MyReviews b={b} onData={onData} />
       {b.myLevels && !v?.novice && <MyLevels levels={b.myLevels} />}
+      {/* REQ-095:我的管理行为评分和评语、已经加了的补训(只读;都没有就不显示) */}
+      <MyFix b={b} />
       {/* REQ-087:带教人 / PD / BD 只给我加的额外培训内容(没有就不显示;不影响过关) */}
       <MyExtras b={b} onData={onData} />
       {v ? (
