@@ -55,6 +55,9 @@ export default function KnowledgeView() {
   const secBiz = secLink && isBiz(secLink[0]) ? (secLink[0] as KbBiz) : null;
   const secKey = secBiz && KB_SECS.some((x) => x.key === secLink![1]) ? (secLink![1] as KbSec) : null;
   useEffect(() => { if (secBiz && secKey) { setBiz(secBiz); setSec(secKey); setOpenId(null); setTab('docs'); } }, [secBiz, secKey]);
+  /* REQ-096:成长档案「能力矩阵」那一行点一个业务,带 sub = 'biz:<业务>' 进来,直接到那个业务(B / C / D 都在) */
+  const bizLink = view.sub?.startsWith('biz:') && isBiz(view.sub.slice(4)) ? (view.sub.slice(4) as KbBiz) : null;
+  useEffect(() => { if (bizLink) { setBiz(bizLink); setSec(''); setOpenId(null); setTab('docs'); } }, [bizLink]);
 
   const load = React.useCallback(async () => {
     invalidateKbCache();   // 文档变了,资料卡 / 工作流那边的「相关文档」要跟着更新

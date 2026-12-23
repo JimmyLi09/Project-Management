@@ -136,6 +136,15 @@ function rowsFor(d: Db, period: Period, now: number, names?: string[]): { rows: 
   return { rows, q, rules, projects };
 }
 
+/* REQ-096:成长档案里 KPI 那一块 —— 一个人本季度的那一行。和看板默认打开时是同一个周期、同一个 rowsFor,不另算。
+   谁能拿由成长档案那边判(lib/profile096 的 kpiSeen),这里不判权限 */
+export function kpiRowOf(d: Db, name: string, now: number): { row: RowOut | null; quarter: string } {
+  const today = localDay(new Date(now));
+  const cur = quarterOf(today);
+  const { rows } = rowsFor(d, { from: cur.from, to: cur.to }, now, [name]);
+  return { row: rows.find((r) => r.name === name) || null, quarter: qKey(today) };
+}
+
 /* 看板要的全部数据(按这个人能看的范围给) */
 export function bundle070(d: Db, me: Identity, o: { from?: string; to?: string; now: number }) {
   const sw = getSwitches(d);

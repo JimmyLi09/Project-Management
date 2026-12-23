@@ -11,6 +11,7 @@ import { useStore } from '../../store';
 import { EXTRA_KINDS, EXTRA_KIND_HINT, EXTRA_KIND_NAME, EXTRA_TEXT_MAX, textLen, type ExtraItem, type ExtraKind } from '@/lib/extra087';
 import { ScoreForm, fmtDay, td, th, trainAct, type Bundle } from './shared';
 import { DocPeek } from './DocPeek';
+import { useMine } from '../../mine096';
 
 function KindBadge({ k }: { k: ExtraKind }) {
   const { lang } = useLang();
@@ -283,7 +284,7 @@ export function MyExtras({ b, onData }: { b: Bundle; onData: (b: Bundle) => void
 
 /* 「我的待办」:新加给我的额外培训内容(只通知一次;站内,不发邮件 / 微信) */
 export function ExtraTodos() {
-  const { setView } = useStore();
+  const mine = useMine();   // REQ-096:有成长档案的人 = 「我的成长」里的「关卡」
   const { lang, t } = useLang();
   const [todos, setTodos] = useState<ExtraItem[]>([]);
   const load = useCallback(() => {
@@ -299,7 +300,7 @@ export function ExtraTodos() {
   return (
     <div className="panel clip" style={{ marginBottom: 18, borderColor: '#cbd9ef' }} data-testid="extra-todos">
       <div className="panel-head"><span className="panel-title">🎓 {t('新加的培训内容', 'New training items for you')}</span>
-        <span style={{ fontSize: 11.5, color: 'var(--text2)' }}>{t('只提醒一次;在「我的培训」里随时看得到', 'Shown once; always available under My training')}</span></div>
+        <span style={{ fontSize: 11.5, color: 'var(--text2)' }}>{mine.has ? t('只提醒一次;在「我的成长 → 关卡」里随时看得到', 'Shown once; always available under My growth → Stages') : t('只提醒一次;在「我的培训」里随时看得到', 'Shown once; always available under My training')}</span></div>
       {todos.map((x) => (
         <div key={x.id} className="row-hover" data-testid="extra-todo" data-id={x.id}
           style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 22px', borderTop: '1px solid var(--row-line)', flexWrap: 'wrap' }}>
@@ -310,7 +311,7 @@ export function ExtraTodos() {
             <span style={{ color: 'var(--text2)', marginLeft: 8 }}>{lang === 'zh' ? '不影响过关' : 'does not affect passing'}</span>
           </div>
           <button className="btn-line sm" data-testid="extra-todo-ack" onClick={() => seen([x.id])}>{t('知道了', 'Got it')}</button>
-          <button className="btn-line sm" data-testid="extra-todo-go" onClick={async () => { await seen(todos.map((y) => y.id)); setView({ name: 'training', sub: 'mine' }); }}>{t('去看 →', 'Open →')}</button>
+          <button className="btn-line sm" data-testid="extra-todo-go" onClick={async () => { await seen(todos.map((y) => y.id)); mine.open('stages'); }}>{t('去看 →', 'Open →')}</button>
         </div>
       ))}
     </div>

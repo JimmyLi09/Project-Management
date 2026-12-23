@@ -43,9 +43,9 @@ import KnowledgeView from './views/KnowledgeView';
 import TrainingView from './views/TrainingView';
 import TeamTrainView from './views/TeamTrainView';
 import KpiView from './views/KpiView';
-import KpiLimited from './views/Kpi070';
+import ProfileView from './views/Profile096';
 import GrowthTabs from './GrowthTabs';
-import { growthTabs, growthView, inGrowth } from '@/lib/growth090';
+import { growthTabs, growthView, hasProfile, inGrowth } from '@/lib/growth090';
 import ProjectDetail from './views/ProjectDetail';
 import AvFlow, { stepOf } from './views/AvFlow';
 
@@ -89,14 +89,15 @@ const PAGE_META: Record<string, { title: [string, string]; sub: [string, string]
   knowledge: { title: ['PM 成长 · 知识库', 'PM Growth · Knowledge base'], sub: ['公司制度 / SOP / 培训资料 —— 可编辑、留版本、可导入导出', 'Company policies, SOPs and training material — versioned, importable and exportable'] },
   training: { title: ['PM 成长 · 培训', 'PM Growth · Training'], sub: ['分阶段过关 · 带教人评估 · 能力矩阵(教材来自知识库)', 'Staged induction · mentor assessments · competency matrix — material lives in the knowledge base'] },
   teamtrain: { title: ['PM 成长 · 团队培训规划', 'PM Growth · Team training plan'], sub: ['深圳制作团队 · 新加坡 PM 团队:要求 → 计划 → 进展 → 每月反馈', 'Shenzhen production · Singapore PMs: requests → plan → progress → monthly feedback'] },
-  mykpi: { title: ['PM 成长 · 我的 KPI', 'PM Growth · My KPI'], sub: ['只有你自己的质量分 · 5 个指标按原因算 · 可点开看每一分怎么来的', 'Your own quality score only · 5 cause-based indicators — click through to see how each score is derived'] },
+  /* REQ-096:成长档案 / 我的成长(标题跟着页签的名字走) */
+  profile: { title: ['PM 成长 · 成长档案', 'PM Growth · Growth profiles'], sub: ['一个人一页:级别、关卡、KPI、个人计划、评估记录、团队培训', 'One page per person: level, stages, KPI, personal plan, assessments and team training'] },
   kpi: { title: ['PM 成长 · KPI 看板', 'PM Growth · KPI Board'], sub: ['每月看 3 个数 · 项目分值(量)和质量分(质,5 个指标按原因算)· 可点开看每一分怎么来的', 'Three monthly numbers · project score (volume) and quality score (5 cause-based indicators) — click through to see how each score is derived'] },
   rules: { title: ['规则设置', 'Rules'], sub: ['积分规则:按业务分档、可改、留版本(来源《项目积分算法》)', 'Points rules: tiers per service, editable, versioned'] },
   templates: { title: ['模板管理', 'Templates'], sub: ['编辑生产排期与信息清单模板(仅影响之后新建的项目)', 'Edit schedule & checklist templates (affects new projects only)'] },
 };
 
 function Shell() {
-  const { user, me, view, go, projects, allProjects, allUsers, setView, kpiScope } = useStore();
+  const { user, me, view, go, projects, allProjects, allUsers, setView, kpiScope, growthProfile } = useStore();
   /* C6: name→photo map so every <Avatar> shows real uploaded photos
      (REQ-051: 用全部账号 —— 停用的人在历史记录里也还是他的头像) */
   const avatarMap = useMemo(() => {
@@ -132,13 +133,16 @@ function Shell() {
   }
 
   const isProject = view.name === 'project';
-  /* REQ-090:「PM 成长」里的页(知识库 / 培训 / 团队培训规划 / KPI 看板 / 我的 KPI)。growth.tab = 实际亮哪个页签;
-     KPI 两页能不能看由 growthView 判:PD / BD 看板;PM 看「我的 KPI」(开关开着);Sales 和其他人没有权限 */
-  const growth = inGrowth(view.name) ? growthView(view.name, me, kpiScope) : null;
+  /* REQ-090:「PM 成长」里的页(成长档案 / 知识库 / 培训 / 团队培训规划 / KPI 看板)。growth.tab = 实际亮哪个页签;
+     REQ-096:第一个页签是成长档案(有档案的账号才有);?v=kpi 对 PD / BD 是看板,对有档案的人落到成长档案,Sales 和其他人没有权限。
+     不是 PD / BD、也不是 PM 角色的账号要等服务器说「有没有成长档案」(growthProfile),没拿到之前先不画,免得页签闪一下 */
+  const profileOk = hasProfile(me, !!growthProfile);
+  const growthWait = inGrowth(view.name) && growthProfile === null && !isFull(me) && me.role !== 'pm';
+  const growth = inGrowth(view.name) && !growthWait ? growthView(view.name, me, kpiScope, { profile: profileOk, sub: view.sub }) : null;
   /* 合并页的标题随标签变(成本核算 / 报价审批、历史案例 / 价格库) */
   /* REQ-090:「PM 成长」里的页,标题 = PM 成长 · 页签的名字(PD / BD 的培训叫「培训管理」),副标题还是那一页原来的 */
   const growthMeta = growth && PAGE_META[growth.tab] ? (() => {
-    const tab = growthTabs(me, kpiScope).find((x) => x.view === growth.tab);
+    const tab = growthTabs(me, kpiScope, profileOk).find((x) => x.view === growth.tab);
     return tab ? { title: [`PM 成长 · ${tab.zh}`, `PM Growth · ${tab.en}`] as [string, string], sub: PAGE_META[growth.tab].sub } : PAGE_META[growth.tab];
   })() : null;
   const meta = growthMeta
@@ -156,7 +160,7 @@ function Shell() {
   };
   const moduleOf = (n: View['name']): PermModule | undefined => (AV_VIEWS.includes(n) ? 'avcost' : VIEW_MODULE[n]);
   /* REQ-070:KPI 看板对 PM / Sales 不走权限表的「统计」模块,走它自己的开关(kpiScope) */
-  const allowed = (n: View['name']) => { if (n === 'kpi' || n === 'mykpi') return isFull(me) || growthView(n, me, kpiScope).ok; const m = moduleOf(n); return !m || canSeeModule(me, m); };
+  const allowed = (n: View['name']) => { if (n === 'kpi' || n === 'mykpi' || n === 'profile') return growthWait || growthView(n, me, kpiScope, { profile: profileOk }).ok; const m = moduleOf(n); return !m || canSeeModule(me, m); };
   const navItem = (name: typeof view.name, icon: string, label: string, badge?: number) => (allowed(name) ? (
     <button className={`side-item ${view.name === name ? 'active' : ''}`} onClick={() => go(name)} data-testid={`nav-${name}`}>
       <Icon name={icon} size={17} />
@@ -254,7 +258,7 @@ function Shell() {
           {(isFull(me) || me.role === 'finance') && navItem('finance', 'trending', t('收款看板', 'Collections'), financeAlertCount)}
           {isFull(me) && navItem('users', 'settings', t('用户与权限', 'Users & permissions'))}
           {/* REQ-090:知识库 / 新人培训 / 团队培训规划 / KPI 看板四项合成「PM 成长」一项,进去以后顶上一排页签(GrowthTabs) */}
-          <button className={`side-item ${growth ? 'active' : ''}`} onClick={() => go('growth')} data-testid="nav-growth">
+          <button className={`side-item ${inGrowth(view.name) ? 'active' : ''}`} onClick={() => go('growth')} data-testid="nav-growth">
             <Icon name="book" size={17} />
             <span className="grow">{t('PM 成长', 'PM Growth')}</span>
           </button>
@@ -378,8 +382,8 @@ function Shell() {
                 <div style={{ fontSize: 13, color: 'var(--text2)', marginTop: 6 }}>
                   {view.name === 'users'
                     ? t('「用户与权限」只有 PD / BD 可以打开。', '"Users & permissions" is for PD / BD only.')
-                    : growth && me.role === 'pm'
-                      ? t('「我的 KPI」还没有对 PM 开放（PD / BD 可以在「规则设置 · KPI 规则」里打开）。', '“My KPI” is not open to PMs yet (PD / BD can switch it on under Rules · KPI rules).')
+                    : view.name === 'profile'
+                      ? t('成长档案只给培训名单里的人、带教人和 PD / BD。', 'Growth profiles are for people on the training list, their mentors and PD / BD.')
                       : growth
                         ? t('KPI 看板只有 PD / BD 可以打开。', 'The KPI board is for PD / BD only.')
                         : t('你的角色看不到这个模块（权限表由 PD / BD 设置）。', 'Your role can’t see this module (PD / BD set the permission table).')}
@@ -418,7 +422,7 @@ function Shell() {
             {growth?.tab === 'training' && <TrainingView />}
             {growth?.tab === 'teamtrain' && <TeamTrainView />}
             {growth?.tab === 'kpi' && <KpiView />}
-            {growth?.tab === 'mykpi' && <KpiLimited />}
+            {growth?.tab === 'profile' && <ProfileView />}
             {view.name === 'rules' && <RulesView />}
             {view.name === 'templates' && <TemplatesView />}
             {view.name === 'project' && <ProjectDetail />}

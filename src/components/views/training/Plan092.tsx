@@ -13,12 +13,12 @@
    完成没完成是从关卡、模块、课程、额外内容现算的,这里没有手动勾的地方。落后只是提醒,不挡任何东西。 */
 import React, { useCallback, useEffect, useState } from 'react';
 import { useLang } from '@/lib/i18n';
-import { useStore } from '../../store';
 import { DAY } from '@/lib/train';
 import { KIND_ROWS, PLAN_WEEKS, weekStart, type PlanAvail, type PlanCell, type PlanKind, type PlanView } from '@/lib/plan092';
 import { localDay } from '@/lib/localDate';
 import { fixCellId, fixIdOfCell } from '@/lib/fix095';
 import { fmtDay, type Bundle } from './shared';
+import { useMine } from '../../mine096';
 
 const GREEN = '#0f6a48', RED = '#98342b', AMBER = '#a8690b';
 type Run = (b: Record<string, unknown>) => Promise<boolean>;
@@ -334,7 +334,7 @@ export function PlanNotice({ b, run }: { b: Bundle; run: Run }) {
 
 /* 「我的待办」:同一条提醒(只在平台内,不发邮件 / 微信) */
 export function PlanTodos() {
-  const { setView } = useStore();
+  const mine = useMine();   // REQ-096:有成长档案的人 = 「我的成长」里的「个人计划」
   const { t } = useLang();
   const [n, setN] = useState<Note | null>(null);
   const load = useCallback(() => { fetch('/api/train-plan').then((r) => (r.ok ? r.json() : null)).then((j) => { if (j) setN(j.note || null); }).catch(() => {}); }, []);
@@ -348,11 +348,11 @@ export function PlanTodos() {
   return (
     <div className="panel clip" style={{ marginBottom: 18, borderColor: '#cbd9ef' }} data-testid="plan-todos">
       <div className="panel-head"><span className="panel-title">🗓 {t('我的个人计划', 'My personal plan')}</span>
-        <span style={{ fontSize: 11.5, color: 'var(--text2)' }}>{t('在「我的培训」最上面随时看得到', 'Always available at the top of My training')}</span></div>
+        <span style={{ fontSize: 11.5, color: 'var(--text2)' }}>{mine.has ? t('在「我的成长 → 个人计划」里随时看得到', 'Always available under My growth → Personal plan') : t('在「我的培训」最上面随时看得到', 'Always available at the top of My training')}</span></div>
       <div className="row-hover" data-testid="plan-todo" data-kind={n.kind} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 22px', borderTop: '1px solid var(--row-line)', flexWrap: 'wrap' }}>
         <NoteBody n={n} />
         <button className="btn-line sm" data-testid="plan-todo-ack" onClick={ack}>{t('知道了', 'Got it')}</button>
-        <button className="btn-line sm" data-testid="plan-todo-go" onClick={async () => { await ack(); setView({ name: 'training', sub: 'mine' }); }}>{t('去看 →', 'Open →')}</button>
+        <button className="btn-line sm" data-testid="plan-todo-go" onClick={async () => { await ack(); mine.open('plan'); }}>{t('去看 →', 'Open →')}</button>
       </div>
     </div>
   );

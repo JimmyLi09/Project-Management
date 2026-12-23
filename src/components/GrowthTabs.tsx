@@ -1,22 +1,23 @@
 'use client';
 
 /* ===== REQ-090 ·「PM 成长」顶上那一排页签 =====
-   知识库 / 培训(PD / BD 叫「培训管理」)/ 团队培训规划 / KPI 看板(PD / BD)/ 我的 KPI(PM,开关开着才有;过渡用,REQ-096 并进「我的成长」)。
-   每个页签就是原来那一页,网址也还是原来的(?v=knowledge / training / teamtrain / kpi),所以刷新、收藏、手机书签都回到同一页。
-   培训自己的子页签(我的培训、待我评估、每周带教…)在它下面第二排,由 TrainingView 自己画。 */
+   成长档案(PD / BD)/ 我的成长(培训名单里的其他人;REQ-096)/ 知识库 / 培训(PD / BD 叫「培训管理」)/ 团队培训规划 / KPI 看板(PD / BD)。
+   REQ-096:「我的 KPI」页签没有了(PM 的 KPI 在成长档案里看);没有成长档案的账号(Sales、Finance…)没有第一个页签。
+   每个页签的网址还是原来的(?v=knowledge / training / teamtrain / kpi),新加 ?v=profile,所以刷新、收藏、手机书签都回到同一页。
+   培训自己的子页签(待我评估、每周带教…)在它下面第二排,由 TrainingView 自己画。 */
 import React from 'react';
 import { useStore } from './store';
 import { useLang } from '@/lib/i18n';
-import { growthTabs, type GrowthTab } from '@/lib/growth090';
+import { growthTabs, hasProfile, type GrowthTab } from '@/lib/growth090';
 
 export default function GrowthTabs({ active }: { active: GrowthTab | null }) {
-  const { me, kpiScope, go } = useStore();
+  const { me, kpiScope, growthProfile, setView } = useStore();
   const { lang } = useLang();
   return (
     <div className="growth-tabs" data-testid="growth-tabs" role="tablist" aria-label={lang === 'zh' ? 'PM 成长' : 'PM Growth'}>
-      {growthTabs(me, kpiScope).map((x) => (
+      {growthTabs(me, kpiScope, hasProfile(me, !!growthProfile)).map((x) => (
         <button key={x.view} type="button" role="tab" aria-selected={active === x.view}
-          className={`growth-tab${active === x.view ? ' active' : ''}`} data-testid={`growth-tab-${x.view}`} onClick={() => go(x.view)}>
+          className={`growth-tab${active === x.view ? ' active' : ''}`} data-testid={`growth-tab-${x.view}`} onClick={() => setView(x.sub ? { name: x.view, sub: x.sub } : { name: x.view })}>
           {lang === 'zh' ? x.zh : x.en}
         </button>
       ))}

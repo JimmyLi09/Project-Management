@@ -13,6 +13,7 @@ import { useStore } from '../../store';
 import { isCoreMod, type MMod, type ModState } from '@/lib/mods091';
 import type { TModule } from '@/lib/train068cfg';
 import { fieldL, td, th, trainAct, type Bundle } from './shared';
+import { useMine } from '../../mine096';
 import { ContentBlock, type Content } from './Paths068';
 import { modLabel } from './PersonMods091';
 import Courses from './Courses';
@@ -66,6 +67,7 @@ function ModForm({ init, docs, titles, onSave, onCancel }: { init: MMod; docs: K
 export default function ModLibrary({ b, onData, focus }: { b: Bundle; onData: (b: Bundle) => void; focus?: string }) {
   const { lang, t } = useLang();
   const { setToast } = useStore();
+  const minePage = useMine();   // REQ-096:「我的成长」或「我的培训」
   const admin = b.me.admin;
   const [open, setOpen] = useState<string | null>(focus || null);
   /* REQ-094:从关卡里点一个模块过来(网址里带着模块编号)—— 展开它、滚到它那里 */
@@ -213,7 +215,7 @@ export default function ModLibrary({ b, onData, focus }: { b: Bundle; onData: (b
                   <td style={td}><b>{L(c.zh, c.en)}</b></td>
                   <td style={td} className="tnum">{c.lessons ? t(`${c.lessons} 课`, `${c.lessons}`) : '—'}</td>
                   <td style={td}>{examText(c.exam)}</td>
-                  {!admin && <td style={td} data-testid="smod-mine">{mine.has(c.id) ? <span style={{ color: '#0f6a48', fontWeight: 600 }}>✓ {t('我在修(进度在「我的培训」)', 'I take this (progress in My training)')}</span> : <span style={{ color: 'var(--text2)' }}>—</span>}</td>}
+                  {!admin && <td style={td} data-testid="smod-mine">{mine.has(c.id) ? <span style={{ color: '#0f6a48', fontWeight: 600 }}>✓ {t(`我在修(进度在「${minePage.name}」)`, `I take this (progress in ${minePage.name})`)}</span> : <span style={{ color: 'var(--text2)' }}>—</span>}</td>}
                 </tr>
               ))}
             </tbody>

@@ -314,10 +314,11 @@ function BlockPanel({ b, block, run }: { b: TpBundle; block: Block; run: (body: 
                   <div style={{ fontSize: 11.5, color: 'var(--text2)', marginTop: 6 }} data-testid="tp-member-train">
                     {tr.status === 'confirmed' ? t('新人培训:已转正', 'Training: confirmed') : tr.status === 'novice' ? t(`新人培训:第 ${tr.week} / ${tr.weeks} 周 · ${tr.aware} / 7 个业务到了解`, `Training: week ${tr.week} of ${tr.weeks} · ${tr.aware} / 7 services at Aware`) : tr.status === 'ended' ? t('新人培训:试用结束', 'Training: probation ended') : t(`${tr.aware} / 7 个业务到了解`, `${tr.aware} / 7 services at Aware`)}
                     {tr.pmLevel && posLabel(tr.pmLevel) ? ` · ${posLabel(tr.pmLevel)}` : ''}
-                    <button className="btn-line sm" style={{ marginLeft: 6, padding: '1px 8px' }} onClick={() => go('training')}>{t('看 →', 'Open →')}</button>
-                    {/* REQ-080:每周带教的记录和趋势在「新人培训」里,这里不另外填(本人跳到「我的培训」) */}
+                    <button className="btn-line sm" style={{ marginLeft: 6, padding: '1px 8px' }} data-testid="tp-member-profile" onClick={() => setView({ name: 'profile', sub: m.id })}>{t('看 →', 'Open →')}</button>
+                    {/* REQ-080:每周带教的记录和趋势在「新人培训」里,这里不另外填(本人跳到自己的成长档案「关卡」;REQ-096 以前是「我的培训」)。
+                        「看 →」= 这个人的成长档案(这一行只有 PD / BD、带教人、本人看得到,正好是能打开他档案的人) */}
                     <button className="btn-line sm" style={{ marginLeft: 6, padding: '1px 8px' }} data-testid="tp-member-coach"
-                      onClick={() => setView({ name: 'training', sub: m.id === me.name ? 'mine' : `coach:${m.id}` })}>{t('每周带教 →', 'Weekly coaching →')}</button>
+                      onClick={() => setView(m.id === me.name ? { name: 'profile', sub: '#stages' } : { name: 'training', sub: `coach:${m.id}` })}>{t('每周带教 →', 'Weekly coaching →')}</button>
                   </div>
                 )}
               </div>
