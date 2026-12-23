@@ -19,6 +19,8 @@ import { TrainError } from '../../server/trainErr.ts';
 
 const T0 = new Date(2026, 10, 2, 9).getTime();
 const W = 7 * DAY;
+import { ensure091, rename091 } from '../../server/mods091.ts';
+import { coreCheck, modViews } from '../mods091.ts';
 const cfg0 = defaultConfig();
 const empty = (over: Partial<TrainData> = {}): TrainData => ({
   user: 'Alice', role: 'pm', mentor: 'JM', noviceStart: T0, tracks: [], placement: null, levels: {}, marks: {}, assess: [], passes: {}, reads: {}, ...over,
@@ -43,7 +45,14 @@ function oldDb() {
   d.prepare("UPDATE tr_config SET value = ? WHERE key = 'biz'").run(JSON.stringify(biz));
   return d;
 }
-function newDb() { const d = oldDb(); ensure068(d); return d; }
+function newDb() { const d = oldDb(); ensure068(d); ensure091(d); return d; }
+/* REQ-091:出关考核的第 4 条前提从「3 个必修模块通过」改成「管理模块 M0、M3、M5、M7 通过」
+   (M3 / M5 / M7 = 过关检查 + 原来的必修模块打分;M0 只有过关检查)。这里把 4 个过关检查记上,其余用例不变 */
+const CORE4 = ['M0', 'M3', 'M5', 'M7'];
+function core(d: Database.Database, at: number, who = 'Alice') {
+  for (const m of CORE4) d.prepare('INSERT INTO tr_mod_check (user, mod, result, basis, by, at) VALUES (?, ?, ?, ?, ?, ?)').run(who, m, 'pass', '测试', 'JM', at);
+}
+const coreOf = (got: number) => ({ met: got === 4, got, need: 4, ids: CORE4, waived: false, auto: false });
 const JM = { name: 'JM', admin: true, mentees: ['Alice'] }, FW = { name: 'FW', admin: true, mentees: [] as string[] };
 const ALICE = { name: 'Alice', admin: false, mentees: [] as string[] }, KEN = { name: 'Ken', admin: false, mentees: [] as string[] }, BOB = { name: 'Bob', admin: false, mentees: [] as string[] };
 const run = (d: Database.Database, me: typeof JM, op: string, b: Record<string, unknown>, now: number) => {
@@ -67,6 +76,7 @@ const READY = { persp: 3, anim: 2, model: 2, digital: 1, saleskit: 1, led: 1, co
 function ready(d: Database.Database, at = T0 + 10 * W) {
   novice(d, READY);
   for (const m of DEFAULT_MODULES) run(d, JM, 'moduleScore', { user: 'Alice', module: m.id, scores: five(4) }, at);
+  core(d, at);
   run(d, JM, 'importBank', {}, at);
 }
 
@@ -216,14 +226,14 @@ test('题库:68 题(通用 12 + 7 个业务各 8),每题 4 个选项 1 个答案
 test('出关考核的 4 条前置条件:差任何一条都不解锁', () => {
   const sel = ['persp', 'anim', 'model'];
   const ok = { persp: 3, anim: 2, model: 2, digital: 1, saleskit: 1, led: 1, control: 1 };
-  const met = (lv: Record<string, number>, mods: number, selected = sel) => exitChecks(cfg0, { levels: lv, selected }, mods).map((c) => c.met);
-  assert.deepEqual(met(ok, 3), [true, true, true, true]);
-  assert.deepEqual(met({ ...ok, control: 0 }, 3), [false, true, true, true], '中控还没到了解');
-  assert.deepEqual(met({ ...ok, anim: 1 }, 3), [true, false, true, true], '主业务动画还没到可协助');
-  assert.deepEqual(met({ ...ok, persp: 2 }, 3), [true, true, false, true], '没有一个到可独立');
-  assert.deepEqual(met(ok, 2), [true, true, true, false], '必修模块只过了 2 个');
-  assert.deepEqual(met(ok, 3, []), [true, false, true, true], '还没定级(没有主业务)');
-  const c = exitChecks(cfg0, { levels: { ...ok, control: 0 }, selected: sel }, 3);
+  const met = (lv: Record<string, number>, mods: number, selected = sel) => exitChecks({ levels: lv, selected }, coreOf(mods)).map((c) => c.met);
+  assert.deepEqual(met(ok, 4), [true, true, true, true]);
+  assert.deepEqual(met({ ...ok, control: 0 }, 4), [false, true, true, true], '中控还没到了解');
+  assert.deepEqual(met({ ...ok, anim: 1 }, 4), [true, false, true, true], '主业务动画还没到可协助');
+  assert.deepEqual(met({ ...ok, persp: 2 }, 4), [true, true, false, true], '没有一个到可独立');
+  assert.deepEqual(met(ok, 3), [true, true, true, false], '管理模块 4 个只过了 3 个');
+  assert.deepEqual(met(ok, 4, []), [true, false, true, true], '还没定级(没有主业务)');
+  const c = exitChecks({ levels: { ...ok, control: 0 }, selected: sel }, coreOf(4));
   assert.equal(c[0].got, 6); assert.equal(c[0].need, 7);
   assert.match(c[1].zh, /3 个主业务（效果图、动画、实体模型）都到「可协助」/);
   assert.match(c[1].en, /All 3 main services \(Perspectives, Animation, Scale & Unit Model\)/);
@@ -234,6 +244,7 @@ test('验收:前置条件差一项时,三项考核都开不了(接口 409);齐�
   const d = newDb();
   novice(d, { ...READY, control: 0 });
   for (const m of DEFAULT_MODULES) run(d, JM, 'moduleScore', { user: 'Alice', module: m.id, scores: five(4) }, T0 + W);
+  core(d, T0 + W);
   run(d, JM, 'importBank', {}, T0);
   const now = T0 + 6 * W;
   let x = viewOf(d, 'Alice', now).exit!;
@@ -322,6 +333,7 @@ test('题库不够不能开考', () => {
   const d = newDb();
   novice(d, READY);
   for (const m of DEFAULT_MODULES) run(d, JM, 'moduleScore', { user: 'Alice', module: m.id, scores: five(4) }, T0);
+  core(d, T0);
   assert.deepEqual(viewOf(d, 'Alice', T0).exit!.exam.short, BANK_SETS, '还没导入题库');
   assert.match(msg(() => run(d, ALICE, 'examStart', {}, T0)), /题库不够/);
 });
@@ -509,7 +521,11 @@ test('答案与评分要点不下发给学员;设置保存前校验', () => {
   assert.deepEqual(getConfig(d).exit.exam, { nG: 4, nBiz: 3, minutes: 45, pass: 75 });
   setConfigPart(d, 'modules', DEFAULT_MODULES.slice(0, 2), 'JM', T0);
   assert.equal(getConfig(d).modules.length, 2);
-  assert.equal(exitChecks(getConfig(d), { levels: {}, selected: [] }, 2)[3].met, true, '模块改成 2 个,过 2 个就算齐');
+  /* REQ-091:实操任务少了一个(m3 被删)→ M3 就没有实操任务,只看过关检查;前提还是 M0、M3、M5、M7 这 4 个 */
+  const mv = modViews(getConfig(d).mods, { opens: [], checks: [], waive: null }, { m1: 'todo', m2: 'todo' }, {}, true);
+  assert.equal(mv.find((x) => x.id === 'M3')!.task, '');
+  assert.equal(mv.find((x) => x.id === 'M7')!.task, 'm1');
+  assert.equal(coreCheck(mv, null).need, 4);
   setConfigPart(d, 'assessors', { mentors: ['JM', 'JM', ''], case: ['JM', 'FW'], retro: [] }, 'JM', T0);
   assert.deepEqual(getConfig(d).assessors, { mentors: ['JM'], case: ['JM', 'FW'], retro: [] });
   assert.equal(quizInfo(d)[G_BANK_KEY], undefined);
@@ -531,6 +547,7 @@ test('用户改名:试用期状态、笔试、还没出结果的评审打分、�
     for (const t of ['tr_tracks', 'tr_placement', 'tr_passes', 'skill_levels']) d.prepare(`UPDATE OR IGNORE ${t} SET user = ? WHERE user = ?`).run(b, a);
     d.prepare('UPDATE tr_assess SET user = ? WHERE user = ?').run(b, a);
     rename068(d, a, b);
+    rename091(d, a, b);   // REQ-091:过关检查的记录跟着走
   };
   ren('Alice', 'Alice Tan'); ren('FW', 'Feng');
   assert.deepEqual(getConfig(d).assessors, { mentors: ['Feng'], case: ['JM', 'Feng'], retro: [] });

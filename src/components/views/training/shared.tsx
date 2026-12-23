@@ -9,6 +9,7 @@ import {
 } from '@/lib/train';
 import type { ProbAlert } from '@/lib/train068';
 import type { ExtraItem, ExtraLate } from '@/lib/extra087';
+import type { ModView, ModWaive } from '@/lib/mods091';
 
 export interface TUserLite { name: string; role: string; pmLevel?: string; eligible: boolean }
 /* REQ-085:职位清单。key、名字谁都有;可当带教人、下一级、区间、谁在用、晋级条件填了没有只给 PD / BD(「管理职位」用) */
@@ -51,6 +52,15 @@ export interface Bundle {
   log: LogRow[];
   assess: Assess[];
   courses: { attend: { course: string; lesson: string; user: string; status: string; at: number; by: string }[]; exams: Assess[]; autoLevels: Record<string, Record<string, number>> };
+  /* REQ-091 模块库:我要修(或修过)的管理模块、出关前提是不是被 PD / BD 定成「算满足」、我的实操任务打分记录;
+     技能模块的清单(只有定义,谁都看得到);管理模块挂的教材的标题;有人修过的模块(不能删)和「算满足 / 按实际算」的记录只给 PD / BD */
+  myMods: ModView[];
+  myWaive: ModWaive | null;
+  myTasks: NonNullable<PersonView['exit']>['modules'];
+  skills: { id: string; code: string; zh: string; en: string; lessons: number; exam: string }[];
+  modDocs: Record<string, string>;
+  modUsed: string[];
+  waiveLog: (ModWaive & { id: number; user: string })[];
   users: TUserLite[];
   /* REQ-085:职位清单;「+ 添加人员」能选的账号(只给 PD / BD) */
   positions: PosInfo[];

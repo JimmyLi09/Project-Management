@@ -5,6 +5,7 @@
    REQ-036 的老路径(lib/training.ts)不动,页面上放在「其他培训」。 */
 import { KB_BIZ, bizOfSvc, type KbBiz } from './bizMap';
 import { DEFAULT_ASSESSORS, DEFAULT_EXIT, DEFAULT_MODULES, ROTATION_DUE_DAY, SITE_TASKS, type Assessors, type ExitCfg, type TModule } from './train068cfg';
+import { DEFAULT_MODS, type MMod } from './mods091';
 import type { ExitView } from './train068';
 import { BUILTIN_POSITIONS, canMentorBy, posNext, type Position } from './pos085';
 
@@ -137,7 +138,8 @@ export interface TrainConfig {
   coursesNote: { zh: string; en: string };
   promo: Promo[];
   /* REQ-068 */
-  modules: TModule[];                   // 3 个必修模块(带教人按评分表打分)
+  modules: TModule[];                   // 3 个必修模块(带教人按评分表打分)。REQ-091 起 = M7 / M5 / M3 的「实操任务」
+  mods: MMod[];                         // REQ-091:管理模块库 M0 – M8(出厂值在 lib/mods091.ts,PD / BD 保存了才写库)
   exit: ExitCfg;                        // 出关考核:综合笔试、综合案例演练、实战复盘
   assessors: Assessors;                 // 带教人、评审人名单(空 = 默认规则)
   bizx: XBiz[];                         // REQ-086:7 个以外加的业务(路径在 biz 里,按它们的 key)
@@ -222,19 +224,20 @@ export function defaultBizStages(biz: string): TStage[] {
   ];
 }
 
+/* REQ-091:这 7 门现在叫「技能模块」,编号 S1 – S7(code);id 不变(点名、考核记录都按 id 存) */
 export const DEFAULT_COURSES: Course[] = [
-  { id: 'M1', code: 'M1', zh: '3ds Max 相机', en: '3ds Max cameras', exam: 'pass', participants: [],
+  { id: 'M1', code: 'S1', zh: '3ds Max 相机', en: '3ds Max cameras', exam: 'pass', participants: [],
     lessons: [1, 2, 3].map((n) => ({ id: `L${n}`, zh: `第 ${n} 课`, en: `Lesson ${n}` })) },
-  { id: 'M2', code: 'M2', zh: '彩平制作', en: 'Colour floor plans', exam: 'pass', participants: [],
+  { id: 'M2', code: 'S2', zh: '彩平制作', en: 'Colour floor plans', exam: 'pass', participants: [],
     lessons: [1, 2, 3, 4].map((n) => ({ id: `L${n}`, zh: `第 ${n} 课`, en: `Lesson ${n}` })) },
-  { id: 'M3', code: 'M3', zh: 'SU 建模 → Max', en: 'SketchUp modelling → Max', exam: 'pass', participants: [],
+  { id: 'M3', code: 'S3', zh: 'SU 建模 → Max', en: 'SketchUp modelling → Max', exam: 'pass', participants: [],
     lessons: [1, 2, 3, 4].map((n) => ({ id: `L${n}`, zh: `第 ${n} 课`, en: `Lesson ${n}` })) },
-  { id: 'M4', code: 'M4', zh: '实体模型独立跟项目', en: 'Scale models: run a project', exam: 'auto', autoBiz: 'model', participants: [], lessons: [] },
-  { id: 'M5', code: 'M5', zh: 'AI 效果 / mood 工具', en: 'AI renders / mood tools', exam: 'rubric', participants: [],
+  { id: 'M4', code: 'S4', zh: '实体模型独立跟项目', en: 'Scale models: run a project', exam: 'auto', autoBiz: 'model', participants: [], lessons: [] },
+  { id: 'M5', code: 'S5', zh: 'AI 效果 / mood 工具', en: 'AI renders / mood tools', exam: 'rubric', participants: [],
     lessons: [{ id: 'L1', zh: '第 1 课', en: 'Lesson 1' }] },
-  { id: 'M6', code: 'M6', zh: 'SOP Map + checklist', en: 'SOP Map + checklists', exam: 'rubric', participants: [],
+  { id: 'M6', code: 'S6', zh: 'SOP Map + checklist', en: 'SOP Map + checklists', exam: 'rubric', participants: [],
     lessons: [{ id: 'L1', zh: '第 1 课', en: 'Lesson 1' }] },
-  { id: 'PS', code: 'PS', zh: 'PS 后期基础(长期)', en: 'Photoshop post-production (ongoing)', exam: 'none', participants: [],
+  { id: 'PS', code: 'S7', zh: 'PS 后期基础(长期)', en: 'Photoshop post-production (ongoing)', exam: 'none', participants: [],
     lessons: [{ id: 'L1', zh: '第 1 课', en: 'Lesson 1' }] },
 ];
 export const DEFAULT_COURSES_NOTE = { zh: '和新人主线并行,不锁。每两周一次,周二 3 – 4pm。', en: 'Runs alongside the main track and never locks. Every other Tuesday, 3 – 4pm.' };
@@ -269,6 +272,7 @@ export function defaultConfig(): TrainConfig {
     coursesNote: { ...DEFAULT_COURSES_NOTE },
     promo: JSON.parse(JSON.stringify(DEFAULT_PROMO)),
     modules: JSON.parse(JSON.stringify(DEFAULT_MODULES)),
+    mods: JSON.parse(JSON.stringify(DEFAULT_MODS)),
     exit: JSON.parse(JSON.stringify(DEFAULT_EXIT)),
     assessors: JSON.parse(JSON.stringify(DEFAULT_ASSESSORS)),
     bizx: [],

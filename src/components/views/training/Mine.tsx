@@ -15,6 +15,7 @@ import { MyActs } from '../../Skill081';
 import type { QuizQuestion } from '@/lib/training';
 import { DocPeek } from './DocPeek';
 import { MyExtras } from './Extra087';
+import { PersonMods } from './PersonMods091';
 import { KindTag, LvBadge, ScoreLine, StatusTag, fmtDay, stageLabel, stepStateText, trainAct, type Bundle } from './shared';
 
 export function StageGrid({ v, sel, onSel }: { v: PersonView; sel: string | null; onSel: (key: string) => void }) {
@@ -264,7 +265,7 @@ export function PersonHeader({ v }: { v: PersonView }) {
       <div style={{ flex: 1 }} />
       {v.exit?.status === 'confirmed' && <span className="badge" data-testid="novice-done" style={{ background: '#e6f2ec', color: '#0f6a48', fontSize: 12.5 }}>🎓 {t('已转正', 'Confirmed')}</span>}
       {v.exit?.status === 'ended' && <span className="badge" data-testid="novice-ended" style={{ background: '#f1efea', color: '#5b564c', fontSize: 12.5 }}>{t('试用已结束', 'Probation ended')}</span>}
-      {v.exit?.status === 'novice' && <span style={{ fontSize: 11.5, color: 'var(--text2)', maxWidth: 380 }}>{t('转正条件:7 个业务都到「了解」、主业务都到「可协助」、至少 1 个「可独立」、3 个必修模块通过,再通过出关考核三项。', 'To be confirmed: all 7 services at “Aware”, main services at “Can assist”, at least one “Independent”, the 3 compulsory modules passed — then pass all three exit assessments.')}</span>}
+      {v.exit?.status === 'novice' && <span style={{ fontSize: 11.5, color: 'var(--text2)', maxWidth: 380 }}>{t('转正条件:7 个业务都到「了解」、主业务都到「可协助」、至少 1 个「可独立」、管理模块 M0、M3、M5、M7 通过,再通过出关考核三项。', 'To be confirmed: all 7 services at “Aware”, main services at “Can assist”, at least one “Independent”, management modules M0, M3, M5 and M7 passed — then pass all three exit assessments.')}</span>}
     </div>
   );
 }
@@ -291,7 +292,8 @@ function MyLevels({ levels }: { levels: Record<string, number> }) {
   );
 }
 
-/* REQ-083:「6 个月课程」页签只给 PD / BD 以后,被排进名单的人在这里看自己的 —— 哪门课、每一课到没到、考核结果。只读。
+/* REQ-083:课程的页签只给 PD / BD 以后,被排进名单的人在这里看自己的 —— 哪门课、每一课到没到、考核结果。只读。
+   REQ-091:课程改叫「技能模块」(S1 – S7),内容和规则不变。
    接口只发自己参加的课和自己的记录(名单里还有谁、别人到没到都不发)。 */
 function MyCourses({ b }: { b: Bundle }) {
   const { lang, t } = useLang();
@@ -309,8 +311,8 @@ function MyCourses({ b }: { b: Bundle }) {
   return (
     <div className="panel clip" data-testid="my-courses">
       <div className="panel-head" style={{ flexWrap: 'wrap', gap: 8, justifyContent: 'flex-start' }}>
-        <span className="panel-title">{t('我参加的课程', 'My courses')}</span>
-        <span style={{ fontSize: 11.5, color: 'var(--text2)' }}>{t('6 个月课程 · 只读;点名和考核由 PD / BD 录', '6-month courses · read-only; attendance and assessments are recorded by PD / BD')}</span>
+        <span className="panel-title">{t('技能模块', 'Skill modules')}</span>
+        <span style={{ fontSize: 11.5, color: 'var(--text2)' }}>{t('我参加的技能模块 · 只读;点名和考核由 PD / BD 录', 'The skill modules I take · read-only; attendance and assessments are recorded by PD / BD')}</span>
       </div>
       {mine.map((c) => {
         const [res, text, color] = exam(c);
@@ -347,6 +349,15 @@ export default function MyTraining({ b, onData, legacy }: { b: Bundle; onData: (
   const [sel, setSel] = useState<string | null>(null);
   const firstOpen = useMemo(() => v?.stages.find((s) => s.status === 'open')?.key || v?.stages[0]?.key || null, [v]);
   const cur = v?.stages.find((s) => s.key === (sel || firstOpen)) || null;
+  const { setToast } = useStore();
+  const run = async (body: Record<string, unknown>) => {
+    const r = await trainAct(body);
+    if (!r.ok) { setToast(r.error); return false; }
+    onData(r.data);
+    return true;
+  };
+  /* REQ-091:我要修的管理模块(M0、M3、M5、M7 在新人期都要修;别的要带教人或 PD / BD 开) */
+  const myMods = <PersonMods user={b.me.name} mods={b.myMods} tasks={b.myTasks} b={b} run={run} title={t('我的管理模块', 'My management modules')} />;
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       {/* REQ-080:每周带教 —— 这周只改一件事、自己的 4 张趋势图(本人只读;没有带教记录、不在带教名单里的人不显示)。放在关卡上面(原型) */}
@@ -369,7 +380,7 @@ export default function MyTraining({ b, onData, legacy }: { b: Bundle; onData: (
             );
           })()}
           {v.novice
-            ? <NoviceBoard v={v} b={b} sel={cur?.key || null} onSel={setSel} onData={onData} detail={cur ? <StageDetail v={v} s={cur} b={b} onData={onData} /> : null} />
+            ? <NoviceBoard v={v} b={b} sel={cur?.key || null} onSel={setSel} onData={onData} detail={cur ? <StageDetail v={v} s={cur} b={b} onData={onData} /> : null} mods={myMods} />
             : <>
                 <StageGrid v={v} sel={cur?.key || null} onSel={setSel} />
                 {cur && <StageDetail v={v} s={cur} b={b} onData={onData} />}
@@ -380,6 +391,8 @@ export default function MyTraining({ b, onData, legacy }: { b: Bundle; onData: (
           {t('你现在不在新人期,也没有加开的业务路径。PD / BD 开始新人期、或带教人开下一级路径后,这里会出现你的关卡。', 'You are not in the induction and have no extra service tracks. Your stages appear here once PD / BD start your induction or your mentor opens a track.')}
         </div>
       )}
+      {/* REQ-091:不在新人期的人 —— 开给我的管理模块放在这里(新人期的人在上面原来「必修模块」的位置) */}
+      {!v?.novice && myMods}
       <MyCourses b={b} />
       <div className="panel clip">
         <div className="panel-head"><span className="panel-title">{t('其他培训', 'Other training')}</span><span style={{ fontSize: 11.5, color: 'var(--text2)' }}>{t('以前的培训路径,功能不变', 'Earlier training paths, unchanged')}</span></div>

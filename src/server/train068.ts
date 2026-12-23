@@ -57,7 +57,9 @@ export function act068(d: Db, me: MeLite, cfg: TrainConfig, op: string, b: Body,
       if (!m) throw bad('没有这个模块', 'No such module');
       if (!trainUser(d, who)) throw bad('没有这个人', 'No such user');
       const x = viewOf(d, who, now, cfg).exit;
-      if (!x || x.status !== 'novice') throw locked('这个人不在新人期', 'This person is not in the induction');
+      /* REQ-091:实操任务现在挂在管理模块下面 —— 不在新人期、但开了那个模块的人也可以打分(原来能打的照样能打) */
+      const hasMod = !!x && x.mods.some((y) => y.task === mid && y.on && !y.off && !!y.opened);
+      if (!x || (x.status !== 'novice' && !hasMod)) throw locked('这个人不在新人期', 'This person is not in the induction');
       if (x.modules.find((y) => y.id === mid)?.state === 'passed') throw bad('这个模块已经通过了', 'This module is already passed');
       const scores = parseScores(b.scores, m.rubric.items.length);
       const r = rubricResult(scores.map((y) => y.s), cfg.pass);

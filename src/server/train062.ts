@@ -38,9 +38,10 @@ import type { Project, User } from '@/lib/types';
 
 import { TrainError, bad, deny } from './trainErr';
 import { OPS_068, act068, reviewerUsers } from './train068';
+import { OPS_091, act091, modUsed, waiveLog } from './mods091';
 import { CASE_KEY, RETRO_KEY, caseReviewers, probAlerts, redactKeys, retroReviewers } from '@/lib/train068';
 import { G_BANK_KEY } from '@/lib/train068cfg';
-import { bankCounts, listPanel } from './trainStore';
+import { bankCounts, kbTitles, listPanel } from './trainStore';
 export { TrainError };
 
 export interface Me { name: string; role: string; pmLevel: string; admin: boolean; eligible: boolean; mentees: string[] }
@@ -133,7 +134,14 @@ export function bundle(user: Pick<User, 'name' | 'role'>, now = Date.now()) {
       }
     }
   }
-  /* 6 个月课程的考核:名单里、课都上了(或没有课)、还没有考核结果的 */
+  /* REQ-091:学员点了「做完了,请检查」的管理模块 → 进带教人 / PD / BD 的「待我评估」 */
+  for (const v of reviewable) {
+    for (const m of v.exit?.mods || []) {
+      const last = m.history[m.history.length - 1];
+      if (m.on && !m.off && last?.result === 'ask') queue.push({ user: v.user, kind: 'mod', stage: '', key: m.id, id: last.id, title: { zh: `${m.id} ${m.zh}`, en: `${m.id} ${m.en || m.zh}` }, at: last.at, note: last.basis });
+    }
+  }
+  /* 技能模块(原 6 个月课程)的考核:名单里、课都上了(或没有课)、还没有考核结果的 */
   const attend = listAttend(d);
   const courseExams = (d.prepare("SELECT * FROM tr_assess WHERE key LIKE 'course.%' ORDER BY at, id").all() as Record<string, unknown>[]).map(rowToAssess);
   /* REQ-083:课程的点名和考核以后只有 PD / BD 录,所以只进 PD / BD 的「待我评估」 */
@@ -253,6 +261,17 @@ export function bundle(user: Pick<User, 'name' | 'role'>, now = Date.now()) {
     log,
     assess: assessForMatrix,
     courses,
+    /* REQ-091 模块库:
+       myMods    我自己要修(或修过)的管理模块 —— 不在走路径的人(mine 是空的)被开了模块也要看得到;
+       skills    技能模块的清单(只有定义:编号、名称、几课、怎么考核;学员名单不在这里,名单照 REQ-083 只给 PD / BD);
+       modDocs   管理模块挂的教材的标题;modUsed 有人修过的模块(不能删,只给 PD / BD);waiveLog 出关前提「算满足 / 按实际算」的记录(只给 PD / BD) */
+    myMods: (myView.exit?.mods || []).filter((x) => x.on),
+    myWaive: myView.exit?.waive || null,
+    myTasks: myView.exit?.modules || [],   // 我的实操任务(原必修模块)的打分记录
+    skills: cfg.courses.map((c) => ({ id: c.id, code: c.code, zh: c.zh, en: c.en, lessons: c.lessons.length, exam: c.exam })),
+    modDocs: (() => { const tt = kbTitles(d); return Object.fromEntries(cfg.mods.flatMap((x) => x.docs).map((id) => [id, tt[id] || ''])); })(),
+    modUsed: me.admin ? cfg.mods.filter((x) => modUsed(d, x)).map((x) => x.id) : [],
+    waiveLog: me.admin ? waiveLog(d, visible) : [],
     /* 指定带教人、评审人用的名单:只有 PD / BD 用得到(REQ-083) */
     users: me.admin ? users.filter((u) => !u.deleted && !u.disabled).map((u) => ({ name: u.name, role: u.role, pmLevel: u.pmLevel, eligible: canMentor(u) })) : [],
     /* REQ-085:职位清单。名字谁都要用(显示自己的职位级别);区间、谁在用、晋级条件填了没有只给 PD / BD(「管理职位」) */
@@ -592,6 +611,15 @@ export function act(user: Pick<User, 'name' | 'role'>, b: Body, now = Date.now()
       if (OPS_087.has(op)) {   // REQ-087:额外培训内容(不 reconcile:不影响过关、级别)
         const list = new Set(matrixPeople(d, trainUsers(d)).filter((u) => inTraining(d, u)).map((u) => u.name));
         result = act087(d, { me, cfg, canManage: (w) => canReview(me, w), inList: (w) => list.has(w) }, op, b, now);
+        break;
+      }
+      if (OPS_091.has(op)) {   // REQ-091:模块库、开模块、过关检查、出关前提算不算满足
+        const all = trainUsers(d);
+        result = act091(d, {
+          me, canReview: (w) => canReview(me, w),
+          inTraining: (w) => { const u = all.find((x) => x.name === w); return !!u && !u.disabled && !u.deleted && inTraining(d, u); },
+          viewOf: (w) => viewOf(d, w, now, cfg).exit?.mods || [],
+        }, op, b, now);
         break;
       }
       if (!OPS_068.has(op)) throw bad('不认识的操作', 'Unknown action');

@@ -50,7 +50,7 @@ export function ExitCard({ b, admin, save, onQuiz, onData }: { b: Bundle; admin:
     <div className="panel clip" data-testid="exit-settings">
       <div className="panel-head" style={{ flexWrap: 'wrap', gap: 8, justifyContent: 'flex-start' }}>
         <span className="panel-title">{t('出关考核', 'Exit assessment')}</span>
-        <span style={{ fontSize: 11.5, color: 'var(--text2)' }}>{t('前置条件:7 个业务都到「了解」、主业务都到「可协助」、至少 1 个「可独立」、必修模块都通过', 'Prerequisites: all 7 services at “Aware”, main services at “Can assist”, at least one “Independent”, every compulsory module passed')}</span>
+        <span style={{ fontSize: 11.5, color: 'var(--text2)' }}>{t('前置条件:7 个业务都到「了解」、主业务都到「可协助」、至少 1 个「可独立」、管理模块 M0、M3、M5、M7 通过', 'Prerequisites: all 7 services at “Aware”, main services at “Can assist”, at least one “Independent”, management modules M0, M3, M5 and M7 passed')}</span>
         <div style={{ flex: 1 }} />
         {admin && !edit && <button className="btn-line sm" data-testid="exit-edit" onClick={start}>✎ {t('编辑', 'Edit')}</button>}
         {admin && edit && <>
@@ -164,8 +164,8 @@ function RubricXEdit({ r, onChange }: { r: RubricX; onChange: (r: RubricX) => vo
 }
 
 /* 一份内容(必修模块 / 案例 / 复盘):名称、说明、题目、评分表、答案与评分要点 */
-interface Content { zh: string; en: string; descZh?: string; descEn?: string; briefZh: string; briefEn: string; rubric: RubricX; keyZh?: string; keyEn?: string }
-function ContentBlock({ id, c, tagText, admin, keys, onSave, hasDesc, hasKey }: {
+export interface Content { zh: string; en: string; descZh?: string; descEn?: string; briefZh: string; briefEn: string; rubric: RubricX; keyZh?: string; keyEn?: string }
+export function ContentBlock({ id, c, tagText, admin, keys, onSave, hasDesc, hasKey }: {
   id: string; c: Content; tagText: string; admin: boolean; keys: boolean; hasDesc?: boolean; hasKey?: boolean; onSave: (c: Content) => Promise<boolean>;
 }) {
   const { lang, t } = useLang();
@@ -230,14 +230,14 @@ function ContentBlock({ id, c, tagText, admin, keys, onSave, hasDesc, hasKey }: 
 export function ContentCard({ b, admin, save }: { b: Bundle; admin: boolean; save: Save }) {
   const { t } = useLang();
   const cfg = b.config;
-  const saveModule = (i: number) => async (c: Content) => save('modules', cfg.modules.map((m, k): TModule => (k === i ? { ...m, ...c, descZh: c.descZh || '', descEn: c.descEn || '', keyZh: c.keyZh || '', keyEn: c.keyEn || '' } : m)));
   return (
     <div className="panel clip" data-testid="content-card">
       <div className="panel-head" style={{ flexWrap: 'wrap', gap: 8, justifyContent: 'flex-start' }}>
-        <span className="panel-title">{t('必修模块和出关考核的内容', 'Compulsory modules and exit assessment content')}</span>
+        <span className="panel-title">{t('出关考核的内容', 'Exit assessment content')}</span>
         <span style={{ fontSize: 11.5, color: 'var(--text2)' }}>{t('演练题、答案与评分要点只有 PD / BD、带教人、评审人看得到;综合案例的题目学员要等出关考核解锁后才看得到', 'Exercises and answer keys are visible to PD / BD, mentors and assessors only; learners see the case brief once the exit assessment unlocks')}</span>
       </div>
-      {cfg.modules.map((m, i) => <ContentBlock key={m.id} id={m.id} c={m} tagText={t(`必修模块 ${i + 1}`, `Module ${i + 1}`)} admin={admin} keys={b.me.keys} hasDesc hasKey onSave={saveModule(i)} />)}
+      {/* REQ-091:原来这里的 3 个必修模块搬到了「模块库」(M3、M5、M7 的实操任务),在那里看和改 */}
+      <div style={{ padding: '8px 18px', fontSize: 12, color: 'var(--text2)', borderTop: '1px solid var(--row-line)' }} data-testid="content-moved">{t('原来的 3 个必修模块搬到了「模块库」页签:它们现在是管理模块 M7、M5、M3 的实操任务,任务说明、评分表、评分要点在那里看和改。', 'The 3 former compulsory modules moved to the Module library tab: they are now the practical tasks of management modules M7, M5 and M3, and their description, scoring sheet and answer key are viewed and edited there.')}</div>
       <ContentBlock id="case" c={cfg.exit.case} tagText={t('出关考核 2', 'Exit 2')} admin={admin} keys={b.me.keys} hasKey
         onSave={(c) => save('exit', { ...cfg.exit, case: { ...cfg.exit.case, zh: c.zh, en: c.en, briefZh: c.briefZh, briefEn: c.briefEn, rubric: c.rubric, keyZh: c.keyZh || '', keyEn: c.keyEn || '' } })} />
       <ContentBlock id="retro" c={cfg.exit.retro} tagText={t('出关考核 3', 'Exit 3')} admin={admin} keys={b.me.keys}
