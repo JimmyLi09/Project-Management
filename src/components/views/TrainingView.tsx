@@ -67,7 +67,7 @@ export default function TrainingView() {
     ...(reviewer || b.me.role === 'pm' || b.me.noviceStart != null ? [['cards', t('情境卡', 'Scenario cards')] as [Tab, string]] : []),
     ...(manage ? [
       ['matrix', t('能力矩阵', 'Competency matrix')] as [Tab, string],
-      ['paths', t('路径与评分表', 'Paths & rubrics')] as [Tab, string],
+      ['paths', t('路径与评分表 · 晋级路线', 'Paths & rubrics · Ladder')] as [Tab, string],   // REQ-094:晋级路线放在这一页最上面
     ] : []),
     ['mods', t('模块库', 'Module library')] as [Tab, string],
     ...(manage ? [['legacy', t('其他培训管理', 'Other training (manage)')] as [Tab, string]] : []),
@@ -90,7 +90,7 @@ export default function TrainingView() {
       {cur === 'cards' && <Cards who={subWho} onWho={(n) => setTab('cards', n)} />}
       {cur === 'matrix' && <Matrix b={b} onData={onData} focus={subWho} />}
       {cur === 'paths' && <Paths b={b} onData={onData} focus={subWho} />}
-      {cur === 'mods' && <ModLibrary b={b} onData={onData} />}
+      {cur === 'mods' && <ModLibrary b={b} onData={onData} focus={subWho} />}
       {cur === 'legacy' && <LegacyTraining only="admin" />}
     </div>
   );

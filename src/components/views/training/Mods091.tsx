@@ -63,11 +63,17 @@ function ModForm({ init, docs, titles, onSave, onCancel }: { init: MMod; docs: K
   );
 }
 
-export default function ModLibrary({ b, onData }: { b: Bundle; onData: (b: Bundle) => void }) {
+export default function ModLibrary({ b, onData, focus }: { b: Bundle; onData: (b: Bundle) => void; focus?: string }) {
   const { lang, t } = useLang();
   const { setToast } = useStore();
   const admin = b.me.admin;
-  const [open, setOpen] = useState<string | null>(null);
+  const [open, setOpen] = useState<string | null>(focus || null);
+  /* REQ-094:从关卡里点一个模块过来(网址里带着模块编号)—— 展开它、滚到它那里 */
+  useEffect(() => {
+    if (!focus) return;
+    setOpen(focus);
+    document.querySelector(`[data-testid="mmod"][data-id="${focus.replace(/[^A-Za-z0-9]/g, '')}"]`)?.scrollIntoView({ block: 'center' });
+  }, [focus]);
   const [edit, setEdit] = useState<string | null>(null);   // 模块 id;'' = 新增
   const [peek, setPeek] = useState<string | null>(null);
   const [docs, setDocs] = useState<KbLite[] | null>(null);

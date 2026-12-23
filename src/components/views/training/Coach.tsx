@@ -12,6 +12,7 @@ import {
 import { CoachCharts, useCoach, type CoachData, type CoachPerson } from '../../Coach080';
 import { PersonActs } from '../../Skill081';
 import { DrawBox, titleOf, useCards } from '../../Card082';
+import { bizLabel, stageNo, type StageId } from '@/lib/train';
 
 const TALLY_LABEL: Record<TallyField, [string, string]> = { ok: ['复述对了', 'Briefed back right'], bad: ['复述错了', 'Briefed back wrong'], intervene: ['我插手了', 'I stepped in'] };
 const TALLY_COLOR: Record<TallyField, string> = { ok: '#2f7a5b', bad: '#b85c1e', intervene: '#b91c1c' };
@@ -132,6 +133,25 @@ function PersonPanel({ p, data, run, reload, onMatrix, lang }: { p: CoachPerson;
 
       {/* REQ-082:本周情境题 —— 抽一题、打分,分数写进本周记录 */}
       {p.canWrite && cards.data && <DrawBox data={cards.data} act={cards.act} user={p.name} onScored={onScored} />}
+      {/* REQ-094:1 对 1 提问 —— 这个人现在正在走的关的固定提问(同一句只列一次);只是显示,不记分 */}
+      {(p.asks || []).length > 0 && (
+        <div className="panel" style={{ padding: '12px 16px' }} data-testid="coach-asks">
+          <div style={{ display: 'flex', gap: 8, alignItems: 'baseline', flexWrap: 'wrap' }}>
+            <b style={{ fontSize: 14, color: 'var(--navy900)' }}>{t('1 对 1 提问', '1-on-1 questions')}</b>
+            <span style={{ fontSize: 11.5, color: 'var(--text2)' }}>{t('按这个人现在正在走的关;只是提示要问什么,不记分', 'From the stages this person is working on now; a prompt only — nothing is scored')}</span>
+          </div>
+          {(p.asks || []).map((a, i) => {
+            const sids = [...new Set(a.at.map((x) => x.sid))];
+            const where = sids.map((sid) => `${lang === 'zh' ? `关 ${stageNo(sid as StageId)}` : `Stage ${stageNo(sid as StageId)}`}${lang === 'zh' ? '(' : ' ('}${a.at.filter((x) => x.sid === sid).map((x) => bizLabel(x.biz, lang)).join(lang === 'zh' ? '、' : ', ')}${lang === 'zh' ? ')' : ')'}`).join(lang === 'zh' ? ';' : '; ');
+            return (
+              <div key={i} data-testid="coach-ask" style={{ marginTop: 8, fontSize: 13.5, lineHeight: 1.6 }}>
+                <span data-testid="coach-ask-text">{lang === 'zh' ? a.zh : a.en || a.zh}</span>
+                <span style={{ color: 'var(--text2)', fontSize: 11.5, marginLeft: 8 }} data-testid="coach-ask-at">{where}</span>
+              </div>
+            );
+          })}
+        </div>
+      )}
 
       {/* 这一周的记录 */}
       <div className="panel" style={{ padding: '14px 16px' }} data-testid="coach-form">

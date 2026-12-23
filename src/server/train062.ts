@@ -42,6 +42,8 @@ import { OPS_091, act091, modUsed, openModFor, waiveLog } from './mods091';
 import { OPS_092, act092, canOf, createDraft, openPlan, pastPlans, planNote, planSrc, plannedUsers, viewPlan } from './plan092';
 import { lateRows, mondayOf, type PlanView } from '@/lib/plan092';
 import { OPS_093, act093, entryOf, needReady, parseExtras, placeStepName, placeViews, probeQuestions, readCases, saveEntryExtras, type PlaceExtras } from './place093';
+import { OPS_094, act094, kbNodes, readPosInfo, readSide } from './ladder094';
+import { posTextOf, redactSide, sideAll } from '@/lib/ladder094';
 import { PROBE_KEY, type PlaceView } from '@/lib/place093';
 import type { ExtraItem } from '@/lib/extra087';
 import { CASE_KEY, RETRO_KEY, caseReviewers, probAlerts, redactKeys, retroReviewers } from '@/lib/train068';
@@ -271,6 +273,11 @@ export function bundle(user: Pick<User, 'name' | 'role'>, now = Date.now()) {
      答案和评分要点照 REQ-068 原来的规则(seeKeys / redactKeys),一个字没改。 */
   const keyed = seeKeys ? cfg : redactKeys(cfg, !(myView.exit?.status === 'novice' && !myView.exit.unlocked));
   const tracks = new Set([...(mine ? mine.stages : []), ...views.flatMap((v) => v.stages)].map((st) => st.track));
+  /* REQ-094:每关并排的那三样。业务范围:PD / BD 全部;别人只有自己和带的人在走的业务 */
+  const sideBiz = allBizKeys(cfg).filter((k) => me.admin || tracks.has(k));
+  const sideFull = sideAll(readSide(d), sideBiz, cfg.mods.map((m) => m.id));
+  const side094 = seeKeys ? sideFull : redactSide(sideFull);
+  const posStore = me.admin ? readPosInfo(d) : {};
   return {
     me: { ...me, noviceStart: meRow?.noviceStart ?? null, mentor: meRow?.mentor || '', matrix: canSeeMatrix(me), quiz: canMaintainQuiz(me), keys: seeKeys },
     gateOn: me.admin ? gateOn(d) : false,
@@ -292,6 +299,14 @@ export function bundle(user: Pick<User, 'name' | 'role'>, now = Date.now()) {
       cases: me.admin ? cases093 : me.mentees.length > 0 ? { ...cases093, list: [] } : null,
       can: me.admin ? people.filter((u) => u.name !== me.name && !u.disabled && view(u.name).exit?.status !== 'novice' && !placeRows.some((x) => x.user === u.name && x.kind === 'review' && x.status === 'open')).map((u) => u.name) : [],
     },
+    /* REQ-094:
+       side     每个业务的关 2 / 3-1 / 3-2 建议同时修的管理模块、1 对 1 固定提问、本关案例。PD / BD:所有业务;别人:自己和带的人在走的业务。
+                案例的参考方案照 REQ-068 的规则只给带教人、评审人、PD / BD(seeKeys),别人拿到的是空的
+       kbNodes  这些业务在知识库里的「关键节点」(B、D 板块的文档)和「特别要注意」(W 板块的条目):只有标题,每次现读
+       posinfo  晋级路线每个职位的 4 段说明(只给 PD / BD:「路径与评分表 · 晋级路线」只有他们看得到) */
+    side: side094,
+    kbNodes: kbNodes(d, sideBiz.filter((k) => (TRAIN_BIZ_KEYS as string[]).includes(k))),
+    posinfo: me.admin ? Object.fromEntries(positions.map((p) => [p.key, posTextOf(posStore, p.key)])) : {},
     /* REQ-092:能力矩阵里、还不在「在培训里的人」里的人 —— PD / BD 可以直接给他建计划(只给 PD / BD) */
     planable: me.admin ? people.filter((u) => u.name !== me.name && !learners.some((x) => x.name === u.name)).map((u) => u.name) : [],
     planNote: planNote(d, me.name),     // REQ-092:我的计划定稿了 / 被改动了,还没点「知道了」
@@ -713,6 +728,10 @@ export function act(user: Pick<User, 'name' | 'role'>, b: Body, now = Date.now()
           inMatrix: (w) => matrixPeople(d, all).some((x) => x.name === w && !x.disabled && !x.deleted),
           draft: draftFor,
         }, op, b, now);
+        break;
+      }
+      if (OPS_094.has(op)) {   // REQ-094:每关并排的管理模块 / 1 对 1 提问 / 案例、晋级路线每级 4 段说明。只有 PD / BD;不 reconcile:只是说明文字,不改过关、级别
+        result = act094(d, { me, bizKeys: allBizKeys(cfg), modIds: cfg.mods.map((m) => m.id), posKeys: getPositions(d).map((p) => p.key) }, op, b, now);
         break;
       }
       if (!OPS_068.has(op)) throw bad('不认识的操作', 'Unknown action');
