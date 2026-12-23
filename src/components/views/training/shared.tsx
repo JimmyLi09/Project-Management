@@ -2,6 +2,7 @@
 
 /* ===== REQ-062 · 新人培训页面的公共部分:数据类型、取数 / 提交、小组件 ===== */
 import React, { useState } from 'react';
+import type { TeamHint } from '@/lib/team099';
 import type { K98Person } from '@/lib/kpi098';
 import { useLang } from '@/lib/i18n';
 import {
@@ -49,6 +50,7 @@ export interface Bundle {
   planLate: PlanLate[];
   /* REQ-098:个人计划这一块多显示的 —— 每月改进项、「待补训」里来自 KPI / 改进项的模块(我能管的人的 + 我自己的) */
   k98?: { people: Record<string, K98Person>; mine: K98Person };
+  t99?: Record<string, Record<string, TeamHint>>;   // REQ-099:过关检查时的提示 —— 人 → 管理模块 id → 他参加过的最近一场团队培训
   planable: string[];   // 能力矩阵里、还不在「在培训里的人」里的人:PD / BD 可以直接给他建计划(别人拿到的是空的)
   planNote: { plan: number; kind: 'final' | 'changed'; at: number; by: string; changes: { zh: string; en: string }[] } | null;
   /* REQ-093 入职定级:我能评估的人的五步 / 在职测评、我自己的、案例题库 + 评分细则(PD / BD 全的;带教人只有评分细则;别人是 null)、PD / BD 可以给谁做一次测评 */

@@ -192,7 +192,15 @@ export default function ProfileView() {
   const teamLine = (r: TeamRow) => (
     <div key={r.id} data-testid="pf-team-row" data-id={r.id} data-status={r.status} data-attended={r.attended ? '1' : '0'} style={{ display: 'flex', gap: 10, padding: '8px 18px', borderTop: '1px solid var(--row-line)', fontSize: 13, alignItems: 'baseline', flexWrap: 'wrap' }}>
       <span style={{ fontSize: 12, color: 'var(--text2)', minWidth: 112 }}>{monthText(r.when.month, r.when.week, lang)}</span>
-      <span style={{ flex: 1, minWidth: 160 }}>{r.content}</span>
+      <span style={{ flex: 1, minWidth: 160 }}>{r.content}
+        {/* REQ-099:这一场挂的模块、教材 */}
+        {((r.mods || []).length > 0 || (r.docs || []).length > 0) && (
+          <span style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap', marginLeft: 8, alignItems: 'center' }} data-testid="pf-team-tags">
+            {(r.mods || []).map((m) => <span key={m.ref} className="badge" data-testid="pf-team-mod" data-ref={m.ref} style={{ background: '#e8eff9', color: '#2F6FB0' }}>{m.code} {lang === 'zh' ? m.zh : m.en || m.zh}</span>)}
+            {(r.docs || []).map((x) => <button type="button" key={x.id} data-testid="pf-team-doc" data-doc={x.id} style={{ fontSize: 11.5, color: 'var(--info)', textDecoration: 'underline', background: 'none', border: 'none', cursor: 'pointer', padding: 0 }} onClick={() => go({ name: 'knowledge', sub: `doc:${x.id}` })}>📄 {x.title}</button>)}
+          </span>
+        )}
+      </span>
       {r.status === 'todo'
         ? <span className="badge" style={{ background: '#fbf0dc', color: AMBER }}>{t('还没办', 'Not held yet')}</span>
         : r.attended

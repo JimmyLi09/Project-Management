@@ -4,6 +4,7 @@
    - MethodTab:总览 × G 的文档按 PD / BD 排的顺序列出来;空的时候显示要录入哪些(附录 J)。
    - LinksAside:用在 / 相关情境卡 / 谁读过 / 改版(都是接口算好的,这里只画)。
    - KbRereadTodos:「我的待办」里「《文档名》改版了,请重读」;RereadBlock:成长档案的「提醒」块。 */
+import { monthLabel } from '@/lib/teamTrain';
 import React, { useCallback, useEffect, useState } from 'react';
 import { useStore } from '../store';
 import { useLang } from '@/lib/i18n';
@@ -172,13 +173,13 @@ export function LinksAside({ docId, tick, onHistory }: { docId: string; tick: nu
       return t(`${where} · 关 ${stageNo(u.sid)} · ${how}`, `${where} · Stage ${stageNo(u.sid)} · ${how}`);
     }
     if (u.kind === 'mod') return `${t('管理模块', 'Management module')} ${u.id} · ${lang === 'zh' ? u.zh : u.en}${u.off ? t('(已停用)', ' (disabled)') : ''}`;
-    if (u.kind === 'team') return `${t('团队培训', 'Team training')} · ${u.month} · ${u.content}`;
+    if (u.kind === 'team') return `${t('团队培训', 'Team training')} · ${u.block === 'sz' ? t('深圳', 'Shenzhen') : t('新加坡', 'Singapore')} · ${monthLabel(u.month, lang, true)}${u.week ? ` W${u.week}` : ''} · ${u.content}`;
     return `${t('额外培训内容', 'Extra training item')} · ${u.user}:${u.text}${u.done ? t('(已完成)', ' (done)') : ''}`;
   };
   const go = (u: UsedIn): (() => void) | null => {
     if (u.kind === 'stage') return admin ? () => setView({ name: 'training', sub: `paths:t-${u.track}` }) : mine.has ? () => mine.open('stages') : null;
     if (u.kind === 'mod') return () => setView({ name: 'training', sub: `mods:${u.id}` });
-    if (u.kind === 'team') return () => setView({ name: 'teamtrain' });
+    if (u.kind === 'team') return () => setView({ name: 'teamtrain', sub: u.block === 'sg' ? 'sg' : 'sz' });
     return u.user === me?.name ? () => mine.open('stages') : () => setView({ name: 'profile', sub: `${u.user}#stages` });
   };
 

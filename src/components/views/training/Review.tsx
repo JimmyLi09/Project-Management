@@ -7,6 +7,7 @@
    原来点名字后在这一页下面展开的那一段(关卡、直接签核、开业务路径、个人计划、管理行为评分与补训、额外培训内容)
    搬到了成长档案里(training/Person096.tsx 的 PersonStages + 各自的块),功能和 test id 都没变。
    「看不在这一排的人」那个下拉也没有了:PD / BD 在成长档案顶上能选到培训名单里的每一个人。 */
+import { monthLabel } from '@/lib/teamTrain';
 import React, { useMemo, useState } from 'react';
 import { useLang } from '@/lib/i18n';
 import { useStore } from '../../store';
@@ -119,6 +120,11 @@ export default function Review({ b, onData }: { b: Bundle; onData: (b: Bundle) =
                   <div style={{ fontSize: 12.5, marginTop: 6 }} data-testid="queue-mod">
                     {def && <div style={{ color: 'var(--text2)' }}><b style={{ color: 'var(--text)' }}>{t('过关标准', 'Pass standard')}</b> {lang === 'zh' ? def.passZh : def.passEn || def.passZh}</div>}
                     {q.note && <div>{t('学员备注:', 'Learner note: ')}{q.note}</div>}
+                    {(() => { const h = b.t99?.[q.user]?.[q.key]; return h ? (
+              <div style={{ fontSize: 12, color: '#2F6FB0', background: '#eef4fb', borderRadius: 6, padding: '5px 9px', marginTop: 6 }} data-testid="mod-team-hint" data-session={h.id}>
+                {t(`他参加了 ${monthLabel(h.month, 'zh')}${h.week ? ` W${h.week}` : ''} 的团队培训「${h.content}」。参加培训不等于过关,还是按过关标准检查。`, `They attended the ${monthLabel(h.month, 'en')}${h.week ? ` W${h.week}` : ''} team training “${h.content}”. Attending is not the same as passing — check against the pass standard as usual.`)}
+              </div>
+            ) : null; })()}
                     {openQ === id && <CheckForm onCancel={() => setOpenQ(null)} onSubmit={(result, basis) => run({ op: 'modCheck', user: q.user, mod: q.key, result, basis })} />}
                   </div>
                 );

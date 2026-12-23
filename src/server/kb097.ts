@@ -13,6 +13,7 @@ import { TrainError, bad, deny } from './trainErr';
 import { getConfig, kbIndex, mapDocId062, quizInfo, trainUsers, viewOf, type TUser } from './trainStore';
 import { matrixPeople } from './train062';
 import { openPlan } from './plan092';
+import { sessionsWithDoc } from './teamTrain';
 import { cardMe, cardsOf } from './card082';
 import { canReadCards } from '@/lib/card082';
 import { allBizKeys, stageNo, type TrainConfig, type TStage } from '@/lib/train';
@@ -85,6 +86,7 @@ export function linksOf(d: Db, user: Who, docId: string, now = Date.now()): DocL
     }
   }
   for (const m of cfg.mods) if ((m.docs || []).includes(docId)) used.push({ kind: 'mod', id: m.id, zh: m.zh, en: m.en || m.zh, off: !!m.off });
+  for (const x of sessionsWithDoc(d, docId)) used.push({ kind: 'team', id: x.id, block: x.block, month: x.month, week: x.week, content: x.content });   // REQ-099:挂了这篇当教材的团队培训场次
   let extraMore = 0;
   for (const r of extraRows(d, 'doc_id = ?', docId)) {
     if (admin || r.user === user.name || mentees.includes(r.user)) used.push({ kind: 'extra', id: r.id, user: r.user, text: r.text, done: r.status === 'done' });

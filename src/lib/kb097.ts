@@ -77,7 +77,7 @@ export const MY_READ_TEXT: Record<ReadState, [string, string]> = {
 /* ── 「用在」:系统算出来的,不用人填 ── */
 export interface UsedStage { kind: 'stage'; track: string; sid: string; step: string; how: 'doc' | 'docset' | 'map'; sec: string; zh: string; en: string }
 export interface UsedMod { kind: 'mod'; id: string; zh: string; en: string; off: boolean }
-export interface UsedTeam { kind: 'team'; id: number; block: string; month: string; content: string }      // REQ-099 的场次(那一条做了才有)
+export interface UsedTeam { kind: 'team'; id: number; block: string; month: string; week?: number; content: string }      // REQ-099:挂了这篇当教材的团队培训场次
 export interface UsedExtra { kind: 'extra'; id: number; user: string; text: string; done: boolean }          // REQ-087 的额外培训内容
 export type UsedIn = UsedStage | UsedMod | UsedTeam | UsedExtra;
 

@@ -9,7 +9,11 @@
    - 看两块、提要求:所有有账号的人
    - 撤回要求:提的人自己,而且还没回复
    - 回复(可排进计划)、排 / 改 / 删计划、标已完成、交反馈、打「已讲」:这一块的负责人(别人 403,PD / BD 不是负责人也 403)
-   - 改规则(含指定负责人、填目标):PD / BD */
+   - 改规则(含指定负责人、填目标):PD / BD
+   REQ-099(只加字段,不改老数据):
+   - tp_requests 多 auto(1 = 系统汇总的)、mods(哪个模块)、people(哪几个人);tp_plans 多 mods(对应的模块)、docs(教材 = 知识库文档 id)。
+   - 模块库、知识库的清单由调用的人传进来(lib),这里不 import 培训那边的代码;系统汇总的生成 / 更新 / 撤回在 server/team099.ts。
+   - 权限没有变:系统汇总的要求谁都看得到;回复、排计划、标完成还是只有这一块的负责人。 */
 import type Database from 'better-sqlite3';
 import {
   ALL, BLOCKS, DEFAULT_TP_RULES, METRICS, feedbackMonths, isBlock, isMonth, isOwner, isQuarter, metricMet, monthOfDay, monthsOfQuarter, progressOf, quarterMetrics,
@@ -18,6 +22,8 @@ import {
 } from '@/lib/teamTrain';
 import { localDay } from '@/lib/localDate';
 import { goneNames } from '@/lib/gone088';
+import { AUTO_BY, DOCS_MAX, MODS_MAX, docsOfMods, modLabel, type Lib099 } from '@/lib/team099';
+import type { SrcTeam } from '@/lib/plan092';
 import type { Project } from '@/lib/types';
 
 type Db = Database.Database;
@@ -41,6 +47,20 @@ export function ensure069(d: Db) {
       by TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (block, month));
     CREATE TABLE IF NOT EXISTS tp_briefings (block TEXT NOT NULL, quarter TEXT NOT NULL, at INTEGER NOT NULL, by TEXT NOT NULL, PRIMARY KEY (block, quarter));
   `);
+  ensure099(d);
+}
+/* REQ-099:要求多 3 个字段、计划多 2 个字段(都有默认值,老的行 = 不是系统汇总、没有挂模块和教材) */
+export const REQ_COLS_099 = ['auto', 'mods', 'people'] as const;
+export const PLAN_COLS_099 = ['mods', 'docs'] as const;
+const hasTable = (d: Db, t: string) => !!d.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(t);
+const colsOf = (d: Db, t: string) => (d.prepare(`PRAGMA table_info(${t})`).all() as { name: string }[]).map((r) => r.name);
+export function ensure099(d: Db) {
+  const rq = colsOf(d, 'tp_requests'), pl = colsOf(d, 'tp_plans');
+  if (!rq.includes('auto')) d.exec('ALTER TABLE tp_requests ADD COLUMN auto INTEGER NOT NULL DEFAULT 0');
+  if (!rq.includes('mods')) d.exec("ALTER TABLE tp_requests ADD COLUMN mods TEXT NOT NULL DEFAULT '[]'");
+  if (!rq.includes('people')) d.exec("ALTER TABLE tp_requests ADD COLUMN people TEXT NOT NULL DEFAULT '[]'");
+  if (!pl.includes('mods')) d.exec("ALTER TABLE tp_plans ADD COLUMN mods TEXT NOT NULL DEFAULT '[]'");
+  if (!pl.includes('docs')) d.exec("ALTER TABLE tp_plans ADD COLUMN docs TEXT NOT NULL DEFAULT '[]'");
 }
 const setting = (d: Db, key: string) => ((d.prepare('SELECT value FROM app_settings WHERE key = ?').get(key) as { value: string } | undefined)?.value) || '';
 const putSetting = (d: Db, key: string, value: string) => d.prepare('INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, value);
@@ -58,11 +78,13 @@ export const saveTpRules = (d: Db, rules: TpRules) => putSetting(d, RULES_KEY_06
 const rowReq = (r: Record<string, unknown>): TpRequest => ({
   id: r.id as number, block: r.block as Block, by: r.by as string, content: r.content as string, at: r.at as number, status: r.status as TpRequest['status'],
   reply: (r.reply as string) || '', repliedBy: (r.replied_by as string) || '', repliedAt: (r.replied_at as number | null) ?? null, planId: (r.plan_id as number | null) ?? null,
+  ...(r.auto ? { auto: true, mods: j<string[]>(r.mods as string, []), people: j<string[]>(r.people as string, []) } : {}),
 });
 const rowPlan = (r: Record<string, unknown>): TpPlan => ({
   id: r.id as number, block: r.block as Block, month: r.month as string, week: (r.week as number) || 0, content: r.content as string, audience: j<string[]>(r.audience as string, []),
   note: (r.note as string) || '', status: r.status === 'done' ? 'done' : 'todo', doneAt: (r.done_at as number | null) ?? null, attended: j<string[]>(r.attended as string, []),
   requestId: (r.request_id as number | null) ?? null, by: (r.by as string) || '', at: r.at as number,
+  mods: j<string[]>(r.mods as string, []), docs: j<string[]>(r.docs as string, []),
 });
 export function loadTp(d: Db): TpData {
   return {
@@ -83,7 +105,7 @@ export const membersOf = (rules: TpRules, block: Block, people: string[]): Membe
   (block === 'sz' ? rules.groups.map((g) => ({ id: g.id, zh: g.zh, en: g.en, size: g.size })) : people.map((n) => ({ id: n, zh: n, en: n })));
 
 /* 计划一行:时间、内容、对象 */
-function cleanPlan(block: Block, b: Body, rules: TpRules, people: string[], keep: string[] = []) {
+function cleanPlan(block: Block, b: Body, rules: TpRules, people: string[], keep: string[] = [], lib?: Lib099, cur?: { mods: string[]; docs: string[] }) {
   const month = s(b.month, 7), week = Math.round(Number(b.week ?? 0));
   if (!isMonth(month)) throw bad('请选哪个月', 'Choose the month');
   if (!(week >= 0 && week <= 5)) throw bad('第几周填 1 – 5,或者不填(整月)', 'The week must be 1 – 5, or blank for the whole month');
@@ -93,13 +115,26 @@ function cleanPlan(block: Block, b: Body, rules: TpRules, people: string[], keep
   const valid = new Set([...membersOf(rules, block, people).map((m) => m.id), ...keep]);
   const audience = raw.includes(ALL) ? [ALL] : raw.filter((x) => valid.has(x));
   if (!audience.length) throw bad(block === 'sz' ? '请选对象(哪几个组,或全员)' : '请选对象(哪几位,或全员)', block === 'sz' ? 'Choose the audience (groups, or everyone)' : 'Choose the audience (people, or everyone)');
-  return { month, week, content, audience, note: s(b.note, 100) };
+  /* REQ-099:对应的模块、教材(都是选填)。没有传 lib(老的调用)或这一次没带这两个字段 = 保持原来的 */
+  const list = (v: unknown) => [...new Set((Array.isArray(v) ? v : []).map((x) => s(x, 80)).filter(Boolean))];
+  let mods = cur?.mods || [], docs = cur?.docs || [];
+  if (lib && b.mods !== undefined) {
+    mods = list(b.mods);
+    if (mods.length > MODS_MAX) throw bad(`对应的模块最多选 ${MODS_MAX} 个`, `Choose at most ${MODS_MAX} modules`);
+    for (const r of mods) if (!(cur?.mods || []).includes(r) && !lib.mods.some((m) => m.ref === r && !m.off)) throw bad('模块库里没有这个模块（或已经停用）', 'This module is not in the module library (or is disabled)');
+  }
+  if (lib && b.docs !== undefined) {
+    docs = list(b.docs);
+    if (docs.length > DOCS_MAX) throw bad(`教材最多选 ${DOCS_MAX} 篇`, `Choose at most ${DOCS_MAX} documents`);
+    for (const id of docs) if (!(cur?.docs || []).includes(id) && !lib.docs.some((x) => x.id === id)) throw bad('知识库里没有这篇文档', 'This document is not in the knowledge base');
+  }
+  return { month, week, content, audience, note: s(b.note, 100), mods, docs };
 }
 
 export interface TpMe { name: string; role: string }
 const isAdmin = (me: TpMe) => me.role === 'director' || me.role === 'bd';
 
-export function actTp(d: Db, me: TpMe, b: Body, now: number): unknown {
+export function actTp(d: Db, me: TpMe, b: Body, now: number, lib?: Lib099): unknown {
   const rules = getTpRules(d);
   const op = s(b.op, 30);
   const today = localDay(new Date(now));
@@ -130,12 +165,16 @@ export function actTp(d: Db, me: TpMe, b: Body, now: number): unknown {
       if (r.status !== 'open') throw bad('这条已经回复过了', 'This request already has a reply');
       const reply = s(b.reply, 1000);
       if (!reply) throw bad('请写回复', 'Write the reply');
-      const plan = b.plan && typeof b.plan === 'object' ? cleanPlan(r.block, { content: r.content.slice(0, 300), ...(b.plan as Body) }, rules, people) : null;
+      /* REQ-099:系统汇总的要求排进计划时,对象、模块、教材默认带上那几个人、那个模块和它挂的教材(负责人可以改) */
+      const base: Body = r.auto
+        ? { content: (r.mods || []).map((x) => modLabel(lib?.mods || [], x, 'zh')).join('、') || r.content.slice(0, 300), audience: r.people || [], mods: r.mods || [], docs: docsOfMods(lib?.mods || [], r.mods || []) }
+        : { content: r.content.slice(0, 300) };
+      const plan = b.plan && typeof b.plan === 'object' ? cleanPlan(r.block, { ...base, ...Object.fromEntries(Object.entries(b.plan as Body).filter(([, v]) => v !== undefined)) }, rules, people, [], lib) : null;
       let planId: number | null = null;
       d.transaction(() => {
         if (plan) {
-          planId = Number(d.prepare('INSERT INTO tp_plans (block, month, week, content, audience, note, request_id, by, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-            .run(r.block, plan.month, plan.week, plan.content, JSON.stringify(plan.audience), plan.note, r.id, me.name, now).lastInsertRowid);
+          planId = Number(d.prepare('INSERT INTO tp_plans (block, month, week, content, audience, note, request_id, by, at, mods, docs) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+            .run(r.block, plan.month, plan.week, plan.content, JSON.stringify(plan.audience), plan.note, r.id, me.name, now, JSON.stringify(plan.mods), JSON.stringify(plan.docs)).lastInsertRowid);
         }
         d.prepare('UPDATE tp_requests SET status = ?, reply = ?, replied_by = ?, replied_at = ?, plan_id = ? WHERE id = ?').run(plan ? 'planned' : 'done', reply, me.name, now, planId, r.id);
       })();
@@ -144,25 +183,32 @@ export function actTp(d: Db, me: TpMe, b: Body, now: number): unknown {
     case 'planAdd': {
       if (!isBlock(b.block)) throw bad('哪一块的计划', 'Which team');
       needOwner(b.block);
-      const p = cleanPlan(b.block, b, rules, people);
-      return { id: Number(d.prepare('INSERT INTO tp_plans (block, month, week, content, audience, note, by, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(b.block, p.month, p.week, p.content, JSON.stringify(p.audience), p.note, me.name, now).lastInsertRowid) };
+      const p = cleanPlan(b.block, b, rules, people, [], lib);
+      return { id: Number(d.prepare('INSERT INTO tp_plans (block, month, week, content, audience, note, by, at, mods, docs) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(b.block, p.month, p.week, p.content, JSON.stringify(p.audience), p.note, me.name, now, JSON.stringify(p.mods), JSON.stringify(p.docs)).lastInsertRowid) };
     }
     case 'planEdit': {
       const cur = getPlan(d, Number(b.id));
       if (!cur) throw bad('找不到这一场', 'Session not found');
       needOwner(cur.block);
-      const p = cleanPlan(cur.block, b, rules, people, cur.audience);
+      const p = cleanPlan(cur.block, b, rules, people, cur.audience, lib, { mods: cur.mods || [], docs: cur.docs || [] });
       /* 已完成的:对象改了以后,不在对象里的人 / 组从「参加了」里去掉 */
       const attended = p.audience.includes(ALL) ? cur.attended : cur.attended.filter((x) => p.audience.includes(x));
-      d.prepare('UPDATE tp_plans SET month = ?, week = ?, content = ?, audience = ?, note = ?, attended = ? WHERE id = ?').run(p.month, p.week, p.content, JSON.stringify(p.audience), p.note, JSON.stringify(attended), cur.id);
+      d.prepare('UPDATE tp_plans SET month = ?, week = ?, content = ?, audience = ?, note = ?, attended = ?, mods = ?, docs = ? WHERE id = ?')
+        .run(p.month, p.week, p.content, JSON.stringify(p.audience), p.note, JSON.stringify(attended), JSON.stringify(p.mods), JSON.stringify(p.docs), cur.id);
       return null;
     }
     case 'planDelete': {
       const cur = getPlan(d, Number(b.id));
       if (!cur) throw bad('找不到这一场', 'Session not found');
       needOwner(cur.block);
-      if (cur.requestId) throw bad('这一场是从别人的要求排进来的,不能删;可以改时间和内容', 'This session was planned from a request, so it cannot be deleted — change its date or content instead');
-      d.prepare('UPDATE tp_plans SET deleted_at = ? WHERE id = ?').run(now, cur.id);
+      /* REQ-099:从「系统汇总」排进来的可以删(没有哪个人在等这一场);那条要求记成已完成 —— 名单里的人不再为这个模块重复汇总 */
+      const from = cur.requestId ? getReq(d, cur.requestId) : undefined;
+      if (cur.requestId && !from?.auto) throw bad('这一场是从别人的要求排进来的,不能删;可以改时间和内容', 'This session was planned from a request, so it cannot be deleted — change its date or content instead');
+      d.transaction(() => {
+        d.prepare('UPDATE tp_plans SET deleted_at = ? WHERE id = ?').run(now, cur.id);
+        if (from?.auto) d.prepare("UPDATE tp_requests SET status = 'done', plan_id = NULL WHERE id = ? AND status IN ('planned', 'done')").run(from.id);
+      })();
       return null;
     }
     case 'planDone': {
@@ -228,7 +274,7 @@ export function actTp(d: Db, me: TpMe, b: Body, now: number): unknown {
 
 /* 给页面的数据。quarter = 看哪个季度(计划、进展、顶部的数按它算);要求、反馈、提醒不分季度 */
 export interface TrainBrief { status: string; week: number; weeks: number; aware: number; pmLevel: string }
-export function bundleTp(d: Db, me: TpMe, o: { quarter?: string; now: number; projects: Project[]; train?: (name: string) => TrainBrief | null; extra?: Partial<Record<MetricKey, number | null>> }) {
+export function bundleTp(d: Db, me: TpMe, o: { quarter?: string; now: number; projects: Project[]; train?: (name: string) => TrainBrief | null; extra?: Partial<Record<MetricKey, number | null>>; lib?: Lib099 }) {
   const rules = getTpRules(d);
   const today = localDay(new Date(o.now));
   const curQ = quarterOfMonth(monthOfDay(today));
@@ -270,6 +316,7 @@ export function bundleTp(d: Db, me: TpMe, o: { quarter?: string; now: number; pr
     train: o.train ? Object.fromEntries(people.map((n) => [n, o.train!(n)]).filter(([, v]) => v)) : {},
     users,
     blocks, alerts, todos: tpTodos(me.name, rules, data, since, today),
+    lib: o.lib || { mods: [], docs: [] },   // REQ-099:模块库(管理 + 技能)、知识库文档的标题 —— 排计划时选,列表里显示
   };
 }
 /* 总览「风险与受阻」和「我的待办」用的(轻量) */
@@ -295,9 +342,68 @@ export function rename069(d: Db, oldName: string, newName: string) {
     const fix = (v: string) => JSON.stringify([...new Set(j<string[]>(v, []).map((n) => (n === oldName ? newName : n)))]);
     d.prepare('UPDATE tp_plans SET audience = ?, attended = ? WHERE id = ?').run(fix(r.audience), fix(r.attended), r.id);
   }
+  /* REQ-099:系统汇总的要求里的人名(那一句话在页面上是现拼的;存着的那一句也跟着换) */
+  const autos = d.prepare('SELECT id, people, content FROM tp_requests WHERE auto = 1').all() as { id: number; people: string; content: string }[];
+  for (const r of autos) {
+    if (!r.people.includes(JSON.stringify(oldName))) continue;
+    d.prepare('UPDATE tp_requests SET people = ?, content = ? WHERE id = ?').run(JSON.stringify(j<string[]>(r.people, []).map((n) => (n === oldName ? newName : n))), r.content.split(oldName).join(newName), r.id);
+  }
   const raw = setting(d, RULES_KEY_069);
   if (raw && raw.includes(JSON.stringify(oldName))) {
     const v = validateTpRules(j(raw, {}));
     if (v.ok) { for (const b of BLOCKS) if (v.rules.owners[b.key] === oldName) v.rules.owners[b.key] = newName; saveTpRules(d, v.rules); }
   }
+}
+
+/* ── REQ-099:个人计划、成长档案、过关检查那边要的 —— 新加坡那一块里对象有他(或他参加过)的场次 ── */
+export function teamFor(d: Db, user: string): SrcTeam[] {
+  if (!hasTable(d, 'tp_plans')) return [];
+  const rows = (d.prepare("SELECT * FROM tp_plans WHERE block = 'sg' AND deleted_at IS NULL ORDER BY month, week, id").all() as Record<string, unknown>[]).map(rowPlan);
+  if (!rows.length) return [];
+  let all: Set<string> | null = null;
+  const everyone = () => (all ||= new Set(pmPeople(d)));
+  return rows.filter((p) => p.audience.includes(user) || (p.audience.includes(ALL) && everyone().has(user)) || (p.status === 'done' && p.attended.includes(user)))
+    .map((p) => ({ id: p.id, month: p.month, week: p.week, content: p.content, done: p.status === 'done', attended: p.status === 'done' && p.attended.includes(user), mods: p.mods || [] }));
+}
+/* 知识库那篇文档的「用在」:挂了它当教材的场次(两块都算) */
+export function sessionsWithDoc(d: Db, docId: string): { id: number; block: Block; month: string; week: number; content: string }[] {
+  if (!hasTable(d, 'tp_plans') || !colsOf(d, 'tp_plans').includes('docs')) return [];
+  const rows = (d.prepare("SELECT * FROM tp_plans WHERE deleted_at IS NULL AND docs LIKE ? ORDER BY month, week, id").all(`%${JSON.stringify(docId)}%`) as Record<string, unknown>[]).map(rowPlan);
+  return rows.filter((p) => (p.docs || []).includes(docId)).map((p) => ({ id: p.id, block: p.block, month: p.month, week: p.week, content: p.content }));
+}
+
+/* ── REQ-099 系统汇总:读现有的、写(生成 / 更新 / 撤回)。算「该不该」的在 lib/team099.autoSync,凑数据的在 server/team099.ts ── */
+export function autoReqs(d: Db): TpRequest[] {
+  return (d.prepare("SELECT * FROM tp_requests WHERE auto = 1 AND block = 'sg' AND status != 'withdrawn' ORDER BY id").all() as Record<string, unknown>[]).map(rowReq);
+}
+export function autoCreate(d: Db, ref: string, people: string[], content: string, now: number): number {
+  return Number(d.prepare("INSERT INTO tp_requests (block, by, content, at, auto, mods, people) VALUES ('sg', ?, ?, ?, 1, ?, ?)").run(AUTO_BY, content, now, JSON.stringify([ref]), JSON.stringify(people)).lastInsertRowid);
+}
+export const autoUpdate = (d: Db, id: number, people: string[], content: string) => d.prepare('UPDATE tp_requests SET people = ?, content = ? WHERE id = ? AND auto = 1').run(JSON.stringify(people), content, id);
+export const autoWithdraw = (d: Db, id: number) => d.prepare("UPDATE tp_requests SET status = 'withdrawn' WHERE id = ? AND auto = 1 AND status = 'open'").run(id);
+
+/* 回退:去掉 5 个新字段(调用的人先导出)。系统汇总的要求留着,变成一条普通的要求(谁提的 =「系统汇总」,内容是那一句话);
+   场次留着,只是不再挂模块和教材。规则里的「几个人」(autoMin)也去掉 —— 老代码不认识它,留着也不碍事,去掉是为了回退后和升级前一个样。 */
+export function rollback099(d: Db, apply: boolean): { reqCols: string[]; planCols: string[]; autoReqs: number; reqMods: number; planMods: number; planDocs: number; autoMin: number | null } {
+  const n = (sql: string) => (d.prepare(sql).get() as { n: number }).n;
+  const reqCols = hasTable(d, 'tp_requests') ? colsOf(d, 'tp_requests').filter((c) => (REQ_COLS_099 as readonly string[]).includes(c)) : [];
+  const planCols = hasTable(d, 'tp_plans') ? colsOf(d, 'tp_plans').filter((c) => (PLAN_COLS_099 as readonly string[]).includes(c)) : [];
+  const raw = hasTable(d, 'app_settings') ? setting(d, RULES_KEY_069) : '';
+  const rules = j<Record<string, unknown> | null>(raw, null);
+  const out = {
+    reqCols, planCols,
+    autoReqs: reqCols.includes('auto') ? n('SELECT COUNT(*) n FROM tp_requests WHERE auto = 1') : 0,
+    reqMods: reqCols.includes('mods') ? n("SELECT COUNT(*) n FROM tp_requests WHERE mods <> '[]'") : 0,
+    planMods: planCols.includes('mods') ? n("SELECT COUNT(*) n FROM tp_plans WHERE mods <> '[]'") : 0,
+    planDocs: planCols.includes('docs') ? n("SELECT COUNT(*) n FROM tp_plans WHERE docs <> '[]'") : 0,
+    autoMin: rules && typeof rules.autoMin === 'number' ? rules.autoMin : null,
+  };
+  if (apply) {
+    d.transaction(() => {
+      for (const c of reqCols) d.exec(`ALTER TABLE tp_requests DROP COLUMN ${c}`);
+      for (const c of planCols) d.exec(`ALTER TABLE tp_plans DROP COLUMN ${c}`);
+      if (rules && 'autoMin' in rules) { delete rules.autoMin; putSetting(d, RULES_KEY_069, JSON.stringify(rules)); }
+    })();
+  }
+  return out;
 }

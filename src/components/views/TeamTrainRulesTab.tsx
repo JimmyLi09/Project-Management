@@ -66,6 +66,15 @@ export default function TeamTrainRulesTab() {
           </label>
         </div>
       </div>
+      {/* REQ-099 */}
+      <div className="panel" style={{ padding: '14px 18px' }} data-testid="tpr-auto">
+        <div className="panel-title" style={{ fontSize: 14 }}>{t('自动汇总成「要求」(只有新加坡 PM 团队)', 'Automatic summary requests (Singapore PM team only)')}</div>
+        <div style={hint}>{t('同一个模块(管理模块或技能模块)在这么多人(或更多)的个人计划 / 待补训里、并且都还没过关时,系统在新加坡这一块自动生成一条要求,带着模块和这几个人;负责人像普通要求一样回复、排进计划。只算定稿的个人计划,草稿不算。', 'When this many people (or more) have the same management or skill module in their personal plan or remedial queue and none has passed it, the system raises a request in the Singapore block with the module and the people; the owner replies or plans it like any other request. Only finalised personal plans count — drafts do not.')}</div>
+        <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
+          <span style={{ color: 'var(--text2)' }}>{t('几个人(出厂 3)', 'Number of people (default 3)')}</span>
+          <input type="number" min={2} max={20} className="in sm" style={{ width: 90 }} data-testid="tpr-automin" value={draft.autoMin} onChange={(e) => setDraft({ ...draft, autoMin: num(e.target.value, 2, 20) })} />
+        </label>
+      </div>
       <div className="panel" style={{ padding: '14px 18px' }}>
         <div className="panel-title" style={{ fontSize: 14 }}>{t('顶部的数的目标', 'Targets for the numbers at the top')}</div>
         <div style={hint}>{t('空着 = 还没定目标,页面上显示「PD / BD 还没填」。', 'Blank = no target yet; the page shows “not set by PD / BD yet”.')}</div>

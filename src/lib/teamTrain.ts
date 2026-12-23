@@ -45,7 +45,9 @@ export interface TpRules {
   replyDays: number;                             // 负责人几个工作日内回复
   feedbackDay: number;                           // 每月几号前交上个月的反馈
   targets: Record<MetricKey, number | null>;     // 顶部 4 个数的目标(空 = 还没填)
+  autoMin: number;                               // REQ-099:同一个模块在几个人(或更多)的个人计划 / 待补训里、都还没过关 → 新加坡那一块自动汇总成一条要求
 }
+export const AUTO_MIN = { min: 2, max: 20, def: 3 };
 export const DEFAULT_TP_RULES: TpRules = {
   owners: { sz: '', sg: '' },
   groups: [
@@ -57,6 +59,7 @@ export const DEFAULT_TP_RULES: TpRules = {
   ],
   replyDays: 5, feedbackDay: 5,
   targets: { errors: null, firstPass: null, pmErr: null, quality: null },
+  autoMin: AUTO_MIN.def,
 };
 const str = (x: unknown, n: number) => String(x ?? '').trim().slice(0, n);
 export function validateTpRules(raw: unknown): { ok: true; rules: TpRules } | { ok: false; error: string } {
@@ -87,18 +90,24 @@ export function validateTpRules(raw: unknown): { ok: true; rules: TpRules } | { 
     if (!Number.isFinite(n) || n < 0 || n > 1000) return { ok: false, error: '目标填 0 – 1000 的数,或者空着 / A target must be a number from 0 to 1000, or blank' };
     targets[k] = Math.round(n * 10) / 10;
   }
-  return { ok: true, rules: { owners, groups, replyDays, feedbackDay, targets } };
+  const autoMin = Number(r.autoMin ?? AUTO_MIN.def);   // 老的规则里没有这一项 = 出厂值
+  if (!Number.isInteger(autoMin) || autoMin < AUTO_MIN.min || autoMin > AUTO_MIN.max) return { ok: false, error: `自动汇总的人数填 ${AUTO_MIN.min} – ${AUTO_MIN.max} 的整数 / The number of people for an automatic summary must be a whole number from ${AUTO_MIN.min} to ${AUTO_MIN.max}` };
+  return { ok: true, rules: { owners, groups, replyDays, feedbackDay, targets, autoMin } };
 }
 export const isOwner = (rules: TpRules, block: Block, name: string) => !!name && rules.owners[block] === name;
 
 /* ---------- 数据 ---------- */
 export type ReqStatus = 'open' | 'planned' | 'done' | 'withdrawn';
-export interface TpRequest { id: number; block: Block; by: string; content: string; at: number; status: ReqStatus; reply: string; repliedBy: string; repliedAt: number | null; planId: number | null }
+export interface TpRequest {
+  id: number; block: Block; by: string; content: string; at: number; status: ReqStatus; reply: string; repliedBy: string; repliedAt: number | null; planId: number | null;
+  auto?: boolean; mods?: string[]; people?: string[];   // REQ-099:系统汇总的要求(只有新加坡那一块):哪个模块、哪几个人
+}
 export interface TpPlan {
   id: number; block: Block; month: string; week: number;   // month = YYYY-MM;week 0 = 整月,1 – 5 = 第几周
   content: string; audience: string[]; note: string;        // audience:深圳 = 组 id,新加坡 = 人名;['*'] = 全员
   status: 'todo' | 'done'; doneAt: number | null; attended: string[];
   requestId: number | null; by: string; at: number;
+  mods?: string[]; docs?: string[];                        // REQ-099:对应的模块(lib/team099 的写法:mod:M4 / skill:M1)、教材(知识库文档 id);都是选填
 }
 export interface TpFeedback { block: Block; month: string; did: string; effect: string; issues: string; next: string; by: string; at: number }
 export interface TpBriefing { block: Block; quarter: string; at: number; by: string }

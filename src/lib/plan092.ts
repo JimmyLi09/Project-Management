@@ -54,26 +54,51 @@ export interface SrcSkill { id: string; code: string; zh: string; en: string; en
 export interface SrcExtra { id: number; text: string; due: string; done: boolean }
 /* REQ-095:补训项(评估人确认加进计划以后才有)。plan / week = 排在哪份计划的第几周;不在 tr_plan_item 里,存在 tr_fix 自己身上 */
 export interface SrcFix { id: number; zh: string; en: string; done: boolean; plan: number | null; week: number | null }
+/* REQ-099:团队培训规划(新加坡那一块)里对象有他的场次。不存在 tr_plan_item 里:每次从团队培训那边现取,
+   所以那一场改时间、改对象、删掉,这里自动跟着变。done = 这一场标了「已完成」;attended = 他参加了 */
+export interface SrcTeam { id: number; month: string; week: number; content: string; done: boolean; attended: boolean; mods: string[] }
 export interface PlanSrc {
   novice: boolean;        // 现在在新人期(计划最后一格放出关考核)
   exitDone: boolean;      // 已转正
   stages: SrcStage[]; mods: SrcMod[]; skills: SrcSkill[]; extras: SrcExtra[];
   fixes?: SrcFix[];       // REQ-095
   from?: Record<string, 'kpi' | 'monthly'>;   // REQ-098:管理模块的来源(KPI 建议补训 / 每月改进项);没有 = 普通排的
+  team?: SrcTeam[];       // REQ-099
 }
 const stageDone = (s: SrcStage) => s.status === 'passed' || s.status === 'exempt';
 
 /* ── 格子 ── */
 export interface PlanCell {
-  id: number;                          // 计划里的项 id;额外内容用负数(-tr_extra.id),它不存在计划里;补训项用 -(1000000 + tr_fix.id)(REQ-095)
-  kind: PlanKind | 'extra' | 'fix'; ref: string; week: number;
+  id: number;                          // 计划里的项 id;额外内容用负数(-tr_extra.id),它不存在计划里;补训项用 -(1000000 + tr_fix.id)(REQ-095);团队培训用 -(2000000 + tp_plans.id)(REQ-099)
+  kind: PlanKind | 'extra' | 'fix' | 'team'; ref: string; week: number;
   zh: string; en: string;
   done: boolean;
   late: number;                        // 落后几周(0 = 没落后;只有定稿、进行中的计划才算)
   gone?: boolean;                      // 引用的东西已经不存在(模块被删、路径被关)
   note?: 'open' | 'roster';            // 定稿时会顺手做的:open = 给他开这个模块;roster = 把他加进这门技能模块的名单
   from?: 'kpi' | 'monthly';            // REQ-098:这个管理模块是 KPI 建议补训 / 每月改进项带进来的(只是一个标记)
+  absent?: boolean;                    // REQ-099:团队培训这一场开完了,他没参加(不算落后,带教人可以另外安排)
 }
+/* REQ-099:团队培训的一场落在计划的第几周(不在这份计划的周数里 = null)。
+   场次只记「哪个月第几周」:第 N 周 = 这个月 (N-1)×7+1 号那一天所在的周(1 号、8 号、15 号、22 号、29 号);
+   「整月(不定周)」= 这个月和计划重叠的第一周。 */
+export const sessionDay = (month: string, week: number): string => {
+  const last = new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0).getDate();
+  return `${month}-${String(week ? Math.min((week - 1) * 7 + 1, last) : 1).padStart(2, '0')}`;
+};
+export function teamWeek(plan: Pick<Plan, 'start' | 'weeks'>, s: { month: string; week: number }): number | null {
+  if (s.week) {
+    const t = dayMs(sessionDay(s.month, s.week));
+    const w = t == null ? 0 : weekNow(plan.start, t);
+    return w >= 1 && w <= plan.weeks ? w : null;
+  }
+  const last = new Date(Number(s.month.slice(0, 4)), Number(s.month.slice(5, 7)), 0).getDate();
+  const a = dayMs(`${s.month}-01`), b = dayMs(`${s.month}-${String(last).padStart(2, '0')}`);   // 这个月的第一天、最后一天
+  if (a == null || b == null) return null;
+  for (let w = 1; w <= plan.weeks; w++) if (weekEnd(plan.start, w) > a && weekStart(plan.start, w) <= b) return w;
+  return null;
+}
+
 export function labelOf(kind: PlanKind | 'extra', ref: string, src: PlanSrc): { zh: string; en: string; done: boolean; gone: boolean; note?: 'open' | 'roster' } {
   if (kind === 'stage') { const s = src.stages.find((x) => x.key === ref); return s ? { zh: s.zh, en: s.en, done: stageDone(s), gone: false } : { zh: ref, en: ref, done: false, gone: true }; }
   if (kind === 'mod') {
@@ -109,6 +134,12 @@ export function planCells(plan: Plan, src: PlanSrc, now: number): PlanCell[] {
   for (const x of src.fixes || []) {
     if (x.plan !== plan.id || x.week == null || x.week < 1 || x.week > plan.weeks) continue;
     cells.push({ id: -(1_000_000 + x.id), kind: 'fix', ref: String(x.id), week: x.week, zh: x.zh, en: x.en || x.zh, done: x.done, late: late(x.week, x.done) });
+  }
+  /* REQ-099:团队培训的场次(现取;参加了 = 完成,开完了没参加 = 「没参加」,都不算落后) */
+  for (const x of src.team || []) {
+    const w = teamWeek(plan, x);
+    if (w == null) continue;
+    cells.push({ id: -(2_000_000 + x.id), kind: 'team', ref: String(x.id), week: w, zh: `团队培训:${x.content}`, en: `Team training: ${x.content}`, done: x.done && x.attended, late: 0, ...(x.done && !x.attended ? { absent: true } : {}) });
   }
   return cells.sort((a, b) => a.week - b.week || a.id - b.id);
 }
@@ -177,7 +208,7 @@ export interface PlanView {
   can: PlanCan;
 }
 /* 「超过建议时间」里的一行 */
-export interface PlanLate { user: string; plan: number; item: number; kind: PlanKind | 'extra' | 'fix'; zh: string; en: string; week: number; late: number }
+export interface PlanLate { user: string; plan: number; item: number; kind: PlanKind | 'extra' | 'fix' | 'team'; zh: string; en: string; week: number; late: number }
 export const lateRows = (v: Pick<PlanView, 'id' | 'user' | 'cells'>): PlanLate[] =>
   v.cells.filter((c) => c.late > 0 && c.kind !== 'extra').map((c) => ({ user: v.user, plan: v.id, item: c.id, kind: c.kind, zh: c.zh, en: c.en, week: c.week, late: c.late }));   // 额外内容超时已经在 REQ-087 那几行里
 
@@ -189,3 +220,6 @@ export const KIND_ROWS: { kind: PlanKind | 'extra' | 'fix'; zh: string; en: stri
   { kind: 'extra', zh: '额外内容', en: 'Extra items' },
   { kind: 'exit', zh: '出关考核', en: 'Exit assessment' },
 ];
+/* REQ-099:团队培训规划里对象有他的场次。不是计划里能加 / 能挪的一项,所以不放进 KIND_ROWS(那是「可以往计划里加什么」的清单);
+   有场次落在这份计划里时,页面把这一行画在「技能模块」下面。 */
+export const TEAM_ROW = { kind: 'team' as const, zh: '团队培训', en: 'Team training' };

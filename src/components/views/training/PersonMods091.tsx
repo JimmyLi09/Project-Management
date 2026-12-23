@@ -6,6 +6,7 @@
    - 带教人 / PD / BD(待我评估,选中一个人以后):做过关检查(必须写一句依据)、给实操任务打分(M3 / M5 / M7,就是原来的必修模块)、开模块。
    M0、M3、M5、M7 在新人期的人都要修(出关考核的前提);别的模块要带教人或 PD / BD「开」。管理模块过没过不卡任何业务关卡。
    (出关考核前提那一条的「算满足 / 按实际算」在 Waive091.tsx。) */
+import { monthLabel } from '@/lib/teamTrain';
 import React, { useState } from 'react';
 import { useLang } from '@/lib/i18n';
 import type { MMod, ModState, ModView } from '@/lib/mods091';
@@ -140,6 +141,12 @@ export function PersonMods({ user, mods, tasks, b, mentor, run, title }: {
                 <button className="btn-navy sm" data-testid="mod-ask" onClick={async () => { if (await run({ op: 'modAsk', mod: m.id, note: note[m.id] || '' })) setNote({ ...note, [m.id]: '' }); }}>{m.check === 'fail' ? t('改好了,再请检查', 'Fixed — check again') : t('做完了,请检查', 'Done — please check')}</button>
               </div>
             )}
+            {/* REQ-099:带教人做过关检查时的提示 */}
+            {mentor && (() => { const h = b.t99?.[user]?.[m.id]; return h ? (
+              <div style={{ fontSize: 12, color: '#2F6FB0', background: '#eef4fb', borderRadius: 6, padding: '5px 9px', marginTop: 6 }} data-testid="mod-team-hint" data-session={h.id}>
+                {t(`他参加了 ${monthLabel(h.month, 'zh')}${h.week ? ` W${h.week}` : ''} 的团队培训「${h.content}」。参加培训不等于过关,还是按过关标准检查。`, `They attended the ${monthLabel(h.month, 'en')}${h.week ? ` W${h.week}` : ''} team training “${h.content}”. Attending is not the same as passing — check against the pass standard as usual.`)}
+              </div>
+            ) : null; })()}
             {checking === m.id && <CheckForm onCancel={() => setChecking(null)} onSubmit={(result, basis) => run({ op: 'modCheck', user, mod: m.id, result, basis })} />}
 
             {/* 实操任务:原来的必修模块,说明、演练题、评分表、评分要点原样 */}
