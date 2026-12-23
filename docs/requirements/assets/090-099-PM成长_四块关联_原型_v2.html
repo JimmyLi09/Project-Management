@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Audax · PM 成长(四块关联)· 原型 v2</title>
+<style>
+:root{--bg:#f5f2ec;--line:#e6e0d6;--line2:#efebe4;--text:#1f2430;--text2:#6b6558;--navy:#15203a;--green:#2f7a5b;--gbg:#e6f2ec;--amber:#b85c1e;--abg:#fdf1e6;--red:#b91c1c;--rbg:#fde4e4;--blue:#2c5aa0;--bbg:#e8eff9;--pur:#6d4fa3;--pbg:#f2ecfa}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:13.5px/1.55 "Microsoft YaHei","PingFang SC",system-ui,sans-serif}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+header{display:flex;align-items:center;gap:12px;padding:10px 20px;background:#fff;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:6;flex-wrap:wrap}
+header h1{margin:0;font-size:16.5px}.sub{color:var(--text2);font-size:12px}.sp{flex:1}
+select{font:inherit;border:1px solid var(--line);border-radius:7px;padding:4px 8px;background:#fff}
+.app{display:grid;grid-template-columns:200px minmax(0,1fr);min-height:calc(100vh - 52px)}
+.side{background:#fff;border-right:1px solid var(--line);padding:14px 10px}
+.side .it{padding:7px 10px;border-radius:8px;color:var(--text2);font-size:13px;margin-bottom:2px}
+.side .it.on{background:var(--navy);color:#fff;font-weight:700}
+.side .gone{text-decoration:line-through;opacity:.45;font-size:12px;padding:3px 10px}
+.main{padding:16px 22px 60px;max-width:1260px;width:100%}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:14px;flex-wrap:wrap}
+.tabs span{padding:8px 13px;cursor:pointer;color:var(--text2);border-bottom:2px solid transparent;font-weight:600}
+.tabs span.on{color:var(--navy);border-color:var(--navy)}
+.sub2{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;align-items:center}
+.chip{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--line);background:#fff;border-radius:16px;padding:3px 11px;cursor:pointer;font-size:12.5px;white-space:nowrap}
+.chip.on{background:var(--navy);color:#fff;border-color:var(--navy);font-weight:600}
+.card{background:#fff;border:1px solid var(--line);border-radius:12px;margin-bottom:12px;overflow-x:auto}
+.bar{display:flex;gap:8px;align-items:center;padding:10px 14px;flex-wrap:wrap}.pad{padding:0 14px 14px}
+.ttl{font-weight:700;font-size:14px}
+.btn{border:1px solid var(--line);background:#fff;padding:4px 11px;border-radius:7px;cursor:pointer;font-size:12.5px;color:var(--text)}
+.btn:hover{background:#f6f3ee}.btn-navy{background:var(--navy);color:#fff;border-color:var(--navy)}
+.tag{display:inline-block;padding:1px 8px;border-radius:10px;font-size:11.5px;background:#f1eee8;color:var(--text2);white-space:nowrap}
+.t-g{background:var(--gbg);color:var(--green)}.t-a{background:var(--abg);color:var(--amber)}.t-r{background:var(--rbg);color:var(--red)}.t-b{background:var(--bbg);color:var(--blue)}.t-p{background:var(--pbg);color:var(--pur)}
+.auto{background:#fff3e8;color:#c2410c;border:1px dashed #e7a36a;border-radius:4px;font-size:10.5px;padding:0 5px;font-weight:700;white-space:nowrap}
+.one{background:#eef4ff;color:#2c5aa0;border:1px dashed #9db9de;border-radius:4px;font-size:10.5px;padding:0 5px;font-weight:700;white-space:nowrap}
+.new{background:#fff3e8;color:#c2410c;border-radius:4px;font-size:10.5px;padding:0 5px;font-weight:700}
+.demo{background:#f1eee8;color:#8a8478;border-radius:4px;font-size:10.5px;padding:0 5px;font-weight:700;white-space:nowrap}
+.lk{color:var(--blue);cursor:pointer;text-decoration:underline;text-decoration-style:dotted;text-underline-offset:3px}
+.rel{display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:8px 14px;background:#faf8f4;border-top:1px solid var(--line2);font-size:12px}
+.rel b{color:var(--text2);font-weight:600}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th{text-align:left;color:var(--text2);font-weight:600;padding:7px 10px;border-bottom:1px solid var(--line);background:#faf8f4;font-size:11.5px}
+td{padding:7px 10px;border-bottom:1px solid var(--line2);vertical-align:top}tr:last-child td{border-bottom:0}
+.note{background:#fffaf2;border:1px dashed #d9a57a;border-radius:8px;padding:8px 12px;margin-bottom:12px;color:#7c3a10;font-size:12.5px}.note b{color:#5a2a08}
+.gap{background:#fdecea;border-left:3px solid var(--red);padding:6px 10px;border-radius:6px;margin:6px 0;font-size:12.5px;color:#7a1f1f}
+.lv{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.lvc{border:2px solid var(--line);border-radius:10px;padding:7px 10px;font-size:12.5px}.lvc.on{border-color:var(--navy);background:#fafbfe;font-weight:700}
+.wk{display:grid;gap:3px;overflow-x:auto;padding:0 14px 12px}.wk .r{display:grid;gap:3px}.wk .h{font-size:11px;color:var(--text2);text-align:center}.wk .l{font-size:12px;font-weight:600;padding:5px 2px}
+.c{border-radius:6px;padding:4px 6px;font-size:11.5px;line-height:1.3;min-height:30px}.c.biz{background:var(--bbg);color:#1f3f73}.c.mg{background:var(--pbg);color:#4a3476}.c.fix{background:#fff3e8;color:#9a3f0c;border:1px dashed #e7a36a}.c.team{background:var(--gbg);color:#1f5a41}.c.course{background:#f1eee8;color:#555}.c.ev{background:#fdecea;color:#7a1f1f}.c.no{background:transparent}
+.loop{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;padding:0 14px 14px}
+.node{border:1.5px solid var(--line);border-radius:12px;padding:10px 12px;background:#fff}
+.node b{display:block;font-size:13.5px}.node.k{border-color:#9db9de;background:#f7faff}
+.arrowtxt{font-size:11.5px;color:var(--text2)}
+.kb{display:grid;grid-template-columns:270px 1fr 280px;gap:12px}
+.doc{padding:6px 10px;border-radius:8px;cursor:pointer;font-size:12.5px}.doc:hover{background:#f6f3ee}.doc.on{background:var(--navy);color:#fff}
+.sec{font-size:11.5px;color:var(--text2);font-weight:700;padding:8px 10px 2px}
+.empty{font-size:12px;color:#b23a32;padding:2px 10px 4px}
+.hl{background:#fff7d6}
+#toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:var(--navy);color:#fff;padding:8px 16px;border-radius:8px;opacity:0;transition:.3s;pointer-events:none;z-index:30;max-width:90vw}
+@media(max-width:900px){.app{grid-template-columns:minmax(0,1fr)}.side{display:none}.kb,.loop{grid-template-columns:1fr}.lv{grid-template-columns:1fr 1fr}.main{padding:14px 16px 50px}}
+</style></head><body>
+<header><h1>PM 成长 · 四块关联 · 原型 v2</h1><span class="sub">2026-12-22 更新 · 平台现在的内容 + 原型 v2(对比)7 页的设计 + 12-22 的 4 个决定 · KPI 分数是示意 · 只改原型,不改代码</span><span class="sp"></span>
+<span class="sub">切换账号</span><select id="role"><option value="pd">总监 PD(BD、FW 一样)</option><option value="jm">JM · Senior PM · 带教人</option><option value="alice">Alice Lee · 新人</option><option value="skye">Skye · Senior PM · 不带人</option></select></header>
+<div class="app"><nav class="side" id="side"></nav><main class="main"><div class="tabs" id="tabs"></div><div id="page"></div></main></div>
+<div id="toast"></div>
+<script>
+const $=s=>document.querySelector(s);
+const toast=m=>{const t=$('#toast');t.textContent=m;t.style.opacity=1;clearTimeout(t._t);t._t=setTimeout(()=>t.style.opacity=0,2600)};
+let role='pd',tab='map',who='Alice Lee',biz='overview',doc='sop',kbTab='biz',trTab='review',lvSel=0,gbiz='persp',gate=0;
+const ME={pd:'总监 PD',jm:'JM',alice:'Alice Lee',skye:'Skye'};
+const admin=()=>role==='pd';
+const MENTEES={'JM':['Kian Lim','Dylan','Alice Lee','Kai Sheng'],'Fengwen':['Skye'],'总监 PD':['JM']};
+const mentees=()=>MENTEES[ME[role]]||[];
+const staff=()=>role==='pd'||role==='jm';
+const canSee=n=>admin()||n===ME[role]||mentees().includes(n);
+const canCoach=n=>admin()||mentees().includes(n);
+const L=(t,js)=>`<span class="lk" onclick="${js}">${t}</span>`;
+const rel=a=>`<div class="rel"><b>相关:</b>${a.filter(Boolean).join('')}</div>`;
+const ans=t=>staff()?`<div style="background:var(--gbg);border-left:3px solid var(--green);padding:3px 9px;border-radius:6px;margin-top:3px;font-size:12.5px">${t}</div>`:`<div class="sub" style="margin-top:3px">🔒 答案只有带教人和 PD / BD 看得到</div>`;
+const tbl=(h,r)=>`<table><tr>${h.map(x=>`<th>${x}</th>`).join('')}</tr>${r.map(x=>`<tr>${x.map(c=>`<td>${c}</td>`).join('')}</tr>`).join('')}</table>`;
+
+/* ================= 平台真实内容(12/22) ================= */
+const BIZ=[['persp','效果图'],['anim','动画'],['model','实体模型'],['digital','VR · 720 · 360 · AR'],['saleskit','Sales Kit APP'],['led','LED · 投影 · MAXHUB'],['control','中控']];
+const BIZN=Object.fromEntries(BIZ);
+const LV=['未学','了解','可协助','可独立','可带教'],LVC=['','t-b','t-a','t-g','t-p'];
+const POS={coord:['Project Coordinator','40 – 70','pm'],pm:['Project Manager','60 – 90','senior'],senior:['Senior Project Manager','90 – 120','director'],director:['Project Director','不设','—'],engineer:['Engineer','还没填','—']};
+const PEOPLE={
+ 'JM':{posTxt:'Senior PM',lv:'senior',mentor:'总监 PD',novice:'',m:{persp:4,anim:4,model:4,digital:4,saleskit:4,led:4,control:4},courses:[],kpi:{q:39,qual:68,state:'低于区间',gap:'修改轮数(PM 原因)'}},
+ 'Skye':{posTxt:'Senior PM',lv:'senior',mentor:'Fengwen',novice:'',m:{persp:3,anim:3,model:3,digital:3,saleskit:2,led:1,control:0},courses:['S1','S5','S6','S7'],kpi:{q:36,qual:81,state:'低于区间',gap:''}},
+ 'Kian Lim':{posTxt:'Senior PM',lv:'senior',mentor:'JM',novice:'',m:{persp:3,anim:3,model:3,digital:3,saleskit:2,led:3,control:2},courses:['S2','S3','S5','S6','S7'],kpi:{q:31,qual:64,state:'低于区间',gap:'闸门准时率'}},
+ 'Dylan':{posTxt:'Engineer',lv:'',mentor:'JM',novice:'2026-12-04',m:{persp:0,anim:0,model:0,digital:0,saleskit:0,led:2,control:2},courses:[],kpi:null},
+ 'Alice Lee':{posTxt:'Project coordinator',lv:'coord',mentor:'JM',novice:'2026-12-04',m:{persp:2,anim:2,model:0,digital:2,saleskit:2,led:0,control:0},courses:['S1','S2','S3','S4','S5','S6','S7'],kpi:null},
+ 'Kai Sheng':{posTxt:'Project Coordinator',lv:'coord',mentor:'JM',novice:'2026-12-04',m:{persp:2,anim:2,model:2,digital:0,saleskit:0,led:2,control:2},courses:['S1','S2','S3','S4','S5','S6','S7'],kpi:null},
+ 'Beatrice':{posTxt:'Project Coordinator',lv:'',mentor:'',novice:'',m:{persp:0,anim:0,model:0,digital:0,saleskit:0,led:0,control:0},courses:[],kpi:null},
+};
+const PROMO={coord:['7 个业务里至少 3 个到「可独立」','连续 2 个季度项目分值 ≥ 60'],pm:['7 个业务里至少 5 个「可独立」、1 个「可带教」','带教 1 名新人走完新人期','连续 2 个季度项目分值 ≥ 90','独立主持 3 次客户会议(PD / BD 勾)'],senior:['带团队、开发业务、创新、PD / Director 评审(PD / BD 勾)'],director:['—'],engineer:['还没设置晋级条件']};
+/* 晋级路线:定位 / 授权 / 学什么 / 怎么评(来自原型 v2 对比);晋级条件用平台的(12-22 定) */
+const LADDER=[
+ ['coord','含实习生、新人。在带教人指导下跟项目,逐步独立带 Coordinator 级项目','Level 1 安排类:自己提出,执行前确认;业务到「可独立」且管理行为过线后完全自主','定级后的个人计划:所选业务的关卡 + M0(必修)+ M1 – M8 按定级结果选 + 技能模块按需','业务测验、讲解和演练评分、签核;管理行为五项打分(平均 ≥ 3.5 且无一项低于 3)'],
+ ['pm','各主要业务的负责 PM','Level 1 完全自主;Level 2 带五问和方案共同评估','<span class="tag">留位置,待补充</span>','KPI 质量分 5 项 + 季度评估;管理行为每季度打分 <span class="tag t-a">建议</span>'],
+ ['senior','全套项目的负责 PM,兼带教人','代主管确认新人的 Level 1 安排 <span class="tag t-a">建议</span>;Level 3 仍需升级','<span class="tag">留位置,待补充</span>','KPI;管理行为平均 ≥ 4.0 <span class="tag t-a">建议</span>'],
+ ['director','带团队、开发业务、创新(平台上原名 PM Director,改名)','<span class="tag">留位置</span>','<span class="tag">留位置</span>','<span class="tag">留位置</span>']];
+/* 模块库:管理模块 M0 – M8(原必修 m1 – m3 并入)+ 技能模块 S1 – S7(原 6 个月课程)—— 12-22 定 */
+const MODS=[['M0','五问汇报 + 四问授权','所有人必修','能说出五问和四问,并用在一次真实汇报上',''],['M1','项目目标与需求','Project Brief','六项齐全并经确认',''],['M2','规划与拆解','WBS + Programme','有负责人和日期、标出关键路径、留缓冲',''],['M3','协作与沟通','Meeting Minutes + Action List','当天发出、行动有人有日期','并入原必修 m3 客户沟通:模拟一次客户会议,主持、记录、当天发 E2'],['M4','风险与问题','Risk & Issue Register','前三大风险有触发条件、措施、负责人',''],['M5','决策与解决问题','Decision Paper','五问格式、两个方案、明确建议','并入原必修 m2 专业评估:客户提要求先判断可行性,3 个案例'],['M6','供应商与交付','Recovery Plan','写清关键路径影响、保住交付日期或升级',''],['M7','客户变更与范围','Change Log','三项影响 + 客户书面确认','并入原必修 m1 意见转指令:把客户原话改写成编号清单,30 分钟'],['M8','复盘与改善','Project Close-out','验收、缺陷、文件齐全 + 一条改进','']];
+const SKILL=[['S1','3ds Max 相机','3 课','通过 / 未通过','原 M1'],['S2','彩平制作','4 课','通过 / 未通过','原 M2'],['S3','SU 建模 → Max','4 课','通过 / 未通过','原 M3'],['S4','实体模型独立跟项目','—','实体模型到「可独立」就算完成','原 M4'],['S5','AI 效果 / mood 工具','1 课','讲解评分表','原 M5'],['S6','SOP Map + checklist','1 课','讲解评分表','原 M6'],['S7','PS 后期基础(长期)','1 课','不考核','原 PS']];
+const RUB=[['讲解 Presentation','内容准确 · 流程清楚(workflow 了解程度)· 应对提问(追问 3 个「如果…怎么办」)· 表达与时间(10 分钟内)','带教人','已有'],['模拟演练 · 接 brief','资料问全 · 确认范围数量交期 · 会后纪要 E2 当天发 · 应对加需求(知道何时开变更单)','带教人','已有'],['模拟演练 · 写邮件','用对模板(E3 / E5…)· 信息完整 · 语气得体中英无误 · 2 小时内把客户意见转给深圳','带教人','已有'],['管理行为五项','需求管理 · 计划与控制 · 沟通协调 · 问题解决 · 交付意识','主管','新增']];
+const ACTS=['读懂资料,列出缺项','写交代单给深圳','排期,并和深圳确认','把各方意见汇总成清单','向客户专业地解释','客户提新要求时给两个方案','设计变更:当天发邮件、改日期','发出前自查,并标明 WIP / 待确认 / Final'];
+const CARDS=[['客户说「更高级一点」,没有具体意见','先问清:指材质、灯光还是配景?请对方给 1–2 张参考图','出两个方向的小样请对方选','对方给参考图后再改','persp'],['意见截止并确认后,又来新意见','说明这一轮已按确认的清单在做,新意见会完整记录','记入下一轮','必须插入的话,交付日期顺延 X 天',''],['已经第 3 轮,客户还要继续改','说明合同含 2 轮,第 3 轮已提醒,第 4 轮起收费','这一轮把意见一次收齐','由 Sales 出调整报价后继续',''],['设计变更了,但客户说日期不能动','说明新版影响哪个阶段、需要多做几天','调整日期','保持日期,请对方今天确认优先做哪些',''],['建筑师和开发商的意见互相矛盾','不自己选。把两条并排列出,请拍板的人定','按开发商','按建筑师;请今天回复,否则这一条先不动',''],['客户要求提前几天交','先不答应。对照排期和深圳确认后,当天书面答复','先交重点的 2–3 张','全部按原日期',''],['发的是 progress,客户当成成品挑细节','说明这一版是确认方向(角度 / 氛围),细节在下一阶段','这次只确认方向','细节意见一并记下,下阶段处理','persp'],['客户说屏幕上颜色不对','说明不同屏幕显示有差异,以校色屏或打样为准','提供色号对照','约当面在同一块屏上看','led'],['客户绕过 PM 直接找深圳或 Sales','不责怪。请对方把意见同时发给 PM,说明分开给容易漏','建一个群统一收','PM 每天固定时间汇总确认',''],['客户要求免费多加一张图','说明报价范围是几张,加图涉及建模和渲染时间','由 Sales 报加图费用','在现有图里调整角度代替','persp']];
+/* 各业务的关键节点和特别要注意(原型 v2 对比 ③,来自培训手册):知识库 B / W 里没有的,标「待录入」 */
+const KBD={
+ persp:[[['建模 · 白模角度','角度 shortlist 确认'],['AI 角度效果小样','角度 + 氛围确认'],['后期成图 · 交付','交付签收']],['白模先让客户 shortlist 角度,再进 AI','AI 小样阶段锁定角度和氛围,之后再改要收费','开始 AI 前发 Summary & update 邮件(U)','各方意见一次汇总','彩平必须有户型平面']],
+ anim:[[['脚本(PM)+ 模型(深圳)','脚本 + 模型确认'],['预演 · AI with mood','预演锁定'],['渲染单帧','单帧确认'],['网络渲染 · 后期合成','交付签收']],['脚本 PM 负责,模型深圳同步开工','预演控制在 3 天加意见轮','预演锁定后不改镜头路径','渲染像素先定,4K / 8K 另计时间与费用','成品检查音乐、文字、拼写和 logo']],
+ model:[[['需求 · 资料 · 底盘','底盘确认'],['Mock-up · 色板','材质书面确认'],['正式生产','80% 审核'],['修整 · 运输 · 安装','签收']],['只接受最终 BP 图','门尺寸决定模型能否进场','插头放底座内,和 ID 对展台','海外项目打包前签收','备件:阳台、立面、树、人']],
+ digital:[[['资料 · 点位 · 建模','模型确认(≤ 3 轮)'],['灯光材质','材质灯光确认'],['高清 · 程序 · 发布','上线']],['硬装 100% 准确(COH 验房)','点位数决定工作量和报价','多顾问时客户先内部汇总意见','高清阶段只做 PS 修改,重渲先找业务','服务器账号不存共享文件']],
+ saleskit:[[['资料 · 大纲','大纲确认'],['UI 设计','UI 确认(含拼写)'],['切图 · 开发','Demo 通过'],['微调 · 上线','上线']],['区位图、总图、立面表要工作文件','每个交互先问 IT 能否实现','图片 PC ≈ 500 KB,手机 ≈ 100 KB','视频同时出 MP4 和 webm','上架审核 2–4 周,倒推时间']],
+ led:[[['需求 · 图纸 · 下单','图纸签字'],['生产 · 老化','出货'],['运输 · 铁架 · 布线','线路验收'],['安装 · 调试 · 交接','交接']],['生产周期是硬约束,倒推下单日','不要太早到场(防潮),不正对空调','每批模组有色差,备品保管好','投影距离 = 屏宽 × 投射比','安装调试必须现场已通电']],
+ control:[[['需求 · 设备清单','设备 + 内容清单确认'],['UI 设计','UI 确认'],['程序 · 指令对接','离线测试通过'],['现场联调 · 交接','交接']],['先锁设备清单,再做 UI','视频文件名定稿后不要改','关键场景用有线','交接留程序备份和 IP 表']]};
+/* 每关并排:业务(平台现有)+ 管理模块 + 评估 + 1 对 1 提问(原型 v2 对比 ③) */
+const GATES=[
+ {n:'关 2 · 全业务轮岗',up:'→ 了解',biz:['读这个业务的 B 流程、C 清单排期、D 关键节点(实体模型、LED、中控多一项现场任务)'],mg:['M1 项目目标与需求','M2 规划与拆解'],ev:[['业务小测验 8 题','≥ 80 分','业务','已有'],['Project Brief、WBS 过关检查','过关标准全中','管理行为','新增']],one:'这个业务哪个确认节点最容易出问题?为什么?'},
+ {n:'关 3-1 · 跟项目',up:'→ 可协助,可以当负责 PM',biz:['跟 1 个真实项目:参加交接会、看完每个确认节点'],mg:['M3 协作与沟通(含原 m3 客户沟通)','M4 风险与问题','M5 决策与解决问题(含原 m2 专业评估)'],ev:[['跟项目签核','带教人签核','业务','已有'],['模拟接 brief','平均 ≥ 3.5 且无一项低于 3','业务','已有'],['模拟写邮件','平均 ≥ 3.5 且无一项低于 3','业务','已有'],['Risk Register、Decision Paper 过关检查','过关标准全中','管理行为','新增']],one:'这周你用五问汇报过什么问题?对方怎么回应的?',case:['客户在渲染大图之后要求改角度(第三轮修改,希望交付日期不变)。先自己写五问。','属于 Level 2。A 按变更处理,业务出 revised quotation,客户书面确认后重做;B 原角度按期交付,新角度作为追加项;C 后期能做到就不重渲。']},
+ {n:'关 3-2 · 独立带项目',up:'→ 可独立',biz:['协助 1 个项目,至少负责 2 个节点','独立带 1 个 Coordinator 级项目,带教人旁听'],mg:['M6 供应商与交付','M7 客户变更与范围(含原 m1 意见转指令)','M8 复盘与改善'],ev:[['协助、独立带签核','带教人签核','业务','已有'],['项目复盘讲解','平均 ≥ 3.5 且无一项低于 3','业务','已有'],['管理行为五项打分(第一次正式打分)','平均 ≥ 3.5 且无一项低于 3','管理行为','新增']],one:'这个项目里哪件事是你自己定的?哪件事你升级了?为什么?'}];
+const SOPQ=[['知识库分 A–I 九个板块。哪三个板块是每个业务各有一套的?','B 交接 + 制作流程、C 清单 · 排期 · 阶段准备、D 关键节点 + 总结邮件。'],['写出公司至少 6 个业务。','效果图、动画、实体模型、VR · 720 · 360 · AR、Sales Kit、LED · 投影 · MAXHUB、中控。'],['客户修改几轮免费?第 3 轮要做什么?第 4 轮起呢?','第 1、2 轮免费;第 3 轮发 E5 提醒邮件;第 4 轮起收费,Sales 48 小时内出 revised quotation。'],['内部修改算不算向客户收费的轮数?','不算,只留记录。'],['每次会议之后要发什么?什么时候发?','会议纪要(E2),当天发出。'],['收到客户意见后,要在多久之内整理好转给深圳?','2 小时内。'],['发小样请客户确认,用哪封邮件模板?','E3 小样确认。'],['已经确认的资料又来了新版本,有哪三种处理方式?','调整日期;保持原日期,请客户当天确认优先做哪些;另开变更单收费。'],['同一个业务的修改累计到 3 轮以上,会触发什么?','出现在总览的「风险与受阻」,要开原因会。'],['能力矩阵的四个级别是什么?到哪一级才能当负责 PM?','了解、可协助、可独立、可带教。到「可协助」。']];
+const FIX=[['业务测验 < 80 分','重读该业务 B / C / D,带教人口头抽 3 个错题','重考'],['讲解 ·「流程清楚」< 3','再跟一次该业务的交接会,画出阶段和确认节点','重讲'],['模拟接 brief ·「资料问全」< 3','对照该业务资料清单逐项练一遍;修 M1','重演'],['模拟写邮件 ·「2 小时内转意见」< 3','在真实项目上连续 3 次按时转意见,带教人签核','签核'],['管理行为 · 需求管理 < 3','修 M1、M7,补交 Project Brief 或 Change Log','下季度重打'],['管理行为 · 计划与控制 < 3','修 M2、M4,补交 WBS 或 Risk Register','下季度重打'],['管理行为 · 沟通协调 < 3','修 M3,主持一次会议并当天发纪要','下季度重打'],['管理行为 · 问题解决 < 3','修 M5、M6,用五问补交一份 Decision Paper','下季度重打'],['管理行为 · 交付意识 < 3','修 M8,补交一份 Project Close-out','下季度重打']];
+const SECS=[['A','成员架构',1],['B','交接 + 制作流程',0],['C','清单 · 排期 · 阶段准备',0],['D','关键节点 + 总结邮件',0],['E','会议 + 项目复盘',1],['F','邮件模板 + 项目规范',1],['G','员工培训',1],['H','新技术 / 信息收集',1],['I','改进方案',1],['W','重点注意',0]];
+const KBDOCS={
+ sop:{t:'Audax 业务流程地图(SOP Map v5)',biz:'overview',sec:'',v:'v1 · 11-13',by:'系统',note:'首页地图',used:['关 1「读 SOP Map」(所有新人)','技能模块 S6 SOP Map + checklist']},
+ wf:{t:'Audax Services Workflow',biz:'none',sec:'',v:'v1 · 11-11',by:'总监 PD',note:'未归类(附件)',used:[]},
+ sz:{t:'Audax - SZ 团队人员架构',biz:'none',sec:'',v:'v1 · 11-10',by:'总监 PD',note:'未归类(附件)· 建议归到 总览 A',used:['应该给关 1「总览 · A 成员架构」用(现在 A 是空的)']},
+ ledB:{t:'LED · 投影 · 电视 落地流程(8 步)',biz:'led',sec:'B',v:'v2 · 12-03',by:'JM',note:'附件 2',used:['LED 关 2「读 B」','LED 关 3-1、3-2 的实操']},
+ ledW:{t:'LED · 投影 · 电视 · 重点注意(看图)',biz:'led',sec:'W',v:'v2 · 12-03',by:'JM',note:'',used:['LED 关 2 现场任务「跟一次现场安装」前读'],card:'客户说屏幕上颜色不对'},
+ a1:{t:'脚本 PM 负责,模型深圳同步开工',biz:'anim',sec:'W',v:'v1 · 12-04',by:'总监 PD',note:'只有标题',used:['动画 关 2']},
+ a2:{t:'预演以往最耗时:控制在 3 天 + 意见轮',biz:'anim',sec:'W',v:'v1 · 12-04',by:'总监 PD',note:'只有标题',used:['动画 关 2']},
+ a3:{t:'预演锁定后不改镜头路径',biz:'anim',sec:'W',v:'v1 · 12-04',by:'总监 PD',note:'只有标题',used:['动画 关 2']},
+ a4:{t:'渲染像素先定,4K / 8K 另计时间与费用',biz:'anim',sec:'W',v:'v1 · 12-04',by:'总监 PD',note:'只有标题',used:['动画 关 2']},
+ a5:{t:'成品检查音乐、文字描述、拼写和 logo',biz:'anim',sec:'W',v:'v1 · 12-04',by:'总监 PD',note:'只有标题',used:['动画 关 2']},
+};
+const PMWORK=[['五问汇报','发生了什么、影响、已做、建议、需要的支持','M0 · 定级第 3 步','搬入'],['三级授权与四问自检','Level 1 / 2 / 3 的定义和判断方法','M0 · 晋级路线「能自己决定什么」','搬入'],['PM 标准工作法','Understand → Define → Plan → Execute → Control → Deliver → Close','全部管理模块','搬入'],['核心笔记 10 条','6 条日常做法 + 4 个《Making Things Happen》模型','复习','搬入'],['问答卡 14 张','热身和复习用','每周带教','搬入'],['案例库 3 个','LED 延误、渲染后改角度、现场条件不具备','关 3-1 / 3-2','搬入'],['M1 – M8 管理模块教材','每个模块一篇:产出模板 + 过关标准','个人计划','搬入'],['原必修 m1 – m3 的任务和评分表','意见转指令 / 专业评估 / 客户沟通','并入 M7 / M5 / M3','已在平台'],['管理案例题(定级用)','短案例,用五问作答,3 – 5 个','定级第 3 步','待写']];
+let ADDED={};
+const REVIEWQ=[['Alice Lee','带教人填定级结果','关 0 · 超 17 天'],['Kai Sheng','带教人填定级结果','关 0 · 超 17 天'],['Dylan','带教人填定级结果','关 0 · 超 17 天']];
+const stLv=p=>Object.values(p.m).filter(v=>v>=1).length;
+
+/* ================= 外框 ================= */
+function tabsFor(){const t=[['map','⓪ 现状和改动'],['me',admin()?'① 成长档案':'① 我的成长'],['kb','② 知识库'],['tr',admin()?'③ 培训管理':'③ 培训'],['team','④ 团队培训规划']];if(admin())t.push(['kpi','⑤ KPI 看板']);return t}
+function render(){
+  if(!tabsFor().some(x=>x[0]===tab))tab='me';
+  if(!canSee(who))who=admin()?'Alice Lee':ME[role];
+  $('#side').innerHTML=['总览','项目','团队负载','我的待办','向上汇报','统计报表','通讯录','项目档案','AV 方案成本','收款看板','用户与权限'].map(x=>`<div class="it">${x}</div>`).join('')+`<div class="it on">PM 成长 <span class="new" style="background:#fff">新</span></div><div class="gone">知识库</div><div class="gone">新人培训</div><div class="gone">团队培训规划</div><div class="gone">KPI 看板</div>`+['规则设置','模板管理'].map(x=>`<div class="it">${x}</div>`).join('');
+  $('#tabs').innerHTML=tabsFor().map(([k,n])=>`<span class="${k===tab?'on':''}" onclick="go('${k}')">${n}</span>`).join('');
+  $('#page').innerHTML=({map:pMap,me:pMe,kb:pKb,tr:pTr,team:pTeam,kpi:pKpi})[tab]();
+}
+function go(t,o={}){if('who' in o)who=o.who;if('trTab' in o)trTab=o.trTab;if('gbiz' in o)gbiz=o.gbiz;if('biz' in o){biz=o.biz;kbTab='biz';doc=''}if(o.doc){doc=o.doc;const d=KBDOCS[o.doc];if(d){kbTab='biz';biz=d.biz}}if(o.kbTab)kbTab=o.kbTab;tab=t;render();scrollTo(0,0)}
+
+/* ================= ⓪ 现状和改动 ================= */
+function pMap(){
+ return `<div class="note"><b>这一页是给你看的说明,不在平台上。</b>内容取自平台现在的数据(12/22 用总监 PD 看的),再并入原型 v2(对比)7 页的设计。<span class="tag t-a">新增</span> = 平台上要新做的;<span class="demo">示意</span> = 还没有数据,或 KPI 分数(你说不放真实值)。</div>
+ <div class="card"><div class="bar"><span class="ttl">已定(12-22)</span></div>${tbl(['#','问题','决定'],[
+  ['1','三套编号撞了(必修 m1–m3、课程 M1–M6、管理模块 M0–M8)','管理模块用 <b>M0 – M8</b>;原必修模块并进去(m1 意见转指令 → M7、m2 专业评估 → M5、m3 客户沟通 → M3 <span class="tag t-a">对应关系是我建议的</span>);课程改叫技能模块 <b>S1 – S7</b>'],
+  ['2','Coordinator → PM 的晋级条件','<b>跟平台</b>:7 个业务里 3 个可独立 + 连续 2 个季度 ≥ 60'],
+  ['3','Sales 看全部人的 KPI','<b>Sales 不看</b>(把开关关掉)'],
+  ['4','新人期多长','<b>跟原型</b>:不再固定 12 周。定级(第一次测评)后,由 PD 和 FW 定这个人的学习期,先排 1 – 2 个月的个人计划;出关考核放在计划最后'],
+  ['5','PM Director 改名','改成 Project Director;实习生和新人都算 Project Coordinator'],
+  ['6','原来的 6 个月课程','放进模块库做技能模块,按人选修,不再有固定课程'],
+  ['7','定级的管理题','用五问写一个案例;学员看得到分数,看不到评分细则'],
+  ['8','个人计划谁定稿','PD 和 FW']])}</div>
+ <div class="card"><div class="bar"><span class="ttl">平台现在有什么 / 空着的</span></div>${tbl(['块','现在有的','空着 / 没做的'],[
+  ['<b>知识库</b>','10 篇:总览 1(SOP Map v5)、LED 2(B 落地流程、重点注意)、动画 5(重点注意,只有标题)、未归类 2','<span class="hl">效果图、实体模型、VR、Sales Kit、中控的 B / C / D 全空;LED 缺 C / D;动画缺 B / C / D;总览 A、F、G 空</span>。各业务的关键节点和注意事项培训手册里有,整合时录进去(② 里标「待录入」)'],
+  ['<b>新人培训</b>','关 0 – 关 3-2 + 出关考核;3 张评分表;3 个必修模块;6 门课程(学员已排);每周带教规则 + 8 个动作;情境卡 10 张;职位 5 个(含 Engineer)','<span class="hl">题库 8 份都是 0 题;3 个新人关 0 超过 17 天(等 JM 填定级);每周带教 0 条;额外培训内容 0</span>'],
+  ['<b>团队培训规划</b>','深圳(Fengwen,5 个组)、新加坡(JM,7 人)','<span class="hl">要求、计划、反馈都没有;目标没填;各组人数没填;新加坡负责人还是 JM</span>'],
+  ['<b>KPI 看板</b>','2026-Q4;质量分 5 项;季度评估 4 种结果;3 种评分卡;每月 1 对 1 改进项;PM 看自己的(开)','<span class="hl">每月改进项一条都没有;Sales 看全部(开,要关)</span>']])}</div>
+ <div class="card"><div class="bar"><span class="ttl">平台改动清单</span><span class="sub">定稿后拆成需求单;「只录内容」的不用开发</span></div>${tbl(['#','改动','位置','类型'],[
+  ['1','左边菜单四项合成「PM 成长」,顶上页签','PM 成长','<span class="tag t-b">结构调整</span>'],
+  ['2','成长档案:一个人一页(级别、授权、晋级条件、矩阵、关卡、个人计划、KPI、团队培训)','① 成长档案','<span class="tag t-a">新增页面</span>'],
+  ['3','知识库分「业务流程」「项目管理工作法」;每篇加「关联」栏;改版自动提醒重读','② 知识库','<span class="tag t-a">新增</span>'],
+  ['4','级别改名 PM Director → Project Director','职位、KPI、晋级路线','<span class="tag t-b">改名</span>'],
+  ['5','晋级路线:每级的定位、授权、学什么、怎么评(条件沿用平台)','③ 路径与评分表','<span class="tag t-a">新增内容</span>'],
+  ['6','定级五步:加业务摸底测验、管理案例题','③ 入职定级(关 0)','<span class="tag t-a">新增步骤</span>'],
+  ['7','个人计划 + 学习期定级后定(取消固定 12 周)','① 成长档案','<span class="tag t-a">新增功能</span>'],
+  ['8','模块库:管理模块 M0 – M8(并入 m1 – m3)、技能模块 S1 – S7(原课程)','③ 模块库','<span class="tag t-b">结构调整</span>'],
+  ['9','每一关并排管理模块 + 1 对 1 固定提问','③ 路径与评分表','<span class="tag t-a">新增字段</span>'],
+  ['10','管理行为五项评分表(主管评)','③ 待我评估','<span class="tag t-a">新增评分表</span>'],
+  ['11','补训对应表;评估没过自动进个人计划','③ 评估与补训','<span class="tag t-a">新增规则</span>'],
+  ['12','KPI 短板一键建议补训;每月 1 对 1 改进项进个人计划;Sales 不看 KPI','⑤ KPI','<span class="tag t-a">新增</span>'],
+  ['13','≥ 3 人缺同一模块自动生成团队培训要求;开完自动在各人计划打勾','④ 团队培训规划','<span class="tag t-a">新增</span>'],
+  ['14','工作法、案例库、各业务 B / C / D、题库录入','② 知识库、③ 题库','<span class="tag t-g">只录内容</span>'],
+  ['15','PM、Senior PM、Director 的培训内容','③ 晋级路线','<span class="tag">留位置</span>']])}</div>
+ <div class="card"><div class="bar"><span class="ttl">上线前要先补的数据</span><span class="sub">不用开发,PD / JM 在平台上做</span></div>${tbl(['事','谁'],[['导入题库(68 题)+ 补 SOP 基础测验','PD'],['给 Alice Lee、Kai Sheng、Dylan 填定级结果','JM'],['新加坡团队培训负责人改成总监 PD','PD'],['Dylan 选职位级别;Beatrice 定带教人;把 Eric 加进培训名单','PD'],['「SZ 团队人员架构」归到 总览 A','PD']])}</div>
+ <div class="card"><div class="bar"><span class="ttl">四块怎么串</span><span class="sub"><span class="auto">自动</span> = 系统做;<span class="one">一键</span> = 提示,由人点</span></div>
+ <div class="loop">
+  <div class="node k"><b>① 成长档案</b>一个人一页:级别、授权、晋级条件、能力矩阵、关卡、个人计划、KPI、团队培训</div>
+  <div class="node"><b>② 知识库</b>业务流程 / 项目管理工作法;每篇:用在哪一关、相关情境卡、谁读过<div class="arrowtxt">改版 → <span class="auto">自动</span> 提醒重读</div></div>
+  <div class="node"><b>③ 培训</b>定级 · 待我评估 · 每周带教 · 情境卡 · 矩阵 · 路径 · 模块库 · 补训 · 题库<div class="arrowtxt">没过 → <span class="auto">自动</span> 补训进①</div></div>
+  <div class="node"><b>⑤ KPI</b>质量分 5 项、季度评估、每月 1 对 1<div class="arrowtxt">低于线 → <span class="one">一键</span> 建议补训;改进项进①</div></div>
+  <div class="node"><b>④ 团队培训规划</b><div class="arrowtxt">≥ 3 人缺同一模块 → <span class="auto">自动</span> 要求;开完 → <span class="auto">自动</span> 打勾</div></div>
+  <div class="node"><b>回到 ⑤</b>下季度质量分看效果</div></div></div>`;
+}
+
+/* ================= ① 成长档案 ================= */
+function pMe(){
+ const list=admin()?Object.keys(PEOPLE):[ME[role],...mentees()].filter(n=>PEOPLE[n]);
+ const p=PEOPLE[who];const self=who===ME[role];
+ let h='';
+ if(list.length>1)h+=`<div class="sub2">${list.map(n=>`<span class="chip ${n===who?'on':''}" onclick="who='${n}';render()">${n===ME[role]?'我':n}</span>`).join('')}${admin()?'<span class="chip" onclick="toast(\'Eric(角色:成员)还不在培训名单里\')">+ 添加(Eric 还没加)</span>':''}</div>`;
+ if(admin())h+=`<div class="note"><b>PD 要处理的(平台现在的状态):</b>3 个新人关 0 超过 17 天,等 JM ${L('填定级','go(\'tr\',{trTab:\'place\'})')} · 题库全是 0 题,${L('去导入','go(\'tr\',{trTab:\'bank\'})')} · Dylan 职位级别空着 · Beatrice 没有带教人 · Eric 不在培训名单 · 新加坡团队培训负责人还是 JM</div>`;
+ const pos=p.lv?POS[p.lv]:null;const lad=LADDER.find(x=>x[0]===p.lv);
+ h+=`<div class="card"><div class="bar"><span class="ttl" style="font-size:16px">${who}</span><span class="tag">职位:${p.posTxt}</span><span class="tag ${p.lv?'t-b':'t-r'}">职位级别:${pos?pos[0]:'没选'}</span><span class="sub">带教人 ${p.mentor||'<b style="color:#b91c1c">没有</b>'}${p.novice?' · 新人期 '+p.novice+' 开始 · 学习期:定级后定':''}</span></div>
+  <div class="pad"><div class="lv">${['coord','pm','senior','director'].map(k=>`<div class="lvc ${k===p.lv?'on':''}">${POS[k][0]}</div>`).join('')}</div>
+  ${lad?`<div style="margin-top:10px">${tbl(['',''],[['定位',lad[1]],['能自己决定什么',lad[2]]]).replace('<tr><th></th><th></th></tr>','')}</div>`:''}
+  <div style="margin-top:10px"><b>晋级到下一级的条件</b>(平台的规则)<ul style="margin:4px 0 0;padding-left:18px">${(PROMO[p.lv||(p.posTxt==='Engineer'?'engineer':'coord')]||[]).map(u=>`<li>${u}${/季度/.test(u)?(p.kpi?` · 本季度 ${p.kpi.q} 分 <span class="demo">示意</span>`:' · 新人期还没有季度分'):''}${/可独立/.test(u)?` · 现在 ${Object.values(p.m).filter(v=>v>=3).length} 个可独立`:''}</li>`).join('')}</ul></div></div>
+  ${rel([L('晋级路线','go(\'tr\',{trTab:\'path\'})'),p.kpi&&admin()?L('KPI','go(\'kpi\')'):''])}</div>`;
+ h+=`<div class="card"><div class="bar"><span class="ttl">能力矩阵</span><span class="sub">点业务名看它在知识库里的 B / C / D</span></div><table><tr>${BIZ.map(([k,n])=>`<th>${L(n,`go('kb',{biz:'${k}'})`)}</th>`).join('')}</tr><tr>${BIZ.map(([k])=>`<td><span class="tag ${LVC[p.m[k]]}">${LV[p.m[k]]}</span></td>`).join('')}</tr></table></div>`;
+ if(p.novice){
+  h+=`<div class="card"><div class="bar"><span class="ttl">入职定级(五步)</span><span class="sub">平台现在只有第 1、4、5 步的「定级结果」</span></div>${tbl(['步','内容','状态'],[
+   ['1 自评问卷','7 个业务:没做过 / 做过 / 独立带过','<span class="tag t-g">已填</span>'],
+   ['2 业务摸底测验 <span class="tag t-a">新增</span>','SOP 基础 10 题,不设通过线,只看起点','<span class="tag">还没考</span> <span class="sub">(题库要先导入)</span>'],
+   ['3 管理案例题 <span class="tag t-a">新增</span>','用五问写一个案例,20 分钟,10 分','<span class="tag">还没考</span>'],
+   ['4 面谈追问','对「做过」的业务追问流程','<span class="tag">等 JM</span>'],
+   ['5 定级结果 + 个人计划 + 学习期','每个业务的起步级别、要修的管理模块、学习期(PD 和 FW 定稿)',`<span class="tag t-r">超 17 天</span> ${canCoach(who)?L('去定级','go(\'tr\',{trTab:\'place\'})'):''}`]])}</div>`;
+  h+=`<div class="card"><div class="bar"><span class="ttl">关卡进度</span><span class="sub">平台现在的数据</span></div>${tbl(['关','状态'],[['关 1 基础认知','<span class="tag">未解锁</span> <span class="sub">要读的「总览 A、F」在知识库里是空的;SOP 基础测验没有题</span>'],['关 2 全业务轮岗',`${stLv(p)} / 7 个业务到「了解」(上线时按经验初始化的级别)`],['管理模块 M0 – M8','<span class="tag">定级后按结果排</span>'],['出关考核','<span class="tag">未解锁</span>(在个人计划最后)']])}</div>`;
+ }
+ if(p.kpi){const fixMod=p.kpi.gap==='闸门准时率'?'M2 规划与拆解':'M7 客户变更与范围';h+=`<div class="card"><div class="bar"><span class="ttl">KPI · 2026-Q4</span><span class="demo">分数示意</span><span class="sub">本人、带教人、PD / BD 看得到;Sales 不看</span><span class="sp"></span>${admin()?L('在 KPI 看板里看','go(\'kpi\')'):''}</div>
+  ${tbl(['季度项目分值','级别区间','质量分(5 项加权)','短板'],[[p.kpi.q,POS[p.lv][1]+' <span class="tag t-a">'+p.kpi.state+'</span>',p.kpi.qual,p.kpi.gap?'<span class="hl">'+p.kpi.gap+'</span>':'—']])}
+  ${p.kpi.gap?`<div class="pad" style="padding-top:10px"><span class="one">一键</span> <b>建议补训:</b>「${p.kpi.gap}」低于线 → ${fixMod} ${ADDED[who]?'<span class="tag t-g">已加入计划</span>':canCoach(who)?`<button class="btn btn-navy" onclick="ADDED['${who}']=1;toast('已加进 ${who} 的个人计划');render()">加入计划</button>`:'<span class="sub">(等带教人或 PD 决定)</span>'}</div>`:''}</div>`;}
+ else h+=`<div class="card"><div class="bar"><span class="ttl">KPI</span><span class="sub">${p.novice?'新人期没有季度分,转正后显示':'还没有项目,没有季度分'}</span></div></div>`;
+ /* 个人计划 */
+ const rows=[];
+ if(p.novice){const learn=BIZ.filter(([k])=>p.m[k]===0).map(([,n])=>n);
+  rows.push(['资料库自学',['SOP Map · 总览 A / F','','','','','','',''],'course']);
+  rows.push(['业务关',['关 1','关 2:'+(learn[0]||''),'关 2:'+(learn[1]||learn[0]||''),'关 2:'+(learn[2]||''),'主业务 关 3-1','关 3-1','关 3-2','关 3-2'],'biz']);
+  rows.push(['管理模块',['M0','M1','M2','M3','M4','M5','M7','M8'],'mg']);}
+ if(p.courses.length)rows.push(['技能模块',p.courses.map(c=>{const s=SKILL.find(x=>x[0]===c);return c+' '+s[1]}).concat(Array(8).fill('')).slice(0,8),'course']);
+ if(ADDED[who])rows.push(['建议补训',[(p.kpi.gap==='闸门准时率'?'M2':'M7')+' · 来自 KPI','','','','','','',''],'fix']);
+ if(p.novice)rows.push(['评估点',['摸底 · 案例题','SOP 测验 · 讲解','业务小测验','','模拟演练','','','五项打分 · 出关'],'ev']);
+ const cols='110px repeat(8,minmax(80px,1fr))';
+ h+=`<div class="card"><div class="bar"><span class="ttl">个人计划</span><span class="tag t-a">新增</span><span class="sub">${p.novice?'草稿:按他现在的级别排的(没学过的业务先轮岗);定级后由 PD 和 FW 定稿,学习期也那时定':'转正后按需要从模块库挑'}</span><span class="sp"></span><span class="tag t-b">业务</span><span class="tag t-p">管理模块</span><span class="auto">补训</span><span class="tag t-g">团队培训</span></div>
+ ${rows.length?`<div class="wk"><div class="r" style="grid-template-columns:${cols}"><div></div>${Array.from({length:8},(_,i)=>`<div class="h">第 ${i+1} 周</div>`).join('')}</div>${rows.map(r=>`<div class="r" style="grid-template-columns:${cols}"><div class="l">${r[0]}</div>${r[1].map(c=>{if(!c)return '<div class="c no"></div>';const m=c.match(/^M\d/);return `<div class="c ${r[2]}"${m?` style="cursor:pointer" onclick="go('tr',{trTab:'mods'})"`:''}>${c}</div>`}).join('')}</div>`).join('')}<div class="r" style="grid-template-columns:${cols}"><div class="l">1 对 1</div>${Array.from({length:8},()=>'<div class="c course">15 分钟</div>').join('')}</div></div>`:'<div class="pad sub">还没有排计划。</div>'}
+ ${rel([L('模块库','go(\'tr\',{trTab:\'mods\'})'),L('补训对应表','go(\'tr\',{trTab:\'fix\'})'),L('团队培训规划','go(\'team\')')])}</div>`;
+ h+=`<div class="card"><div class="bar"><span class="ttl">评估记录</span></div>${tbl(['业务级别','管理行为五项','待补训'],[[BIZ.filter(([k])=>p.m[k]>=1).map(([k,n])=>n+' '+LV[p.m[k]]).join(' · ')||'—','还没打分','—']])}</div>`;
+ h+=`<div class="card"><div class="bar"><span class="ttl">参加的团队培训</span><span class="sp"></span>${L('去团队培训规划','go(\'team\')')}</div><div class="pad sub">新加坡团队培训规划里还没有排任何一场。</div></div>`;
+ return h;
+}
+
+/* ================= ② 知识库 ================= */
+function pKb(){
+ const tabs=`<div class="sub2"><span class="chip ${kbTab==='biz'?'on':''}" onclick="kbTab='biz';render()">业务流程</span><span class="chip ${kbTab==='pm'?'on':''}" onclick="kbTab='pm';render()">项目管理工作法 <span class="new">新</span></span><span class="sp"></span><span class="sub">平台现在共 10 篇;首页流程地图、在线预览、编辑权限都不变</span></div>`;
+ if(kbTab==='pm')return tabs+`<div class="card"><div class="bar"><span class="ttl">项目管理工作法</span><span class="sub">放在知识库 › G 员工培训(现在是空的);内容来自培训手册</span></div>${tbl(['文档','内容','用在','状态'],PMWORK.map(d=>[d[0],d[1],d[2],`<span class="tag ${d[3]==='已在平台'?'t-g':d[3]==='待写'?'':'t-a'}">${d[3]}</span>`]))}</div>
+  <div class="card"><div class="bar"><span class="ttl">题目示例</span><span class="sub">切换右上角账号看答案是否可见</span></div><div class="pad">客户修改几轮免费?第 3 轮要做什么?第 4 轮起呢?${ans(SOPQ[2][1])}</div></div>`;
+ const bizs=[['overview','总览 / 通用'],...BIZ,['none','未归类']];
+ const docsIn=(b,s)=>Object.entries(KBDOCS).filter(([,d])=>d.biz===b&&(d.sec||'')===s);
+ const D=KBDOCS[doc];const draft=doc&&doc.startsWith('draft:');const dk=draft?doc.split(':'):null;
+ let left=`<div class="card"><div class="bar"><span class="ttl">${(bizs.find(x=>x[0]===biz)||[])[1]}</span></div>`;
+ if(biz==='none')left+=docsIn('none','').map(([k,d])=>`<div class="doc ${k===doc?'on':''}" onclick="doc='${k}';render()">${d.t}</div>`).join('');
+ else{if(biz==='overview')left+=docsIn('overview','').map(([k,d])=>`<div class="doc ${k===doc?'on':''}" onclick="doc='${k}';render()">${d.t}</div>`).join('');
+  const secs=biz==='overview'?SECS:SECS.filter(s=>!s[2]);
+  left+=secs.map(([s,n])=>{const ds=docsIn(biz,s);const need=(s==='B'||s==='C'||s==='D')&&biz!=='overview'?'关 2 要读':biz==='overview'&&(s==='A'||s==='F')?'关 1 要读':biz==='overview'&&s==='G'?'工作法放这里':'';
+   let x=`<div class="sec">${s} ${n}</div>`+ds.map(([k,d])=>`<div class="doc ${k===doc?'on':''}" onclick="doc='${k}';render()">${d.t}</div>`).join('');
+   if(KBD[biz]&&(s==='B'||s==='D')&&!ds.length)x+=`<div class="doc ${doc==='draft:'+biz+':'+s?'on':''}" onclick="doc='draft:${biz}:${s}';render()">${BIZN[biz]} · ${s==='B'?'流程和确认节点':'关键节点'} <span class="tag t-a">待录入</span></div>`;
+   else if(KBD[biz]&&s==='W'&&!ds.length)x+=`<div class="doc ${doc==='draft:'+biz+':W'?'on':''}" onclick="doc='draft:${biz}:W';render()">${BIZN[biz]} · 特别要注意 <span class="tag t-a">待录入</span></div>`;
+   else if(!ds.length)x+=`<div class="empty">还没有文档${need?' · '+need:''}</div>`;return x}).join('');}
+ left+='<div style="height:8px"></div></div>';
+ let mid='<div class="bar sub">选左边一篇文档</div>',right='';
+ if(draft){const k=KBD[dk[1]];const isW=dk[2]==='W';
+  mid=`<div class="bar"><span class="ttl">${BIZN[dk[1]]} · ${isW?'特别要注意':dk[2]==='D'?'关键节点(总结邮件待补)':'流程和确认节点'}</span><span class="tag t-a">待录入 · 内容来自培训手册</span></div><div class="pad">${isW?'<ul style="margin:0;padding-left:18px">'+k[1].map(w=>`<li>${w}</li>`).join('')+'</ul>':tbl(['阶段','确认节点'],k[0].map((x,i)=>['P'+(i+1)+' '+x[0],x[1]]))}</div>`;
+  right=`<div class="bar"><span class="ttl">关联</span><span class="new">新</span></div><div class="pad" style="font-size:12.5px"><b>用在</b><br>${L(BIZN[dk[1]]+' 关 2「读 B / C / D」','go(\'tr\',{trTab:\'path\',gbiz:\''+dk[1]+'\'})')}<br>${BIZN[dk[1]]} 的业务小测验<br><br><b>相关情境卡</b><br>${CARDS.filter(c=>c[4]===dk[1]).map(c=>'「'+c[0]+'」').join('<br>')||'—'}</div>`;}
+ else if(D){mid=`<div class="bar"><span class="ttl">${D.t}</span><span class="tag">${D.v}</span><span class="sub">${D.by}${D.note?' · '+D.note:''}</span></div><div class="pad sub" style="min-height:200px">(文档内容和在线预览,和现在一样)</div>`;
+  right=`<div class="bar"><span class="ttl">关联</span><span class="new">新</span></div><div class="pad" style="font-size:12.5px"><b>用在</b><br>${D.used.length?D.used.map(u=>L(u,'go(\'tr\',{trTab:\'path\'})')).join('<br>'):'<span class="sub">培训里还没有用到</span>'}<br><br><b>相关情境卡</b><br>${D.card?'「'+D.card+'」':D.biz==='anim'?'「已经第 3 轮,客户还要继续改」':'—'}<br><br><b>${admin()?'谁读过':'我读过没有'}</b><br><span class="sub">上线后显示</span><br><br><b>改版</b><br>${D.v} · 改版后 <span class="auto">自动</span> 提醒用到它的人重读</div>`;}
+ return tabs+`<div class="sub2">${bizs.map(([k,n])=>`<span class="chip ${k===biz?'on':''}" onclick="biz='${k}';doc='';render()">${n}</span>`).join('')}</div><div class="kb"><div>${left}</div><div class="card">${mid}</div><div class="card">${right}</div></div>`;
+}
+
+/* ================= ③ 培训 ================= */
+function pTr(){
+ const subs=admin()?[['review','待我评估'],['place','入职定级'],['coach','每周带教'],['cards','情境卡'],['matrix','能力矩阵'],['path','路径与评分表 · 晋级路线'],['mods','模块库'],['fix','评估与补训'],['bank','题库']]:role==='jm'?[['review','待我评估'],['place','入职定级'],['coach','每周带教'],['cards','情境卡'],['mods','模块库(只看)'],['fix','评估与补训']]:[['cards','情境卡'],['mods','模块库(只看)']];
+ if(!subs.some(s=>s[0]===trTab))trTab=subs[0][0];
+ let h=`<div class="sub2">${subs.map(([k,n])=>`<span class="chip ${k===trTab?'on':''}" onclick="trTab='${k}';render()">${n}</span>`).join('')}</div>`;
+ if(trTab==='review'){const q=REVIEWQ.filter(r=>canCoach(r[0]));
+  h+=`<div class="card"><div class="bar"><span class="ttl">待我评估 (${q.length})</span><span class="sub">平台现在的队列</span></div>${tbl(['谁','评什么',''],q.map(r=>[L(r[0],`go('me',{who:'${r[0]}'})`),r[1],`<span class="tag t-r">${r[2]}</span> ${L('去定级','trTab=\'place\';render()')}`]))}
+  <div class="pad sub" style="padding-top:8px">评分表多一张「管理行为五项」(主管评)。评估没过 → 按${L('补训对应表','trTab=\'fix\';render()')} <span class="auto">自动</span> 加进个人计划。</div></div>`;}
+ else if(trTab==='place'){h+=`<div class="card"><div class="bar"><span class="ttl">入职定级 · 五步</span><span class="sub">入职第 1 – 2 天;在职员工跳过第 1 步,直接读能力矩阵</span></div><div class="pad">${tbl(['步','内容','平台'],[['1 自评问卷','7 个业务:没做过 / 做过 / 独立带过','<span class="tag t-g">已有</span>'],['2 业务摸底测验','SOP 基础 10 题,每题 10 分,不设通过线;自学后同一套题用来过关(≥ 80 分)','<span class="tag t-a">新增</span>'],['3 管理案例题','给一个短案例,用五问写出来,20 分钟,10 分','<span class="tag t-a">新增</span>'],['4 面谈追问','对「做过」的业务追问流程','<span class="tag t-g">已有</span>'],['5 定级结果 + 个人计划 + 学习期','每个业务的起步级别、要修的管理模块、学习期;PD 和 FW 定稿','<span class="tag t-a">计划和学习期新增</span>']])}</div></div>
+  <div class="card"><div class="bar"><span class="ttl">在等定级的人</span><span class="sub">平台现在的</span></div>${tbl(['谁','带教人','开始','自评','摸底','案例题','面谈',''],['Alice Lee','Kai Sheng','Dylan'].filter(canCoach).map(n=>[L(n,`go('me',{who:'${n}'})`),'JM','12-04','<span class="tag t-g">已填</span>','<span class="tag">—</span>','<span class="tag">—</span>','<span class="tag">—</span>','<span class="tag t-r">超 17 天</span>']))}</div>
+  <div class="card"><div class="bar"><span class="ttl">第 2 步 · 业务摸底测验(SOP 基础 10 题)</span><span class="sub">题库现在是 0 题,这 10 题要录入;学员看得到得分,看不到答案</span></div><div class="pad"><ol style="margin:0;padding-left:20px">${SOPQ.map(q=>`<li style="margin-bottom:7px">${q[0]}${ans(q[1])}</li>`).join('')}</ol></div></div>
+  <div class="card"><div class="bar"><span class="ttl">第 3 步 · 管理案例题</span><span class="tag t-a">建议</span></div><div class="pad"><b>题目示例:</b>你负责的效果图项目,客户周四下午发来新版立面图,原定下周一交付成图。深圳说按新图重做要多 3 天。请用五问写出你会怎样向主管汇报。</div>
+  ${staff()?tbl(['五问','0 分','1 分','2 分','弱项对应的模块'],[['发生了什么','没写','写了但没有日期或版本','事实清楚:谁、何时、哪一版','M1 · M3'],['影响是什么','没写','只说「会延误」','写出几天、影响哪个节点和交付日期','M2 · M4'],['我已经做了什么','没写','只是转告了深圳','问过工期、查过是否属于新版本资料','M6'],['我建议怎么办','没写','只有一个做法','至少两个方案并说明取舍','M5 · M7'],['我需要什么支持','没写','笼统地请主管决定','说清要谁在何时决定什么,并判断属于 Level 几','M0']]):'<div class="pad sub">🔒 评分细则只有 PD、FW 和带教人看得到</div>'}</div>`;}
+ else if(trTab==='coach'){h+=`<div class="card"><div class="bar"><span class="ttl">每周带教</span><span class="sub">本周 2026-12-21 · 平台现在一条记录都没有</span></div>${tbl(['规则(平台现在的)','值'],[['复述对 ≥','90%'],['插手 ≤','1 次 / 周'],['自查对 ≥','70%'],['情境题 ≥','2 分'],['连续几周达标算能放手','3 周'],['几周没进步提醒','3 周'],['提醒日','每周五']])}
+  <div class="bar"><span class="ttl">名单</span>${['Dylan','Alice Lee','Kai Sheng'].filter(canCoach).map(n=>L(n,`go('me',{who:'${n}'})`)+' <span class="tag">记录不足 3 周</span>').join(' ')}</div>
+  <div class="bar"><span class="ttl">8 个动作</span></div><div class="pad">${ACTS.map((a,i)=>`<span class="tag" style="margin:2px">${i+1}. ${a}</span>`).join('')}</div>
+  <div class="pad sub">1 对 1 的固定提问跟着关卡走(见「路径与评分表」),问答卡 14 张做热身(知识库 › 工作法)。</div></div>`;}
+ else if(trTab==='cards'){const hide=role==='alice'||role==='skye';h+=`<div class="card"><div class="bar"><span class="ttl">情境卡 · 10 张</span><span class="sub">平台现在的卡片库;「业务」一栏是建议挂的,平台上现在都没挂</span></div>${tbl(['#','情况','怎么解释','方案 A','方案 B','业务'],CARDS.map((c,i)=>[i+1,c[0],hide?'<span class="sub">(点「看参考答案」才展开)</span>':c[1],hide?'':c[2],hide?'':c[3],c[4]?L(BIZN[c[4]],`go('kb',{biz:'${c[4]}'})`):'通用']))}</div>`;}
+ else if(trTab==='matrix'){h+=`<div class="card"><div class="bar"><span class="ttl">能力矩阵</span><span class="sub">平台现在的级别;点名字到成长档案</span></div><table><tr><th>成员</th><th>职位级别</th><th>带教人</th>${BIZ.map(([k,n])=>`<th>${L(n,`go('kb',{biz:'${k}'})`)}</th>`).join('')}</tr>${Object.entries(PEOPLE).map(([n,p])=>`<tr><td>${L(n,`go('me',{who:'${n}'})`)}</td><td>${p.lv?POS[p.lv][0]:'<span class="tag t-r">没选</span>'}</td><td>${p.mentor||'<span class="tag t-r">没有</span>'}</td>${BIZ.map(([k])=>`<td><span class="tag ${LVC[p.m[k]]}">${LV[p.m[k]]}</span></td>`).join('')}</tr>`).join('')}</table></div>`;}
+ else if(trTab==='path'){const lad=LADDER[lvSel];const G=GATES[gate];const B=KBD[gbiz];
+  h+=`<div class="card"><div class="bar"><span class="ttl">晋级路线</span><span class="sub">点一个级别;晋级条件是平台的</span></div><div class="pad"><div class="lv">${LADDER.map((x,i)=>`<div class="lvc ${i===lvSel?'on':''}" style="cursor:pointer" onclick="lvSel=${i};render()">${POS[x[0]][0]}<br><span class="sub">${Object.entries(PEOPLE).filter(([,p])=>p.lv===x[0]).map(([n])=>n).join('、')||'—'}</span></div>`).join('')}</div>
+  <div style="margin-top:10px">${tbl(['',POS[lad[0]][0]],[['定位',lad[1]],['能自己决定什么',lad[2]],['这一级学什么',lad[3]],['怎么评',lad[4]],['季度分区间',POS[lad[0]][1]],['晋级到下一级的条件',(PROMO[lad[0]]||[]).join('<br>')]])}</div></div></div>
+  <div class="card"><div class="bar"><span class="ttl">每一关:业务 + 管理模块并排</span>${BIZ.map(([k,n])=>`<span class="chip ${k===gbiz?'on':''}" onclick="gbiz='${k}';render()">${n}</span>`).join('')}</div>
+  <div class="pad"><b>${BIZN[gbiz]} 的关键节点</b> <span class="sub">(${gbiz==='led'?'知识库里有 B 落地流程':'知识库里还没有,待录入'})</span><div style="display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 10px">${B[0].map((x,i)=>`<span class="tag t-b">P${i+1} ${x[0]} → ${x[1]}</span>`).join('')}</div>
+  <b>特别要注意</b><ul style="margin:4px 0 8px;padding-left:18px">${B[1].map(w=>`<li>${w}</li>`).join('')}</ul>${L('在知识库里看','go(\'kb\',{biz:\''+gbiz+'\'})')}</div>
+  <div class="bar">${GATES.map((g,i)=>`<span class="chip ${i===gate?'on':''}" onclick="gate=${i};render()">${g.n}</span>`).join('')}<span class="sp"></span><span class="tag t-g">过关后 ${G.up}</span></div>
+  ${tbl(['<span class="tag t-b">业务</span> 做什么(平台现有)','<span class="tag t-p">管理模块</span> 同时修 <span class="tag t-a">新增</span>'],[[G.biz.join('<br>'),G.mg.join('<br>')+'<div class="sub">只修个人计划里排到的</div>']])}
+  ${tbl(['测验 / 评分表 / 签核','通过线','属于','平台'],G.ev.map(e=>[e[0],e[1],`<span class="tag ${e[2]==='业务'?'t-b':'t-p'}">${e[2]}</span>`,`<span class="tag ${e[3]==='已有'?'t-g':'t-a'}">${e[3]}</span>`]))}
+  <div class="pad" style="padding-top:10px"><b>本关 1 对 1 的固定提问 <span class="tag t-a">新增</span>:</b>${G.one}${G.case?`<div style="margin-top:8px"><b>本关案例:</b>${G.case[0]}${ans('参考:'+G.case[1])}</div>`:''}</div></div>
+  <div class="card"><div class="bar"><span class="ttl">新人主线(关 0、关 1、出关)</span></div>${tbl(['关','要做的','过关评估'],[['关 0 入职定级','五步(见「入职定级」)','定级结果 + 个人计划 + 学习期'],['关 1 基础认知','读 SOP Map · 总览 A 成员架构 · 总览 F 邮件模板 + 项目规范 · 跟 2 次项目会议写纪要(E2)','SOP 基础测验 · 讲解:一个项目从交接到交付怎么走'],['出关','前提:7 个业务都「了解」、主业务「可协助」、至少 1 个「可独立」、M0 + M3 / M5 / M7 通过(原 m1 – m3)','综合笔试(通用 6 + 每业务 2 题,30 分钟,80 分)· 综合案例演练(Riverfront Residences,2 人评审)· 实战复盘 · <b>时间:个人计划最后(不再固定第 12 周)</b>']])}</div>
+  <div class="card"><div class="bar"><span class="ttl">评分表</span><span class="sub">每项 1 – 5 分,平均 ≥ 3.5 且没有一项低于 3;测验 80 分及格</span></div>${tbl(['评分表','评什么','谁评','平台'],RUB.map(r=>['<b>'+r[0]+'</b>',r[1],r[2],`<span class="tag ${r[3]==='已有'?'t-g':'t-a'}">${r[3]}</span>`]))}</div>`;}
+ else if(trTab==='mods'){h+=`<div class="card"><div class="bar"><span class="ttl">管理模块 M0 – M8</span><span class="tag t-a">新增</span><span class="sub">教材在知识库 › 工作法;按人排进个人计划</span></div>${tbl(['模块','产出','过关标准','并入的原必修模块','在谁的计划里'],MODS.map(m=>[`<span class="tag t-p">${m[0]}</span> ${m[1]}`,m[2],m[3],m[4]?`<span class="tag t-a">${m[4]}</span>`:'—',['Alice Lee','Kai Sheng','Dylan'].join('、')+' <span class="demo">草稿</span>']))}</div>
+  <div class="card"><div class="bar"><span class="ttl">技能模块 S1 – S7</span><span class="sub">原 6 个月课程(学员名单是平台现在的);按人选修,不再固定</span></div>${tbl(['模块','课时','考核','原来','学员'],SKILL.map(s=>[`<span class="tag t-b">${s[0]}</span> ${s[1]}`,s[2],s[3],s[4],Object.entries(PEOPLE).filter(([,p])=>p.courses.includes(s[0])).map(([n])=>n).join('、')]))}
+  <div class="pad sub" style="padding-top:8px">原来的课程说明:和新人主线并行,不锁。每两周一次,周二 3 – 4pm。</div></div>`;}
+ else if(trTab==='fix'){h+=`<div class="card"><div class="bar"><span class="ttl">统一的规则</span></div>${tbl(['项目','规则'],[['测验','≥ 80 分'],['评分表','每项 1 – 5 分,平均 ≥ 3.5 且没有任何一项低于 3'],['签核','带教人确认每一条'],['谁评','业务由带教人评;管理行为由主管评'],['没过','按下表补训后再约,每一次都留记录;补训 <span class="auto">自动</span> 加进个人计划']])}</div>
+  <div class="card"><div class="bar"><span class="ttl">补训对应表</span><span class="tag t-a">新增</span><span class="sub">哪一项没过,补什么</span></div>${tbl(['没过的项','补训动作','再评方式'],FIX)}</div>`;}
+ else if(trTab==='bank'){h+=`<div class="card"><div class="bar"><span class="ttl">题库</span><span class="sub">平台现在每份都是 0 题</span><span class="sp"></span><button class="btn" onclick="toast('平台已有:导入题库(68 题)')">导入题库(68 题)</button><button class="btn" onclick="toast('平台已有:下载 Excel 模板 / 上传 Excel')">上传 Excel</button></div>${tbl(['题库','现在几题','用在'],[['通用规则','<span class="tag t-r">0</span>','综合笔试抽 6 题'],['SOP 基础测验','<span class="tag t-r">0</span>','定级摸底 + 关 1 过关(10 题见「入职定级」)'],...BIZ.map(([k,n])=>[n+' 小测验','<span class="tag t-r">0</span>','关 2 · 综合笔试各抽 2 题']),['管理案例题','<span class="tag">—</span>','定级第 3 步(3 – 5 个短案例,待写)']])}</div>`;}
+ return h;
+}
+
+/* ================= ④ 团队培训规划 ================= */
+function pTeam(){
+ return `<div class="sub2"><span class="chip">深圳制作团队 · 负责人 Fengwen</span><span class="chip on">新加坡 PM 团队 · 负责人 JM</span><span class="tag t-a">要改成总监 PD,还没改</span></div>
+ <div class="card"><div class="bar"><span class="ttl">顶上的数(来自 KPI)</span><span class="sub">2026 年第 4 季度</span></div>${tbl(['PM 交代有误条数','质量分平均','计划完成'],[['— <span class="sub">目标没填</span>','— <span class="sub">目标没填</span>','0 / 0 场']])}</div>
+ <div class="card"><div class="bar"><span class="ttl">① 要求</span><span class="sub">平台现在一条都没有 · 负责人 5 个工作日内回复</span></div>${tbl(['谁提的','要求','状态'],[['系统汇总 <span class="auto">自动</span> <span class="demo">示意</span>','3 个新人(Alice Lee、Kai Sheng、Dylan)的计划里都有 M3 协作与沟通 → 建议排一场模拟客户会(原 m3 客户沟通的任务)',admin()?'<button class="btn btn-navy" onclick="toast(\'已排进计划(示意)\')">排进计划</button>':'<span class="tag">待回复</span>']])}</div>
+ <div class="card"><div class="bar"><span class="ttl">② 计划 · 2026 年第 4 季度</span><span class="sub">平台现在还没有排</span></div><div class="pad sub">整合后:每一场选对应的模块(M0 – M8 / S1 – S7)和知识库教材;标「已完成」后,参加的人个人计划里那一项 <span class="auto">自动</span> 打勾。</div></div>
+ <div class="card"><div class="bar"><span class="ttl">③ 进展</span><span class="sub">按人</span></div>${tbl(['成员','已参加 / 应参加'],['JM','Skye','Kian Lim','Dylan','Alice Lee','Kai Sheng','Beatrice'].map(n=>[L(n,`go('me',{who:'${n}'})`),'0 / 0 场']))}</div>
+ <div class="card"><div class="bar"><span class="ttl">深圳那一块</span></div><div class="pad">5 个组:渲染 / 后期组、动画组、室内组、中控 / 硬件组、模型组(人数都还没填)。要求、计划、反馈也都还没有。深圳组长的评分进 KPI 质量分的「深圳组长评分」。</div></div>`;
+}
+
+/* ================= ⑤ KPI ================= */
+function pKpi(){
+ return `<div class="note">结构、规则、人名是平台现在的;<b>分数是示意</b>。<b>Sales 不再看 KPI</b>(平台上「Sales 看全部」的开关关掉)。</div>
+ <div class="card"><div class="bar"><span class="ttl">2026-Q4 · 每个 PM</span><span class="demo">分数示意</span></div><table><tr><th>成员</th><th>职位级别</th><th>季度分值</th><th>质量分</th><th>短板</th><th>建议补训 <span class="one">一键</span></th></tr>
+ ${Object.entries(PEOPLE).map(([n,p])=>`<tr><td>${L(n,`go('me',{who:'${n}'})`)}</td><td>${p.lv?POS[p.lv][0]:'—'}</td><td>${p.kpi?p.kpi.q+' <span class="tag t-a">'+p.kpi.state+'</span>':'<span class="sub">新人期 / 没有项目</span>'}</td><td>${p.kpi?p.kpi.qual:'—'}</td><td>${p.kpi&&p.kpi.gap||'—'}</td><td>${p.kpi&&p.kpi.gap?(ADDED[n]?'<span class="tag t-g">已加入</span>':`<button class="btn" onclick="ADDED['${n}']=1;toast('已加进 ${n} 的个人计划');render()">加入计划</button>`):'—'}</td></tr>`).join('')}</table></div>
+ <div class="card"><div class="bar"><span class="ttl">质量分 5 项(平台现在的权重)</span></div>${tbl(['项','权重','怎么算','低了补什么 <span class="tag t-a">新增</span>'],[['闸门准时率','30','确认节点按时完成的比例(客户变更、资料逾期不算)','M2 规划与拆解 · M4 风险与问题'],['修改轮数(PM 原因)','15','平均每个项目几轮标了「PM 交代有误」','M7 客户变更与范围(含原 m1 意见转指令)'],['修改费回收率','20','应收费的轮数里客户已确认收费的比例','M7 客户变更与范围'],['流程执行','15','3 次交接会议按时开 + E1 / B / DC / E4 / E5 按时发','M3 协作与沟通(含原 m3 客户沟通)'],['深圳组长评分','20','各组组长每项目 3 题(交代是否清楚、意见是否汇总后再给…),FW 收齐填','M3 · M7']])}</div>
+ <div class="card"><div class="bar"><span class="ttl">季度评估 · 每月 1 对 1</span></div>${tbl(['',''],[['季度评估结果','正常 · 关注(定 1 个改进项)· 需改进(连续 2 季度低于关注线)· 提名晋级(三条件都满足)'],['评分卡','PM 自评(月度 1 对 1 材料)· JM 评分(客户沟通、时间控制、按流程执行)· 深圳组长评分'],['每月 1 对 1 改进项','平台现在一条都没有 → 整合后,定下的改进项直接进这个人的个人计划 <span class="tag t-a">新增</span>'],['谁看得到','PD / BD 全部;PM 看自己的;带教人看自己带的人;<b>Sales 不看</b>']]).replace('<tr><th></th><th></th></tr>','')}
+ ${rel([L('团队培训规划','go(\'team\')'),L('晋级路线','go(\'tr\',{trTab:\'path\'})')])}</div>`;
+}
+$('#role').onchange=e=>{role=e.target.value;who=role==='pd'?'Alice Lee':ME[role];tab='map';trTab='review';render()};
+render();
+</script></body></html>
