@@ -12,6 +12,7 @@ import { getSwitches } from './kpi070store';
 import { kpiRowOf, listMonthly, listReviews, noviceSet } from './kpi070';
 import { readPosInfo } from './ladder094';
 import { loadTp, pmPeople } from './teamTrain';
+import { rereadOf } from './kb097';
 import { pointRulesFor } from './kpiRules';
 import { recentQuarterPoints } from '@/lib/kpi';
 import { localDay } from '@/lib/localDate';
@@ -127,5 +128,6 @@ export function profileFor(d: Db, user: Pick<User, 'name' | 'role'>, who: string
       done: mine.filter((x) => x.p.status === 'done').reverse().slice(0, 12).map(row),
     },
     teamOpen: me.admin ? tp.requests.filter((r) => r.status === 'open').length : null,
+    reread: rereadOf(d, target),   // REQ-097:「提醒」块 —— 能打开这份档案的人都看得到
   };
 }

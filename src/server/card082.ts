@@ -10,6 +10,7 @@
 import type Database from 'better-sqlite3';
 import { trainUsers, type TUser } from './trainStore';
 import { TrainError, bad, deny } from './trainErr';
+import { setCardDoc } from './kb097store';
 import { coachees, weekOf } from './coach080';
 import { BACKFILL_WEEKS, addWeeks, canWriteCoach, weekOfMs } from '@/lib/coach080';
 import {
@@ -55,10 +56,11 @@ export function getCardRules(d: Db): CardRules {
 }
 
 /* ── 卡片 ── */
-type CardRow = { id: string; seq: number; situation: string; explain: string; plan_a: string; plan_b: string; situation_en: string; explain_en: string; plan_a_en: string; plan_b_en: string; project: string; biz: string; active: number; by: string; at: number };
+type CardRow = { id: string; seq: number; situation: string; explain: string; plan_a: string; plan_b: string; situation_en: string; explain_en: string; plan_a_en: string; plan_b_en: string; project: string; biz: string; active: number; by: string; at: number; doc_id?: string };
 const toCard = (r: CardRow): Card => ({
   id: r.id, seq: r.seq, situation: r.situation, explain: r.explain, planA: r.plan_a, planB: r.plan_b,
   situationEn: r.situation_en, explainEn: r.explain_en, planAEn: r.plan_a_en, planBEn: r.plan_b_en, project: r.project, biz: r.biz, active: !!r.active, by: r.by, at: r.at,
+  docId: r.doc_id || '',   // REQ-097:这张卡挂的那篇知识库文档(选填)
 });
 export const cardsOf = (d: Db): Card[] => (d.prepare('SELECT * FROM coach_cards ORDER BY seq').all() as CardRow[]).map(toCard);
 const cardOf = (d: Db, id: string): Card | null => { const r = d.prepare('SELECT * FROM coach_cards WHERE id = ?').get(id) as CardRow | undefined; return r ? toCard(r) : null; };
@@ -90,6 +92,9 @@ export function cardBundle(d: Db, user: { name: string; role: string }, now = Da
   const edit = canEditCards(me);
   const week = weekOfMs(now);
   const all = cardsOf(d);
+  const docIds = [...new Set(all.map((c) => c.docId || '').filter(Boolean))];
+  const titles: Record<string, string> = docIds.length
+    ? Object.fromEntries((d.prepare(`SELECT id, title FROM kb_docs WHERE id IN (${docIds.map(() => '?').join(',')})`).all(...docIds) as { id: string; title: string }[]).map((r) => [r.id, r.title])) : {};
   /* 可以给谁抽题:带教名单里自己带的人(PD / BD:名单里所有人)。别人的抽题记录和得分不给 */
   const mineList = edit ? coachees(d, users).filter((c) => canWriteCoach(me, c)) : [];
   const people: CardPerson[] = mineList.map((c) => {
@@ -99,7 +104,7 @@ export function cardBundle(d: Db, user: { name: string; role: string }, now = Da
   return {
     me: { name: me.name, admin: me.admin, edit },
     rules: getCardRules(d), week, now,
-    cards: edit ? all : all.filter((c) => c.active),          // 停用的卡只有能改的人看得到
+    cards: (edit ? all : all.filter((c) => c.active)).map((c) => ({ ...c, docTitle: c.docId ? titles[c.docId] || '' : '' })),          // 停用的卡只有能改的人看得到;REQ-097:挂的文档带上标题
     people,
     mine: drawsOf(d, me.name).filter((x) => x.score != null).reverse().slice(0, 26),   // 本人答过的题(只有自己的)
   };
@@ -121,14 +126,23 @@ export function cardAct(d: Db, user: { name: string; role: string }, b: Body, no
     return u;
   };
   const theCard = () => { const c = cardOf(d, s(b.id, 40)); if (!c) throw bad('没有这张卡', 'No such card'); return c; };
+  /* REQ-097:情境卡可以挂一篇知识库文档(选填) */
+  const theDoc = () => {
+    const id = s(b.docId, 80);
+    if (id && !d.prepare('SELECT 1 FROM kb_docs WHERE id = ?').get(id)) throw bad('找不到这篇知识库文档', 'Knowledge-base document not found');
+    return id;
+  };
   const week = weekOfMs(now);
   switch (op) {
     case 'add': {       // 新增一张卡
       needEdit();
       const v = cleanCard(b);
       if (!v.ok) throw new TrainError(v.error, 400);
+      const docId = theDoc();
       const seq = ((d.prepare('SELECT MAX(seq) m FROM coach_cards').get() as { m: number | null }).m || 0) + 1;
-      return { op, card: insertCard(d, seq, v.card, me.name, now) };
+      const id = insertCard(d, seq, v.card, me.name, now);
+      if (docId) setCardDoc(d, id, docId);
+      return { op, card: id };
     }
     case 'edit': {      // 修改(抽题记录里留着当时的「情况」,不跟着变)
       needEdit();
@@ -136,6 +150,8 @@ export function cardAct(d: Db, user: { name: string; role: string }, b: Body, no
       const v = cleanCard(b);
       if (!v.ok) throw new TrainError(v.error, 400);
       const k = v.card;
+      const docId = theDoc();
+      setCardDoc(d, c.id, docId);   // REQ-097:不带 docId 保存 = 摘掉
       d.prepare(`UPDATE coach_cards SET situation = ?, explain = ?, plan_a = ?, plan_b = ?, situation_en = ?, explain_en = ?, plan_a_en = ?, plan_b_en = ?, project = ?, biz = ?, by = ?, at = ? WHERE id = ?`)
         .run(k.situation, k.explain, k.planA, k.planB, k.situationEn, k.explainEn, k.planAEn, k.planBEn, k.project, k.biz, me.name, now, c.id);
       return { op, card: c.id };

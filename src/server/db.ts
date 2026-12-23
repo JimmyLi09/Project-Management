@@ -32,6 +32,7 @@ import { ensure091, migrate091, rename091 } from './mods091';
 import { ensure092, rename092 } from './plan092';
 import { ensure093, rename093 } from './place093';
 import { ensure095, rename095 } from './fix095';
+import { ensure097, rename097 } from './kb097store';
 import { DEFAULT_MODULES } from '@/lib/train068cfg';
 import { migrateMaker077, stampProjectMakers } from './maker077';
 import { APPROVE_058, apply058, LEGACY_058, MIG_058, plan058, report058, SYN_KEY as SYN_KEY_058 } from '@/lib/mig058';
@@ -1123,6 +1124,7 @@ function migrateSchema(d: Database.Database) {
      已经定过级的人那 4 个字段是空的,业务、起步级别、评语一个字不动;升级时不替任何人做任何事 */
   ensure093(d);
   ensure095(d);   // REQ-095:管理行为评分、补训项、补训提醒(只加 3 张表)
+  ensure097(d);   // REQ-097:kb_reads 加 2 个字段(版本、最近打开时间)、情境卡加 1 个字段(挂的文档)、提醒重读一张表。只加
   /* REQ-037: KPI 规则。和积分规则同一套做法 —— 只增不改,带生效日。 */
   d.exec(`CREATE TABLE IF NOT EXISTS kpi_rules (
     version INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1808,6 +1810,7 @@ function propagateRename(oldName: string, newName: string) {
     rename092(d, oldName, newName);   // REQ-092:个人计划的本人、谁建的 / 定稿 / 结束、每一项和每条改动记录的人
     rename093(d, oldName, newName);   // REQ-093:摸底成绩、案例题作答(本人、谁打的分)、跳过记录、在职测评
     rename095(d, oldName, newName);   // REQ-095:管理行为评分(本人、谁打的)、补训项(本人、谁评的 / 确认 / 关掉)、提醒、评分人名单
+    rename097(d, oldName, newName);   // REQ-097:提醒重读(发给谁、谁改的)
     const cr = d.prepare("SELECT value FROM tr_config WHERE key = 'courses'").get() as { value: string } | undefined;
     if (cr && cr.value.includes(JSON.stringify(oldName))) {
       try {

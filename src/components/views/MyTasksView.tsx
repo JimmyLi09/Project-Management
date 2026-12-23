@@ -21,6 +21,7 @@ import { CoachTodos } from '../Coach080';
 import { ExtraTodos } from './training/Extra087';
 import { PlanTodos } from './training/Plan092';
 import { FixTodos } from './training/Fix095';
+import { KbRereadTodos } from './Kb097';
 import { MatQuoteList, MatTodos, MeetingTodos, RoundTodos, TeamTrainTodos } from '../RiskBoard';
 import Kpi070Todos from './Kpi070Todos';
 import { NudgeTodos, WaitingOnMe } from '../MyQueue';
@@ -136,6 +137,8 @@ export default function MyTasksView() {
       {/* REQ-095:给我 / 给我带的人加了补训(只在平台内提醒,点「知道了」消失) */}
       <FixTodos />
       <ExtraTodos />
+      {/* REQ-097:知识库文档改版了,请重读(打开过新版后自动消失) */}
+      <KbRereadTodos />
       {/* REQ-069:团队培训规划的负责人 —— 待回复的要求、要交的每月反馈、每季度第一周向 WB 讲进展和计划 */}
       <TeamTrainTodos />
       {/* REQ-070:项目结束评分卡、Sales 的季度反馈、晋级提示 */}

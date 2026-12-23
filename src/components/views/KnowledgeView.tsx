@@ -16,6 +16,8 @@ import Markdown from '../Markdown';
 import { invalidateKbCache } from '../KbLinks';
 import KbReader from '../KbReader';
 import { AgendaPanel, MailPanel, TplInfo, WatchPanel, watchDocs } from './KbWatch';
+import { LinksAside, MethodTab, SecNeedBadge, StaleBadge, useKbMeta } from './Kb097';
+import { METHOD_BIZ, METHOD_SEC, isMethodDoc, needOf, type KbMeta } from '@/lib/kb097';
 
 /* ===== REQ-035: 运营中心 · 知识库 =====
    左边分类 + 搜索,右边看 / 改一篇文档。核心是三件事:
@@ -29,6 +31,7 @@ import { AgendaPanel, MailPanel, TplInfo, WatchPanel, watchDocs } from './KbWatc
    (bizMap.ts,原来的 6 个分类保留作「原分类」筛选),附件点名字打开全屏阅读器(KbReader)。
    PM 只能改自己建的文档、删自己上传的附件;删文档、更新地图、恢复旧版本只有 PD / BD。 */
 type Tab = 'map' | 'docs' | 'secs';
+type Top = 'flow' | 'method';   // REQ-097:顶上两个标签 —— 业务流程(原来的整个知识库)/ 项目管理工作法(总览 × G 的文档)
 type BizFilter = '' | KbBiz | 'none';
 
 export default function KnowledgeView() {
@@ -37,6 +40,11 @@ export default function KnowledgeView() {
   const canAdd = canEditKb(me);
 
   const [tab, setTab] = useState<Tab>('map');
+  /* REQ-097:sub = 'method' 直接到「项目管理工作法」 */
+  const [top, setTop] = useState<Top>(view.sub === 'method' ? 'method' : 'flow');
+  useEffect(() => { if (view.sub === 'method') { setTop('method'); setOpenId(null); } }, [view.sub]);
+  const { meta, setMeta, reload: reloadMeta } = useKbMeta();
+  const [newMethod, setNewMethod] = useState<string | null>(null);   // 在工作法标签里「去新增」:带出的标题('' = 空着)
   const [docs, setDocs] = useState<KbDoc[]>([]);
   const [loading, setLoading] = useState(true);
   const [biz, setBiz] = useState<BizFilter>('');
@@ -49,15 +57,15 @@ export default function KnowledgeView() {
   useEffect(() => { if (linked) setOpenId(linked); }, [linked]);
   /* REQ-072:会议卡片(M2 / M3)的「重点注意」链接带 sub = 'watch:<业务>' 进来,直接到那个业务的重点注意 */
   const watchBiz = view.sub?.startsWith('watch:') && isBiz(view.sub.slice(6)) ? (view.sub.slice(6) as KbBiz) : null;
-  useEffect(() => { if (watchBiz) { setBiz(watchBiz); setSec(WATCH_SEC); setOpenId(null); setTab('docs'); } }, [watchBiz]);
+  useEffect(() => { if (watchBiz) { setBiz(watchBiz); setSec(WATCH_SEC); setOpenId(null); setTab('docs'); setTop('flow'); } }, [watchBiz]);
   /* REQ-094:培训的「路径与评分表」里「知识库里还没有 → 去录入」带 sub = 'sec:<业务>:<板块>' 进来,直接到那个业务的那个板块 */
   const secLink = view.sub?.startsWith('sec:') ? view.sub.slice(4).split(':') : null;
   const secBiz = secLink && isBiz(secLink[0]) ? (secLink[0] as KbBiz) : null;
   const secKey = secBiz && KB_SECS.some((x) => x.key === secLink![1]) ? (secLink![1] as KbSec) : null;
-  useEffect(() => { if (secBiz && secKey) { setBiz(secBiz); setSec(secKey); setOpenId(null); setTab('docs'); } }, [secBiz, secKey]);
+  useEffect(() => { if (secBiz && secKey) { setBiz(secBiz); setSec(secKey); setOpenId(null); setTab('docs'); setTop('flow'); } }, [secBiz, secKey]);
   /* REQ-096:成长档案「能力矩阵」那一行点一个业务,带 sub = 'biz:<业务>' 进来,直接到那个业务(B / C / D 都在) */
   const bizLink = view.sub?.startsWith('biz:') && isBiz(view.sub.slice(4)) ? (view.sub.slice(4) as KbBiz) : null;
-  useEffect(() => { if (bizLink) { setBiz(bizLink); setSec(''); setOpenId(null); setTab('docs'); } }, [bizLink]);
+  useEffect(() => { if (bizLink) { setBiz(bizLink); setSec(''); setOpenId(null); setTab('docs'); setTop('flow'); } }, [bizLink]);
 
   const load = React.useCallback(async () => {
     invalidateKbCache();   // 文档变了,资料卡 / 工作流那边的「相关文档」要跟着更新
@@ -67,31 +75,52 @@ export default function KnowledgeView() {
   }, []);
   useEffect(() => { load(); }, [load]);
 
-  const goDocs = (b: BizFilter, s: '' | KbSec = '') => { setBiz(b); setSec(s); setOpenId(null); setTab('docs'); };
+  const goDocs = (b: BizFilter, s: '' | KbSec = '') => { setBiz(b); setSec(s); setOpenId(null); setTab('docs'); setTop('flow'); };
   const open = docs.find((d) => d.id === openId) || null;
+  const methodN = docs.filter(isMethodDoc).length;
+  const back = () => { setOpenId(null); reloadMeta(); };   // 看完一篇回到列表:「改版了 · 还没重读」的标记要跟着变
 
   const head = (
-    <div className="detail-tabs" style={{ marginBottom: 14, borderTop: 'none', borderBottom: '1px solid var(--border)' }}>
-      {([['map', t('流程地图', 'Process map')], ['docs', t('文档', 'Documents')], ['secs', t('板块清单', 'Sections')]] as [Tab, string][]).map(([k, label]) => (
-        <button key={k} className={`detail-tab ${tab === k && !open ? 'active' : ''}`} data-testid={`kb-tab-${k}`} onClick={() => { setOpenId(null); setTab(k); }}>{label}</button>
-      ))}
-    </div>
+    <>
+      {/* REQ-097:顶上两个标签 */}
+      <div style={{ display: 'flex', gap: 8, marginBottom: 12, flexWrap: 'wrap' }} data-testid="kb-top">
+        {([['flow', t('业务流程', 'Business processes'), docs.length], ['method', t('项目管理工作法', 'PM method'), methodN]] as [Top, string, number][]).map(([k, label, n]) => (
+          <button key={k} className={`chip ${top === k ? 'active' : ''}`} data-testid={`kb-top-${k}`} data-n={n} style={{ fontSize: 13.5, fontWeight: 700, padding: '7px 16px' }}
+            onClick={() => { setOpenId(null); setTop(k); reloadMeta(); }}>{label}<span className="tnum" style={{ opacity: 0.65, marginLeft: 7, fontWeight: 600 }}>{n}</span></button>
+        ))}
+      </div>
+      {top === 'flow' && (
+        <div className="detail-tabs" style={{ marginBottom: 14, borderTop: 'none', borderBottom: '1px solid var(--border)' }}>
+          {([['map', t('流程地图', 'Process map')], ['docs', t('文档', 'Documents')], ['secs', t('板块清单', 'Sections')]] as [Tab, string][]).map(([k, label]) => (
+            <button key={k} className={`detail-tab ${tab === k && !open ? 'active' : ''}`} data-testid={`kb-tab-${k}`} onClick={() => { setOpenId(null); setTab(k); reloadMeta(); }}>{label}</button>
+          ))}
+        </div>
+      )}
+    </>
   );
 
   if (open) {
     return (
-      <>{head}<DocPage doc={open} onBack={() => setOpenId(null)} onChanged={load} onOpenMap={() => { setOpenId(null); setTab('map'); }} /></>
+      <>{head}<DocPage doc={open} onBack={back} onChanged={load} onRead={reloadMeta} onOpenMap={() => { setOpenId(null); setTab('map'); setTop('flow'); }} /></>
     );
   }
   return (
     <>
       {head}
-      {tab === 'map' && <MapHome docs={docs} onDocs={goDocs} onChanged={load} />}
-      {tab === 'docs' && (
-        <DocsList docs={docs} loading={loading} biz={biz} setBiz={(b) => { setBiz(b); setSec(''); }} sec={sec} setSec={setSec}
-          cat={cat} setCat={setCat} q={q} setQ={setQ} canAdd={canAdd} onOpen={setOpenId} onChanged={load} setToast={setToast} />
+      {top === 'method' && (
+        <MethodTab docs={docs} meta={meta} onMeta={setMeta} onNew={setNewMethod}
+          row={(d) => <DocRow d={d} onOpen={() => setOpenId(d.id)} stale={meta.stale.includes(d.id)} flat />} />
       )}
-      {tab === 'secs' && <SecsPage docs={docs} />}
+      {top === 'method' && newMethod != null && (
+        <NewDocModal defBiz={METHOD_BIZ} defSec={METHOD_SEC} defTitle={newMethod} onClose={() => setNewMethod(null)}
+          onDone={async (id) => { setNewMethod(null); await load(); setOpenId(id); }} />
+      )}
+      {top === 'flow' && tab === 'map' && <MapHome docs={docs} onDocs={goDocs} onChanged={load} />}
+      {top === 'flow' && tab === 'docs' && (
+        <DocsList docs={docs} loading={loading} biz={biz} setBiz={(b) => { setBiz(b); setSec(''); }} sec={sec} setSec={setSec}
+          cat={cat} setCat={setCat} q={q} setQ={setQ} canAdd={canAdd} onOpen={setOpenId} onChanged={load} setToast={setToast} meta={meta} />
+      )}
+      {top === 'flow' && tab === 'secs' && <SecsPage docs={docs} />}
     </>
   );
 }
@@ -236,10 +265,10 @@ function MapHome({ docs, onDocs, onChanged }: { docs: KbDoc[]; onDocs: (b: BizFi
 }
 
 /* ---------- ② 文档:业务 × 板块 ---------- */
-function DocsList({ docs, loading, biz, setBiz, sec, setSec, cat, setCat, q, setQ, canAdd, onOpen, onChanged, setToast }: {
+function DocsList({ docs, loading, biz, setBiz, sec, setSec, cat, setCat, q, setQ, canAdd, onOpen, onChanged, setToast, meta }: {
   docs: KbDoc[]; loading: boolean; biz: BizFilter; setBiz: (b: BizFilter) => void; sec: '' | KbSec; setSec: (s: '' | KbSec) => void;
   cat: string; setCat: (c: string) => void; q: string; setQ: (s: string) => void; canAdd: boolean;
-  onOpen: (id: string) => void; onChanged: () => Promise<void>; setToast: (s: string) => void;
+  onOpen: (id: string) => void; onChanged: () => Promise<void>; setToast: (s: string) => void; meta: KbMeta;
 }) {
   const { me } = useStore();
   const { lang, t } = useLang();
@@ -311,6 +340,8 @@ function DocsList({ docs, loading, biz, setBiz, sec, setSec, cat, setCat, q, set
                 <button key={k} className={`chip ${sec === k ? 'active' : ''}`} onClick={() => setSec(k)} data-testid={`kb-sec-${k}`} data-n={base.filter((d) => d.sec === k).length}
                   style={isWatchSec(k) ? (sec === k ? { background: '#b91c1c', borderColor: '#b91c1c' } : { color: '#b91c1c', borderColor: '#f0c9c4' }) : undefined}>
                   <b style={{ marginRight: 4 }}>{isWatchSec(k) ? '★' : k}</b>{secName(k, lang)} <span style={{ opacity: 0.6, marginLeft: 3 }}>{base.filter((d) => d.sec === k).length}</span>
+                  {/* REQ-097:培训要读、但还没有文档的板块(只有 PD / BD 拿得到这份数据) */}
+                  {realBiz && <SecNeedBadge stages={needOf(meta.need, realBiz, k)} />}
                 </button>
               ))}
             </div>
@@ -336,7 +367,7 @@ function DocsList({ docs, loading, biz, setBiz, sec, setSec, cat, setCat, q, set
         )}
         {!watchPage && shown.length > 0 && (
           <div className="panel clip" data-testid="kb-doc-list">
-            {shown.map((d) => <DocRow key={d.id} d={d} onOpen={() => onOpen(d.id)} />)}
+            {shown.map((d) => <DocRow key={d.id} d={d} onOpen={() => onOpen(d.id)} stale={meta.stale.includes(d.id)} />)}
           </div>
         )}
       </div>
@@ -358,18 +389,19 @@ function BizSecTags({ d }: { d: KbDoc }) {
   );
 }
 
-function DocRow({ d, onOpen }: { d: KbDoc; onOpen: () => void }) {
+function DocRow({ d, onOpen, stale, flat }: { d: KbDoc; onOpen: () => void; stale?: boolean; flat?: boolean }) {
   const { t } = useLang();
   const first = d.attachments[0];
   const badge = fileBadge(first?.name || (d.body.trim() ? 'x.txt' : ''), d.isMap);
   return (
     <button onClick={onOpen} data-testid="kb-doc-row" data-id={d.id}
-      style={{ display: 'flex', gap: 12, alignItems: 'center', width: '100%', textAlign: 'left', padding: '12px 16px', borderBottom: '1px solid var(--row-line)', background: 'none' }}>
+      style={{ display: 'flex', gap: 12, alignItems: 'center', width: '100%', textAlign: 'left', padding: '12px 16px', borderBottom: flat ? 'none' : '1px solid var(--row-line)', background: 'none' }}>
       <span style={{ width: 30, height: 36, borderRadius: 4, background: badge.color, color: '#fff', fontSize: 9.5, fontWeight: 800, display: 'flex', alignItems: 'flex-end', justifyContent: 'center', paddingBottom: 4, flexShrink: 0 }}>{badge.label}</span>
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           <span style={{ fontSize: 14, fontWeight: 700, color: 'var(--navy900)' }} data-testid="kb-doc-title">{d.title}</span>
           {d.isMap && <span className="badge" style={{ background: '#fff3e4', color: '#b85c1e' }}>{t('首页', 'Home')}</span>}
+          {stale && <StaleBadge />}
         </div>
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 5, alignItems: 'center' }}>
           <BizSecTags d={d} />
@@ -406,10 +438,10 @@ function BizSecPick({ biz, sec, onChange }: { biz: string; sec: string; onChange
   );
 }
 
-function NewDocModal({ defBiz, defSec, onClose, onDone }: { defBiz: string; defSec: string; onClose: () => void; onDone: (id: string) => void }) {
+function NewDocModal({ defBiz, defSec, defTitle, onClose, onDone }: { defBiz: string; defSec: string; defTitle?: string; onClose: () => void; onDone: (id: string) => void }) {
   const { setToast } = useStore();
   const { lang, t } = useLang();
-  const [title, setTitle] = useState('');
+  const [title, setTitle] = useState(defTitle || '');
   const [biz, setBiz] = useState(defBiz);
   const [sec, setSec] = useState(defBiz && defSec && secsFor(defBiz).includes(defSec as KbSec) ? defSec : '');
   const [cat, setCat] = useState('other');
@@ -560,7 +592,7 @@ function ImportPanel({ defBiz, defSec, onDone }: { defBiz: string; defSec: strin
 }
 
 /* ---- 单篇:阅读 / 编辑 / 版本 ---- */
-function DocPage({ doc, onBack, onChanged, onOpenMap }: { doc: KbDoc; onBack: () => void; onChanged: () => Promise<void>; onOpenMap: () => void }) {
+function DocPage({ doc, onBack, onChanged, onOpenMap, onRead }: { doc: KbDoc; onBack: () => void; onChanged: () => Promise<void>; onOpenMap: () => void; onRead: () => void }) {
   const { me, setToast } = useStore();
   const { lang, t } = useLang();
 
@@ -571,6 +603,8 @@ function DocPage({ doc, onBack, onChanged, onOpenMap }: { doc: KbDoc; onBack: ()
   const [histOpen, setHistOpen] = useState(false);
   const [cmp, setCmp] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
+  const [remind, setRemind] = useState(false);     // REQ-097:「内容有实质改动,提醒大家重读」(默认不勾)
+  const [linksTick, setLinksTick] = useState(0);   // 「关联」栏什么时候重取:文档读回来以后、保存以后
   const [draft, setDraft] = useState({ title: d.title, titleEn: d.titleEn, category: d.category as string, tags: d.tags.join(', '), body: d.body, summary: '', svc: d.anchors.svc, stage: d.anchors.stage, biz: d.biz || '', sec: d.sec || '', exProject: d.anchors.example?.project || '', exNote: d.anchors.example?.note || '' });
   const ta = useRef<HTMLTextAreaElement>(null);
 
@@ -579,11 +613,14 @@ function DocPage({ doc, onBack, onChanged, onOpenMap }: { doc: KbDoc; onBack: ()
     if (!r.ok) return;
     const j = await r.json();
     setD(j.doc); setVersions(j.versions);
+    setLinksTick((n) => n + 1); onRead();   // REQ-097:这一次读取记了「打开过第几版」
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [d.id]);
   useEffect(() => { reload(); }, [reload]);
 
   function begin() {
     setDraft({ title: d.title, titleEn: d.titleEn, category: d.category, tags: d.tags.join(', '), body: d.body, summary: '', svc: d.anchors.svc, stage: d.anchors.stage, biz: d.biz || '', sec: d.sec || '', exProject: d.anchors.example?.project || '', exNote: d.anchors.example?.note || '' });
+    setRemind(false);
     setEditing(true);
   }
 
@@ -597,14 +634,18 @@ function DocPage({ doc, onBack, onChanged, onOpenMap }: { doc: KbDoc; onBack: ()
         body: draft.body, summary: draft.summary,
         anchors: { svc: draft.svc, stage: draft.stage, example: { project: draft.exProject, note: draft.exNote } },
         biz: draft.biz || null, sec: draft.sec || null,
+        remind,
       }),
     });
     const j = await r.json().catch(() => ({}));
     setBusy(false);
     if (!r.ok) { setToast(j.error || t('保存失败', 'Save failed')); return; }
     setD(j.doc); setVersions(j.versions); setEditing(false);
+    setLinksTick((n) => n + 1);
     await onChanged();
-    setToast(t(`已保存 — 第 ${j.doc.version} 版`, `Saved — version ${j.doc.version}`));
+    const n = Number(j.reminded) || 0;
+    setToast(t(`已保存 — 第 ${j.doc.version} 版`, `Saved — version ${j.doc.version}`)
+      + (remind ? (n ? t(`;已提醒 ${n} 个人重读`, `; ${n} ${n === 1 ? 'person was' : 'people were'} asked to read it again`) : t(';现在没有人需要提醒(没有读过旧版、又要读这篇的人)', '; nobody to remind right now (no one who needs it has read an older version)')) : ''));
   }
 
   async function revert(v: number) {
@@ -615,6 +656,7 @@ function DocPage({ doc, onBack, onChanged, onOpenMap }: { doc: KbDoc; onBack: ()
     const j = await r.json().catch(() => ({}));
     if (!r.ok) { setToast(j.error || t('回退失败', 'Revert failed')); return; }
     setD(j.doc); setVersions(j.versions); setCmp(null);
+    setLinksTick((n) => n + 1);
     await onChanged();
     setToast(t(`已回退到第 ${v} 版`, `Reverted to version ${v}`));
   }
@@ -665,6 +707,13 @@ function DocPage({ doc, onBack, onChanged, onOpenMap }: { doc: KbDoc; onBack: ()
         <a className="btn-line sm" href={`/api/kb/${d.id}/export?fmt=md`}>⤓ Markdown</a>
         <button className="btn-line sm" onClick={() => window.print()}>⎙ {t('打印 / PDF', 'Print / PDF')}</button>
         {canEd && !editing && <button className="btn-navy sm" data-testid="kb-edit-btn" onClick={begin}><Icon name="edit" size={13} />{t('编辑', 'Edit')}</button>}
+        {canEd && editing && (
+          <label data-testid="kb-remind-label" title={t('勾了:读过旧版、培训里又要读这篇的人,「我的待办」里各多一条「请重读」。只改错别字不用勾。', 'Ticked: everyone who has read an older version and needs this document for training gets a “please read again” item in My tasks. No need for a typo fix.')}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, cursor: 'pointer', color: remind ? 'var(--navy900)' : 'var(--text2)', fontWeight: remind ? 700 : 500 }}>
+            <input type="checkbox" checked={remind} data-testid="kb-remind" onChange={(e) => setRemind(e.target.checked)} />
+            {t('内容有实质改动,提醒大家重读', 'Substantive change — ask people to read it again')}
+          </label>
+        )}
         {canEd && editing && <button className="btn-line sm" disabled={busy} onClick={() => setEditing(false)}>{t('取消', 'Cancel')}</button>}
         {canEd && editing && <button className="btn-navy sm" disabled={busy} data-testid="kb-save-btn" onClick={save}>{busy ? t('保存中…', 'Saving…') : t('保存(留一版)', 'Save (new version)')}</button>}
         {canDeleteKb(me) && !d.isMap && !editing && <button className="btn-line sm danger" data-testid="kb-delete-btn" onClick={del}>✕ {t('删除', 'Delete')}</button>}
@@ -711,7 +760,8 @@ function DocPage({ doc, onBack, onChanged, onOpenMap }: { doc: KbDoc; onBack: ()
       )}
 
       {!editing ? (
-        <div className="panel" style={{ padding: '22px 26px' }}>
+        <div style={{ display: 'flex', gap: 14, alignItems: 'flex-start', flexWrap: 'wrap' }}>
+        <div className="panel" style={{ padding: '22px 26px', flex: '1 1 560px', minWidth: 0 }}>
           <h1 style={{ fontSize: 23, fontWeight: 700, color: 'var(--navy900)', margin: '0 0 4px' }} data-testid="kb-doc-h1">{d.title}</h1>
           {d.titleEn && <div style={{ fontSize: 13.5, color: 'var(--text2)' }}>{d.titleEn}</div>}
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', margin: '12px 0 18px' }}>
@@ -747,6 +797,9 @@ function DocPage({ doc, onBack, onChanged, onOpenMap }: { doc: KbDoc; onBack: ()
 
           <Attachments doc={d} canAdd={canEditKb(me)} onUpload={upload} busy={busy} onOpenMap={onOpenMap}
             onRemoved={async () => { await reload(); await onChanged(); }} />
+        </div>
+        {/* REQ-097:右边一栏「关联」—— 用在 / 相关情境卡 / 谁读过 / 改版(窄屏排到正文下面;打印不带) */}
+        <LinksAside docId={d.id} tick={linksTick} onHistory={() => { setHistOpen(true); window.scrollTo({ top: 0 }); document.querySelector('.main-scroll, main')?.scrollTo?.({ top: 0 }); }} />
         </div>
       ) : (
         <div className="panel kb-bar" style={{ padding: '18px 22px', display: 'flex', flexDirection: 'column', gap: 12 }}>
