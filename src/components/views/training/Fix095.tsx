@@ -20,6 +20,7 @@ import {
   type BehavRubric, type BehavScore, type FixNote, type FixOn, type FixRow, type FixRubric, type FixView, type Recheck,
 } from '@/lib/fix095';
 import { fieldL, fmtDay, td, th, trainAct, type Bundle } from './shared';
+import { useMine } from '../../mine096';
 
 const GREEN = '#0f6a48', RED = '#98342b', AMBER = '#a8690b', BLUE = '#1f4e8c';
 type Run = (b: Record<string, unknown>) => Promise<boolean>;
@@ -515,6 +516,7 @@ export default function FixTab({ b, onData }: { b: Bundle; onData: (b: Bundle) =
 /* ── 我的待办 ── */
 export function FixTodos() {
   const { setView, user } = useStore();
+  const minePage = useMine();   // REQ-096:自己的补训在「我的成长 › 评估记录」里
   const { lang, t } = useLang();
   const [notes, setNotes] = useState<FixNote[]>([]);
   const load = useCallback(() => { fetch('/api/train-fix').then((r) => (r.ok ? r.json() : null)).then((j) => { if (j) setNotes(j.notes || []); }).catch(() => {}); }, []);
@@ -541,7 +543,7 @@ export function FixTodos() {
                 {' · '}{n.week != null ? t(`排在个人计划第 ${n.week} 周`, `in week ${n.week} of the personal plan`) : t('待补训(还没排进哪一周)', 'waiting (not placed in a week yet)')}</div>
             </div>
             <button className="btn-line sm" data-testid="fix-todo-ack" onClick={() => ack(n.id)}>{t('知道了', 'Got it')}</button>
-            <button className="btn-line sm" data-testid="fix-todo-go" onClick={async () => { await ack(n.id); setView({ name: 'training', sub: mine ? 'mine' : 'review' }); }}>{t('去看 →', 'Open →')}</button>
+            <button className="btn-line sm" data-testid="fix-todo-go" onClick={async () => { await ack(n.id); if (mine) minePage.open('assess'); else setView({ name: 'profile', sub: `${n.user}#assess` }); }}>{t('去看 →', 'Open →')}</button>
           </div>
         );
       })}

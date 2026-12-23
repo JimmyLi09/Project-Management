@@ -7,6 +7,7 @@ import { DEFAULT_KPI_RULES, validateKpiRules } from '@/lib/kpi';
 import { getDb } from '@/server/db';
 import { getSwitches, scopeOf, since070Day } from '@/server/kpi070';
 import { getPositions } from '@/server/trainStore';
+import { hasProfile096 } from '@/server/profile096';
 
 /* REQ-037: KPI 规则。
    GET  — 所有登录用户(每个人的 KPI 看板都要按规则算分)。REQ-063 起顺带回修改记录的上线日。
@@ -19,7 +20,9 @@ export async function GET() {
   const d = getDb(), sw = getSwitches(d);
   /* REQ-085:职位清单(名字、下一级)—— 区间按职位存,显示区间、级别下拉都要它;只是职位的名字,所有登录用户都给 */
   return NextResponse.json({ versions: kpiRuleVersions(), builtin: DEFAULT_KPI_RULES, since063: since063(), since070: since070Day(d), kpi070: sw, kpiScope: scopeOf(identityOf(user), sw),
-    positions: getPositions(d).map((p) => ({ key: p.key, name: p.name, next: p.next })) });
+    positions: getPositions(d).map((p) => ({ key: p.key, name: p.name, next: p.next })),
+    /* REQ-096:这个账号有没有成长档案(「PM 成长」第一个页签出不出现)。只是一个是 / 否 */
+    growthProfile: hasProfile096(d, user) });
 }
 
 export async function POST(req: NextRequest) {

@@ -691,7 +691,7 @@ export default function PlaceTab({ b, onData }: { b: Bundle; onData: (b: Bundle)
             </span>
           )}
         </div>
-        {reviews.length === 0 && <div style={{ padding: 18, fontSize: 12.5, color: 'var(--text2)' }}>{b.me.admin ? t('没有进行中的测评。选一个人、点「做一次测评」,他的「我的培训」和「我的待办」里会出现一道案例题。', 'No review in progress. Pick a person and click “Start a review”: a management case appears in their My training and My tasks.') : t('没有进行中的测评(由 PD / BD 发起)。', 'No review in progress (PD / BD start them).')}</div>}
+        {reviews.length === 0 && <div style={{ padding: 18, fontSize: 12.5, color: 'var(--text2)' }}>{b.me.admin ? t('没有进行中的测评。选一个人、点「做一次测评」,他的「我的成长 → 入职定级」和「我的待办」里会出现一道案例题。', 'No review in progress. Pick a person and click “Start a review”: a management case appears in their My growth → Placement and My tasks.') : t('没有进行中的测评(由 PD / BD 发起)。', 'No review in progress (PD / BD start them).')}</div>}
         {reviews.map(line)}
       </div>
 

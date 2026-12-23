@@ -14,6 +14,9 @@
    - 入职定级(REQ-093):带教人、PD / BD。五步的说明、在等定级的人、在职的人做一次测评、案例题库与评分细则
    - 每周带教(REQ-080):带教人、PD / BD;本人看自己的在「我的培训」里(只读)
    - 情境卡(REQ-082):所有 PM 可读;带教人、PD / BD 可以增改、抽题打分
+   - REQ-096:有成长档案的账号(PD / BD、培训名单里的人、带教人)没有「我的培训」这个子页签了 —— 原来的内容在「成长档案 / 我的成长」的「关卡」那一块;
+     ?v=training、?v=training&s=mine 由 App 直接送到成长档案。没有成长档案的账号(Sales、Finance、不在名单里的成员…)还是原来的「我的培训」
+     (他们可能有指派给自己的「其他培训」)。PD / BD 自己被指派的「其他培训」放在「其他培训管理」页签的最下面。
    页签记在网址里(?v=training&s=coach 或 s=coach:名字),手机上可以把「每周带教」存成书签直接打开。
    数据都从 /api/train 一次拿(这个人能看到的范围由后端定),操作走 POST /api/train。 */
 import React, { useCallback, useEffect, useState } from 'react';
@@ -30,6 +33,7 @@ import FixTab from './training/Fix095';
 import Coach from './training/Coach';
 import Cards from './training/Cards';
 import { canManageTraining } from '@/lib/train083';
+import { hasProfile } from '@/lib/growth090';
 import type { Bundle } from './training/shared';
 
 type Tab = 'mine' | 'review' | 'fix' | 'place' | 'coach' | 'cards' | 'matrix' | 'paths' | 'mods' | 'legacy';
@@ -42,7 +46,8 @@ export default function TrainingView() {
   const [b, setB] = useState<Bundle | null>(null);
   const [err, setErr] = useState('');
   /* REQ-080:页签和「每周带教」里选的人记在网址里(view.sub = 'coach' / 'coach:Alice'),别的页面可以直接跳过来 */
-  const { view, setView, setTrainBiz } = useStore();
+  const { view, setView, setTrainBiz, me, growthProfile } = useStore();
+  const profile = hasProfile(me, !!growthProfile);   // REQ-096:有成长档案的账号没有「我的培训」子页签
   /* REQ-086:数据里带着新加的业务的名字,先放进 bizLabel 再画 */
   const onData = useCallback((x: Bundle) => { setTrainBiz(x?.config?.bizx); setB(x); }, [setTrainBiz]);
   const [subTab, subWho] = (() => { const x = view.sub || ''; const i = x.indexOf(':'); return i < 0 ? [x, ''] : [x.slice(0, i), x.slice(i + 1)]; })();
@@ -61,7 +66,7 @@ export default function TrainingView() {
   const reviewer = b.me.admin || b.me.mentees.length > 0;
   const manage = canManageTraining(b.me);   // REQ-083:4 个管理页签只有 PD / BD(含 FW)
   const tabs: [Tab, string, number?][] = [
-    ['mine', t('我的培训', 'My training')],
+    ...(profile ? [] : [['mine', t('我的培训', 'My training')] as [Tab, string]]),
     ...(reviewer ? [['review', t('待我评估', 'To assess'), b.queue.length] as [Tab, string, number]] : []),
     /* REQ-095:评估与补训 —— 规则、补训对应表、补训一览。带教人、PD / BD;数字 = 等我确认的补训建议 */
     ...(b.fix?.tab ? [['fix', t('评估与补训', 'Assessment & remedial'), (b.fix.pending || []).length] as [Tab, string, number]] : []),
@@ -76,7 +81,7 @@ export default function TrainingView() {
     ['mods', t('模块库', 'Module library')] as [Tab, string],
     ...(manage ? [['legacy', t('其他培训管理', 'Other training (manage)')] as [Tab, string]] : []),
   ];
-  const cur = tabs.some(([k]) => k === tab) ? tab : 'mine';
+  const cur = tabs.some(([k]) => k === tab) ? tab : tabs[0][0];   // 网址里没有子页签(或 s=home)= 第一个
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -97,6 +102,13 @@ export default function TrainingView() {
       {cur === 'paths' && <Paths b={b} onData={onData} focus={subWho} />}
       {cur === 'mods' && <ModLibrary b={b} onData={onData} focus={subWho} />}
       {cur === 'legacy' && <LegacyTraining only="admin" />}
+      {/* REQ-096:PD / BD 没有「我的培训」了,指派给他们自己的「其他培训」放在这里 */}
+      {cur === 'legacy' && profile && (
+        <div className="panel clip" data-testid="legacy-mine">
+          <div className="panel-head"><span className="panel-title">{t('指派给我的其他培训', 'Other training assigned to me')}</span></div>
+          <div style={{ padding: 14 }}><LegacyTraining only="mine" /></div>
+        </div>
+      )}
     </div>
   );
 }

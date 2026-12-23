@@ -22,7 +22,7 @@ import { BUILTIN_POSITIONS, posName, type PosLite } from '@/lib/pos085';
 import { customBiz, setBizNames, type XBiz } from '@/lib/train';
 
 export interface View {
-  name: 'overview' | 'projects' | 'team' | 'mytasks' | 'dupdate' | 'stats' | 'contacts' | 'finance' | 'registers' | 'avhome' | 'avconfig' | 'avcostquote' | 'avlibrary' | 'avinquiry' | 'ledingest' | 'ledstudio' | 'prjstudio' | 'elvstudio' | 'pvstudio' | 'avcost' | 'avquote' | 'avcases' | 'avprices' | 'users' | 'templates' | 'rules' | 'knowledge' | 'training' | 'teamtrain' | 'kpi' | 'growth' | 'mykpi' | 'project';   // REQ-090:growth = 进「PM 成长」(默认页签);mykpi = PM 的「我的 KPI」
+  name: 'overview' | 'projects' | 'team' | 'mytasks' | 'dupdate' | 'stats' | 'contacts' | 'finance' | 'registers' | 'avhome' | 'avconfig' | 'avcostquote' | 'avlibrary' | 'avinquiry' | 'ledingest' | 'ledstudio' | 'prjstudio' | 'elvstudio' | 'pvstudio' | 'avcost' | 'avquote' | 'avcases' | 'avprices' | 'users' | 'templates' | 'rules' | 'knowledge' | 'training' | 'teamtrain' | 'kpi' | 'growth' | 'mykpi' | 'profile' | 'project';   // REQ-090:growth = 进「PM 成长」(默认页签);mykpi = PM 的「我的 KPI」
   pid?: string;
   tab?: 'overview' | 'schedule' | 'checklist' | 'jobrecord' | 'revisions';   // REQ-063:修改记录
   pkg?: number;
@@ -61,7 +61,7 @@ export const normalizeView = (v: View): View => {
 
 /* 进入这些页面时网址带上当前 AV 项目 */
 export const AV_FLOW_VIEWS: View['name'][] = ['avinquiry', 'ledingest', 'avconfig', 'avcostquote'];
-const VIEW_NAMES = new Set<string>(['overview', 'projects', 'team', 'mytasks', 'dupdate', 'stats', 'contacts', 'finance', 'registers', 'avhome', 'avconfig', 'avcostquote', 'avlibrary', 'avinquiry', 'ledingest', 'ledstudio', 'prjstudio', 'elvstudio', 'pvstudio', 'avcost', 'avquote', 'avcases', 'avprices', 'users', 'templates', 'rules', 'knowledge', 'training', 'teamtrain', 'kpi', 'growth', 'mykpi', 'project']);
+const VIEW_NAMES = new Set<string>(['overview', 'projects', 'team', 'mytasks', 'dupdate', 'stats', 'contacts', 'finance', 'registers', 'avhome', 'avconfig', 'avcostquote', 'avlibrary', 'avinquiry', 'ledingest', 'ledstudio', 'prjstudio', 'elvstudio', 'pvstudio', 'avcost', 'avquote', 'avcases', 'avprices', 'users', 'templates', 'rules', 'knowledge', 'training', 'teamtrain', 'kpi', 'growth', 'mykpi', 'profile', 'project']);
 
 export function viewToQuery(v: View, avProject: string): string {
   const q = new URLSearchParams();
@@ -169,6 +169,8 @@ interface Store {
   since070: string;
   kpi070: { pmOwn: boolean; salesAll: boolean };
   kpiScope: 'all' | 'own' | null;
+  /* REQ-096:这个账号有没有成长档案(「PM 成长」第一个页签)。null = 还没从服务器拿到(这时候不画页签,免得闪一下) */
+  growthProfile: boolean | null;
   /* REQ-064:交接会议的规则(模板、卡哪个阶段、一起开会的业务)和上线时间(毫秒;0 = 还没取到,不卡) */
   meetingRules: MeetingRules;
   since064: number;
@@ -224,7 +226,7 @@ export function StoreProvider({ user, permTable: initialPerm, children }: { user
     const res = await fetch('/api/train-biz').catch(() => null);
     if (res?.ok) setTrainBiz((await res.json().catch(() => ({}))).bizx);
   }, [setTrainBiz]);
-  const [k070, setK070] = useState<{ since070: string; kpi070: { pmOwn: boolean; salesAll: boolean }; kpiScope: 'all' | 'own' | null }>({ since070: '', kpi070: { pmOwn: false, salesAll: false }, kpiScope: null });
+  const [k070, setK070] = useState<{ since070: string; kpi070: { pmOwn: boolean; salesAll: boolean }; kpiScope: 'all' | 'own' | null; growthProfile: boolean | null }>({ since070: '', kpi070: { pmOwn: false, salesAll: false }, kpiScope: null, growthProfile: null });
   const [meetingRules, setMeetingRules] = useState<MeetingRules>(DEFAULT_MEETING_RULES);
   const [since064, setSince064] = useState(0);
   const [roundRules, setRoundRules] = useState<RoundRules>(DEFAULT_ROUND_RULES);
@@ -346,7 +348,7 @@ export function StoreProvider({ user, permTable: initialPerm, children }: { user
       const next = (j.positions as PosLite[]).map((p) => ({ key: String(p.key), name: String(p.name), next: String(p.next || '') }));
       setPositions((cur) => (JSON.stringify(cur) === JSON.stringify(next) ? cur : next));
     }
-    setK070({ since070: typeof j.since070 === 'string' ? j.since070 : '', kpi070: { pmOwn: !!j.kpi070?.pmOwn, salesAll: !!j.kpi070?.salesAll }, kpiScope: j.kpiScope === 'all' || j.kpiScope === 'own' ? j.kpiScope : null });
+    setK070({ since070: typeof j.since070 === 'string' ? j.since070 : '', kpi070: { pmOwn: !!j.kpi070?.pmOwn, salesAll: !!j.kpi070?.salesAll }, kpiScope: j.kpiScope === 'all' || j.kpiScope === 'own' ? j.kpiScope : null, growthProfile: j.growthProfile === true });
   }, []);
 
   const refreshMeetingRules = useCallback(async () => {

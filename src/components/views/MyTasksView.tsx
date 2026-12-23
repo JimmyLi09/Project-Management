@@ -326,7 +326,7 @@ function ProjectInfoPanel({ p, onOpen }: { p: Project | null; onOpen: (id: strin
 
 /* REQ-062:培训的提醒(只在平台内)—— 学员:自己超过建议时间的关;带教人 / PD / BD:待我评估几项。点了去「新人培训」 */
 function TrainingReminder() {
-  const { go } = useStore();
+  const { go, setView } = useStore();
   const { lang, t } = useLang();
   /* REQ-093:我自己还没做的入职定级步骤(摸底测验、管理案例题)/ PD / BD 给我发起的管理测评 */
   const [r, setR] = React.useState<{ late: { zh: string; en: string; days: number }[]; queue: number; prob: { user: string; weeks: number }[]; place: { kind: 'entry' | 'review'; steps: ('probe' | 'case')[] }[]; fix: number; behav: number; quarter: string } | null>(null);
@@ -359,7 +359,8 @@ function TrainingReminder() {
       {r.behav > 0 && <span style={{ fontSize: 12.5, color: '#8a5a08' }} data-testid="training-behav">{t(`${r.quarter} 还有 ${r.behav} 人没打管理行为分`, `${r.behav} ${r.behav > 1 ? 'people' : 'person'} without management behaviour scores for ${r.quarter}`)}</span>}
       {r.prob.length > 0 && <span style={{ fontSize: 12.5, color: '#98342b' }} data-testid="training-prob">{t(`学习期到了还没出关:${r.prob.map((x) => `${x.user}(共 ${x.weeks} 周)`).join('、')} —— 请决定延长还是结束试用`, `Learning period over, not through yet: ${r.prob.map((x) => `${x.user} (${x.weeks} weeks)`).join(', ')} — please extend or end the probation`)}</span>}
       <div style={{ flex: 1 }} />
-      <button className="btn-line sm" onClick={() => go('training')}>{t('去看看', 'Open')} →</button>
+      {/* REQ-096:自己有要做的(超时的关、定级步骤)→ 自己的成长档案(?v=training 现在落在那里);只有要评估 / 要处理的 → 直接到「待我评估」 */}
+      <button className="btn-line sm" data-testid="training-go" onClick={() => (r.late.length || r.place.length ? go('training') : setView({ name: 'training', sub: 'review' }))}>{t('去看看', 'Open')} →</button>
     </div>
   );
 }

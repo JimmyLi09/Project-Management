@@ -57,6 +57,8 @@ export interface Bundle {
   posinfo: Record<string, PosTextView>;
   /* REQ-095:管理行为五项评分、补训(建议 / 已加)、补训对应表、「我的待办」里的补训提醒 */
   fix: FixBundle;
+  /* REQ-096 成长档案:我能打开谁的档案;其中不在 people 里的人(没有关卡的在职 PM)的那一份 */
+  profile: { names: string[]; more: PersonView[] };
   exitQueue: { user: string; id: number; kind: string; scored: string[]; need: number; mode: string; names: string[] }[];
   quizInfo: QuizInfo;
   warn: { noquiz: string[]; empty: string[] };

@@ -1,0 +1,429 @@
+'use client';
+
+/* ===== REQ-096 · 成长档案:一个人一页 =====
+   「PM 成长」第一个页签:PD / BD 叫「成长档案」(顶上一排名字 = 培训名单里的所有人 + 「+ 添加」);其他人叫「我的成长」
+   (带教人顶上是自己 + 自己带的人;名单里的其他人只有自己)。网址:?v=profile(默认的那个人)、?v=profile&s=<名字>。
+   从上到下:PD / BD 要处理的(只有 PD / BD 看到)→ 基本信息 → 晋级路线 → 能力矩阵 → 入职定级 → 关卡 → KPI → 个人计划 → 评估记录 → 团队培训。
+   这一页不加新功能:关卡 / 个人计划 / 管理行为评分与补训 / 入职定级都是原来的组件(test id 没变),数据还是 /api/train;
+   基本信息、晋级路线、能力矩阵那一行、KPI、团队培训来自只读接口 /api/growth-profile(谁能看谁、KPI 给不给都由接口判)。
+   空着的块写一句话,不留白。 */
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useStore, type View } from '../store';
+import { useLang } from '@/lib/i18n';
+import { bizColor, bizLabel, lvName } from '@/lib/train';
+import { BAND_TEXT } from '@/lib/kpi';
+import { REVIEW_RESULTS } from '@/lib/quality';
+import { PROFILE_BLOCKS, needsMentor, pdTodos, type ProfileData, type TeamRow } from '@/lib/profile096';
+import LegacyTraining from './TrainingLegacy';
+import KpiLimited from './Kpi070';
+import MyTraining from './training/Mine';
+import { PersonStages } from './training/Person096';
+import { PlanBlock, PlanNotice } from './training/Plan092';
+import { MyReviews, StepChips } from './training/Place093';
+import { MyFix, PersonFix } from './training/Fix095';
+import { AddPersonModal } from './training/Positions085';
+import { LvBadge, fmtDay, trainAct, type Bundle } from './training/shared';
+
+const GREEN = '#0f6a48', RED = '#98342b', AMBER = '#a8690b', GREY = '#8A8478';
+const BAND_COLOR: Record<string, string> = { below: 'var(--danger)', in: 'var(--success)', inNext: '#2c5aa0', above: '#2c5aa0', none: 'var(--text2)' };
+const one: React.CSSProperties = { padding: '14px 18px', fontSize: 13, color: 'var(--text2)' };
+
+/* 每一块的小标题 + 锚点(顶上「跳到」和别处带 #块 的链接用) */
+function Block({ id, title, hint, children }: { id: string; title: string; hint?: string; children: React.ReactNode }) {
+  return (
+    <section id={`pf-${id}`} data-testid={`pf-block-${id}`} style={{ display: 'flex', flexDirection: 'column', gap: 10, scrollMarginTop: 12 }}>
+      <div style={{ display: 'flex', gap: 10, alignItems: 'baseline', flexWrap: 'wrap', padding: '6px 2px 0' }}>
+        <h3 style={{ margin: 0, fontSize: 14.5, fontWeight: 700, color: 'var(--navy900)' }}>{title}</h3>
+        {hint && <span style={{ fontSize: 11.5, color: 'var(--text2)' }}>{hint}</span>}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+const monthText = (m: string, week: number, lang: 'zh' | 'en') => (lang === 'zh' ? `${m.slice(0, 4)} 年 ${Number(m.slice(5, 7))} 月${week ? ` 第 ${week} 周` : ''}` : `${m}${week ? ` · week ${week}` : ''}`);
+
+export default function ProfileView() {
+  const { lang, t } = useLang();
+  const { view, setView, setTrainBiz, setToast, kpiScope } = useStore();
+  const [b, setB] = useState<Bundle | null>(null);
+  const [p, setP] = useState<ProfileData | null>(null);
+  const [err, setErr] = useState('');
+  const [denied, setDenied] = useState('');
+  const [rev, setRev] = useState(0);
+  const [addOpen, setAddOpen] = useState(false);
+  const [detail, setDetail] = useState(false);   // KPI:看每一分怎么来的
+
+  /* 网址里的人和块:s = 名字,或者 名字#块(别处跳过来直接到那一块)。旧网址 ?v=training / ?v=kpi 落到这里时没有名字 = 默认的那个人 */
+  const raw = view.name === 'profile' ? view.sub || '' : '';
+  const names = b?.profile?.names || [];
+  const [who, block] = useMemo(() => {
+    if (!raw || names.includes(raw)) return [raw, ''];
+    const i = raw.lastIndexOf('#');
+    return i >= 0 ? [raw.slice(0, i), raw.slice(i + 1)] : [raw, ''];   // 「#块」不带名字 = 自己的档案里的那一块
+  }, [raw, names]);
+
+  const onData = useCallback((x: Bundle) => { setTrainBiz(x?.config?.bizx); setB(x); setRev((n) => n + 1); }, [setTrainBiz]);
+  useEffect(() => {
+    let off = false;
+    (async () => {
+      const r = await fetch('/api/train');
+      if (off) return;
+      if (!r.ok) { setErr((await r.json().catch(() => ({}))).error || t('加载失败', 'Could not load')); return; }
+      const x = (await r.json()) as Bundle;
+      setTrainBiz(x?.config?.bizx); setB(x);
+    })();
+    return () => { off = true; };
+  }, [t, setTrainBiz]);
+  useEffect(() => {
+    let off = false;
+    (async () => {
+      const r = await fetch(`/api/growth-profile${who ? `?user=${encodeURIComponent(who)}` : ''}`);
+      if (off) return;
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) { setP(null); setDenied((j as { error?: string }).error || t('打不开这个人的成长档案', 'Cannot open this growth profile')); return; }
+      setDenied(''); setP(j as ProfileData); setDetail(false);
+    })();
+    return () => { off = true; };
+  }, [who, rev, t]);
+  /* 带 #块 进来:数据到了以后滚到那一块 */
+  useEffect(() => {
+    if (!block || !p || !b) return;
+    const el = document.getElementById(`pf-${block}`);
+    if (el) el.scrollIntoView({ block: 'start' });
+  }, [block, p?.user, !!b]);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  const run = useCallback(async (body: Record<string, unknown>) => {
+    const r = await trainAct(body);
+    if (!r.ok) { setToast(r.error); return false; }
+    onData(r.data);
+    return true;
+  }, [onData, setToast]);
+
+  if (err) return <div className="panel" style={{ padding: 30, color: 'var(--danger)' }}>{err}</div>;
+  if (!b || (!p && !denied)) return <div className="panel" style={{ padding: 34, textAlign: 'center', color: 'var(--text2)', fontSize: 13 }}>{t('加载中…', 'Loading…')}</div>;
+
+  const admin = b.me.admin;
+  const open = (n: string) => setView({ name: 'profile', sub: n });
+  const go = (v: { name: string; sub?: string }) => setView(v as View);
+
+  /* 顶上一排名字:PD / BD = 名单里所有人 + 「+ 添加」;带教人 = 自己 + 带的人;只有自己一个人时不画这一排 */
+  const people = (admin || names.length > 1) && (
+    <div className="panel" style={{ padding: '10px 14px', display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }} data-testid="pf-people">
+      {names.length === 0 && <span style={{ fontSize: 12.5, color: 'var(--text2)' }}>{t('培训名单里还没有人。', 'Nobody is on the training list yet.')}</span>}
+      {names.map((n) => (
+        <button key={n} type="button" className={`chip ${p?.user === n ? 'active' : ''}`} data-testid="pf-person" data-user={n} onClick={() => open(n)}>
+          {n}{n === b.me.name ? <span style={{ fontSize: 11, opacity: 0.8 }}>· {t('我', 'me')}</span> : null}
+        </button>
+      ))}
+      {admin && <button type="button" className="chip" data-testid="pf-add" style={{ borderStyle: 'dashed' }} onClick={() => setAddOpen(true)}>＋ {t('添加', 'Add')}</button>}
+    </div>
+  );
+  const addModal = addOpen && <AddPersonModal b={b} onClose={() => setAddOpen(false)} onData={onData} />;
+
+  /* 要处理的(只有 PD / BD;没有的不显示) */
+  const todos = admin ? (() => {
+    const m = b.matrix || [];
+    const steps = [['main', b.config.main] as const, ...Object.entries(b.config.biz)].flatMap(([, stages]) => stages.flatMap((s) => [...s.steps, ...s.gate]));
+    const quarter = b.fix?.quarter || '';
+    return pdTodos({
+      placing: (b.place?.rows || []).filter((x) => x.kind === 'entry' && x.status === 'open').map((x) => x.user),
+      quizEmpty: (b.warn?.noquiz || []).length, quizAll: steps.filter((st) => st.kind === 'quiz').length,
+      noLevel: m.filter((r) => r.promoState === 'unset').map((r) => r.name),
+      noMentor: m.filter((r) => needsMentor(r, b.positions)).map((r) => r.name),
+      drafts: Object.entries(b.plans || {}).filter(([, v]) => v.cur?.status === 'draft').map(([n]) => n),
+      teamOpen: p?.teamOpen || 0,
+      behavDue: (b.fix?.behav.due || []).map((x) => x.user),
+      quarter: quarter.replace('-', ' '),
+    });
+  })() : [];
+  const todoRow = todos.length > 0 && (
+    <div className="panel" style={{ padding: '10px 14px', display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', background: '#fbf6ea', borderColor: '#ecdcb6' }} data-testid="pf-todo">
+      <b style={{ fontSize: 12.5, color: AMBER }}>{t('PD / BD 要处理的', 'For PD / BD to handle')}</b>
+      {todos.map((x) => (
+        <button key={x.key} type="button" className="btn-line sm" data-testid="pf-todo-item" data-key={x.key} style={{ whiteSpace: 'normal', textAlign: 'left', height: 'auto', minHeight: 28, padding: '4px 10px' }}
+          onClick={() => go(x.go)}>{lang === 'zh' ? x.zh : x.en} →</button>
+      ))}
+    </div>
+  );
+
+  if (!p) {
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+        {people}
+        {todoRow}
+        <div className="panel" style={{ padding: 28 }} data-testid="pf-denied">
+          <b>{names.length === 0 && admin ? t('还没有人', 'Nobody yet') : t('打不开', 'Not available')}</b>
+          <div style={{ fontSize: 13, color: 'var(--text2)', marginTop: 6 }}>{denied}</div>
+        </div>
+        {addModal}
+      </div>
+    );
+  }
+
+  const self = p.self;
+  const user = p.user;
+  const person = self ? b.mine || b.profile.more.find((x) => x.user === user) || null : b.people.find((x) => x.user === user) || b.profile.more.find((x) => x.user === user) || null;
+  const L = p.ladder;
+  const entry = (self ? b.place?.mine : b.place?.rows)?.find((x) => x.kind === 'entry' && x.user === user) || null;
+  const reviews = self ? [] : (b.place?.rows || []).filter((x) => x.kind === 'review' && x.user === user);
+  const myReviews = self ? (b.place?.mine || []).filter((x) => x.kind === 'review') : [];
+  /* 「入职定级」这一块只给做过或正在做定级(或管理测评)的人,文档 2.3 第 5 项;KPI 这一块看不到就整块没有(2.4) */
+  const hasPlace = !!entry || reviews.length > 0 || myReviews.length > 0;
+  /* 没做过入职定级、只做过管理测评的在职的人:这一块叫「管理测评」 */
+  const placeTitle: [string, string] = entry ? ['入职定级', 'Placement'] : ['管理测评', 'Management review'];
+  const blocks = PROFILE_BLOCKS.filter((x) => (x.id !== 'kpi' || p.kpi) && (x.id !== 'place' || hasPlace))
+    .map((x) => (x.id === 'place' ? { ...x, zh: placeTitle[0], en: placeTitle[1] } : x));
+  const modName = (id: string) => { const m = b.config.mods?.find((x) => x.id === id); return m ? `${id} ${lang === 'zh' ? m.zh : m.en || m.zh}` : id; };
+  const k = p.kpi;
+  const hasMyPlan = !!(b.myPlan?.cur || (b.myPlan?.past || []).length > 0 || (b.mine && !admin));
+  const hasMyFix = !!b.fix && (b.fix.behav.mine.length > 0 || b.fix.mine.length > 0);
+  const lvCount = [4, 3, 2, 1].map((v) => [v, p.levels.filter((x) => x.level === v).length] as const).filter(([, n]) => n > 0);
+  const teamLine = (r: TeamRow) => (
+    <div key={r.id} data-testid="pf-team-row" data-id={r.id} data-status={r.status} data-attended={r.attended ? '1' : '0'} style={{ display: 'flex', gap: 10, padding: '8px 18px', borderTop: '1px solid var(--row-line)', fontSize: 13, alignItems: 'baseline', flexWrap: 'wrap' }}>
+      <span style={{ fontSize: 12, color: 'var(--text2)', minWidth: 112 }}>{monthText(r.when.month, r.when.week, lang)}</span>
+      <span style={{ flex: 1, minWidth: 160 }}>{r.content}</span>
+      {r.status === 'todo'
+        ? <span className="badge" style={{ background: '#fbf0dc', color: AMBER }}>{t('还没办', 'Not held yet')}</span>
+        : r.attended
+          ? <span className="badge" style={{ background: '#e6f2ec', color: GREEN }}>✓ {t('参加了', 'Attended')}</span>
+          : <span className="badge" style={{ background: '#fdecea', color: RED }}>{t('没参加', 'Did not attend')}</span>}
+    </div>
+  );
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14, minWidth: 0 }} data-testid="profile" data-user={user} data-self={self ? '1' : '0'}>
+      {people}
+      {todoRow}
+      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', fontSize: 12 }} data-testid="pf-jump">
+        <span style={{ color: 'var(--text2)' }}>{t('跳到:', 'Jump to: ')}</span>
+        {blocks.map((x) => (
+          <button key={x.id} type="button" className="btn-line sm" data-testid="pf-jump-item" data-block={x.id} style={{ padding: '2px 9px' }}
+            onClick={() => document.getElementById(`pf-${x.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>{lang === 'zh' ? x.zh : x.en}</button>
+        ))}
+      </div>
+
+      {/* ── 基本信息 ── */}
+      <Block id="basic" title={t('基本信息', 'Basics')}>
+        <div className="panel" style={{ padding: '14px 18px', display: 'flex', gap: '10px 28px', flexWrap: 'wrap', alignItems: 'center' }} data-testid="pf-basic">
+          <div style={{ fontSize: 17, fontWeight: 700, color: 'var(--navy900)' }} data-testid="pf-name">{p.basic.name}{self && <span className="badge" style={{ marginLeft: 8, background: '#e6eef8', color: '#2F6FB0', fontSize: 11 }}>{t('我', 'me')}</span>}</div>
+          <div style={{ fontSize: 13 }} data-testid="pf-level-name" data-level={p.basic.pmLevel}>
+            <span style={{ color: 'var(--text2)' }}>{t('职位级别 ', 'Position level ')}</span>
+            {p.basic.levelName ? <b>{p.basic.levelName}</b> : <b style={{ color: RED }}>{t('还没选', 'not chosen')}</b>}
+            {p.basic.position && p.basic.position !== p.basic.levelName ? <span style={{ color: 'var(--text2)' }}> · {p.basic.position}</span> : null}
+          </div>
+          <div style={{ fontSize: 13 }} data-testid="pf-mentor">
+            <span style={{ color: 'var(--text2)' }}>{t('带教人 ', 'Mentor ')}</span>{p.basic.mentor ? <b>{p.basic.mentor}</b> : <span style={{ color: 'var(--text2)' }}>{t('没有', 'none')}</span>}
+          </div>
+          <div style={{ fontSize: 13 }} data-testid="pf-period">
+            <span style={{ color: 'var(--text2)' }}>{t('学习期 ', 'Learning period ')}</span>
+            {p.basic.novice
+              ? p.basic.novice.status === 'novice'
+                ? <b>{t(`第 ${p.basic.novice.week} 周 / 共 ${p.basic.novice.weeks} 周${p.basic.novice.byPlan ? '(按个人计划)' : ''}`, `week ${p.basic.novice.week} of ${p.basic.novice.weeks}${p.basic.novice.byPlan ? ' (personal plan)' : ''}`)}</b>
+                : <b>{p.basic.novice.status === 'confirmed' ? t('已转正', 'Confirmed') : t('试用已结束', 'Probation ended')}</b>
+              : <span style={{ color: 'var(--text2)' }}>{t('不在新人期', 'not in the induction')}</span>}
+            {p.basic.novice ? <span style={{ color: 'var(--text2)' }}> · {t('入职 ', 'joined ')}{fmtDay(p.basic.novice.start)}</span> : null}
+          </div>
+        </div>
+      </Block>
+
+      {/* ── 晋级路线 ── */}
+      <Block id="ladder" title={t('晋级路线', 'Career ladder')} hint={t('系统只列条件满足没有,不自动晋级;级别由 PD / BD 设', 'The system only shows whether each condition is met; levels are set by PD / BD')}>
+        <div className="panel" style={{ padding: '14px 18px', display: 'flex', flexDirection: 'column', gap: 12 }} data-testid="pf-ladder" data-state={L.state}>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+            {L.steps.filter((s) => s.line).map((s, i) => (
+              <React.Fragment key={s.key}>
+                {i > 0 && <span style={{ color: GREY }}>→</span>}
+                <span data-testid="pf-step" data-key={s.key} data-cur={s.cur ? '1' : '0'} style={{ padding: '5px 12px', borderRadius: 8, fontSize: 12.5, fontWeight: s.cur ? 700 : 500,
+                  border: `1px solid ${s.cur ? 'var(--navy900)' : 'var(--border)'}`, background: s.cur ? 'var(--navy900)' : 'var(--card)', color: s.cur ? '#fff' : 'var(--text2)' }}>{s.name}{s.cur ? ` · ${t('现在', 'now')}` : ''}</span>
+              </React.Fragment>
+            ))}
+            {L.steps.filter((s) => !s.line && s.cur).map((s) => (
+              <span key={s.key} data-testid="pf-step" data-key={s.key} data-cur="1" style={{ padding: '5px 12px', borderRadius: 8, fontSize: 12.5, fontWeight: 700, marginLeft: 8, background: 'var(--navy900)', color: '#fff' }}>{s.name} · {t('现在', 'now')}</span>
+            ))}
+          </div>
+          {L.state === 'nolevel' && (
+            <div style={{ fontSize: 13, color: RED }} data-testid="pf-nolevel">
+              {t('先选职位级别', 'Choose a position level first')}
+              <span style={{ color: 'var(--text2)' }}> —— {admin ? t('选了以后这里才有定位和晋级条件。', 'the role description and promotion conditions appear once it is set.') : t('请 PD / BD 在能力矩阵里选;选了以后这里才有定位和晋级条件。', 'ask PD / BD to set it in the competency matrix; the role description and promotion conditions appear after that.')}</span>
+              {admin && <button type="button" className="btn-line sm" data-testid="pf-nolevel-go" style={{ marginLeft: 8 }} onClick={() => go({ name: 'training', sub: `matrix:${user}` })}>{t('去能力矩阵选 →', 'Set it in the matrix →')}</button>}
+            </div>
+          )}
+          {L.state !== 'nolevel' && (L.roleZh || L.decideZh) && (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 12, fontSize: 12.5 }} data-testid="pf-role">
+              {L.roleZh && <div><div style={{ color: 'var(--text2)', marginBottom: 2 }}>{t('定位', 'Role')}</div><div style={{ whiteSpace: 'pre-wrap' }}>{lang === 'zh' ? L.roleZh : L.roleEn || L.roleZh}</div></div>}
+              {L.decideZh && <div><div style={{ color: 'var(--text2)', marginBottom: 2 }}>{t('能自己决定什么', 'What they can decide alone')}</div><div style={{ whiteSpace: 'pre-wrap' }}>{lang === 'zh' ? L.decideZh : L.decideEn || L.decideZh}</div></div>}
+            </div>
+          )}
+          {L.state === 'top' && <div style={{ fontSize: 13, color: 'var(--text2)' }} data-testid="pf-top">{t('已经是晋级路线上的最高一级。', 'Already at the top of the ladder.')}</div>}
+          {L.state === 'off' && <div style={{ fontSize: 13, color: 'var(--text2)' }} data-testid="pf-off">{t('这个职位不在晋级路线上,没有晋级条件。', 'This position is not on the career ladder, so there are no promotion conditions.')}</div>}
+          {L.state === 'empty' && <div style={{ fontSize: 13, color: AMBER }} data-testid="pf-empty-promo">{t(`晋到「${L.nextName}」的条件还没填(PD / BD 在「路径与评分表 · 晋级路线」里填)。`, `The conditions for moving up to “${L.nextName}” are not filled in yet (PD / BD do that under Paths & rubrics · Ladder).`)}</div>}
+          {L.state === 'ok' && (
+            <div data-testid="pf-promo-list">
+              <div style={{ fontSize: 12.5, color: 'var(--text2)', marginBottom: 4 }}>{t(`晋到「${L.nextName}」的条件:满足 ${L.items.filter((x) => x.met).length} / ${L.items.length} 条`, `Conditions for “${L.nextName}”: ${L.items.filter((x) => x.met).length} of ${L.items.length} met`)}</div>
+              {L.items.map((x) => (
+                <div key={x.id} data-testid="pf-promo" data-id={x.id} data-met={x.met === null ? 'na' : x.met ? '1' : '0'} style={{ display: 'flex', gap: 8, padding: '6px 0', borderTop: '1px solid var(--row-line)', fontSize: 13, alignItems: 'baseline', flexWrap: 'wrap' }}>
+                  <b style={{ width: 18, color: x.met === null ? GREY : x.met ? GREEN : RED }}>{x.met === null ? '—' : x.met ? '✓' : '✗'}</b>
+                  <span style={{ flex: 1, minWidth: 180 }}>{lang === 'zh' ? x.zh : x.en}</span>
+                  <span style={{ fontSize: 12, color: 'var(--text2)' }} data-testid="pf-promo-now">{lang === 'zh' ? x.nowZh : x.nowEn}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </Block>
+
+      {/* ── 能力矩阵(这个人的那一行) ── */}
+      <Block id="matrix" title={t('能力矩阵', 'Competency')} hint={t('点一个业务 = 打开知识库里的这个业务', 'Click a service to open it in the knowledge base')}>
+        <div className="panel" style={{ padding: '12px 16px', display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }} data-testid="pf-matrix">
+          {p.levels.map((x) => (
+            <button key={x.biz} type="button" disabled={!x.kb} data-testid="pf-level" data-biz={x.biz} data-lv={x.level}
+              title={x.kb ? t('打开知识库里的这个业务', 'Open this service in the knowledge base') : undefined}
+              onClick={() => go({ name: 'knowledge', sub: `biz:${x.biz}` })}
+              style={{ display: 'inline-flex', gap: 6, alignItems: 'center', padding: '5px 10px', border: '1px solid var(--border)', borderRadius: 8, fontSize: 12.5, background: 'var(--card)', cursor: x.kb ? 'pointer' : 'default', color: 'var(--text)' }}>
+              <span className="bdot" style={{ background: bizColor(x.biz) }} />{bizLabel(x.biz, lang)}<LvBadge v={x.level} small />
+            </button>
+          ))}
+          {admin && <button type="button" className="btn-line sm" data-testid="pf-matrix-go" style={{ marginLeft: 'auto' }} onClick={() => go({ name: 'training', sub: `matrix:${user}` })}>{t('去能力矩阵改 →', 'Edit in the matrix →')}</button>}
+        </div>
+      </Block>
+
+      {/* ── 入职定级 ── */}
+      {hasPlace && <Block id="place" title={t(placeTitle[0], placeTitle[1])}>
+        {entry ? (
+          <div className="panel" style={{ padding: '12px 18px', display: 'flex', flexDirection: 'column', gap: 8 }} data-testid="pf-place" data-status={entry.status}>
+            <StepChips pv={entry} />
+            {entry.result ? (
+              <div style={{ fontSize: 12.5 }} data-testid="pf-place-result">
+                <b>{t('定级结果', 'Result')}</b> · {t('主业务:', 'Main services: ')}{(entry.result.bizs || []).map((x) => bizLabel(x, lang)).join(lang === 'zh' ? '、' : ', ') || t('没选', 'none')}
+                {Object.entries(entry.result.levels || {}).filter(([, v]) => v > 0).length > 0 && <> · {t('定的级别:', 'Levels set: ')}{Object.entries(entry.result.levels).filter(([, v]) => v > 0).map(([x, v]) => `${bizLabel(x, lang)}「${lvName(v, lang)}」`).join(lang === 'zh' ? '、' : ', ')}</>}
+                {/* REQ-093 以前定的级没有「要修的模块」「学习期」这两项(库里是空的),不写「没有」 */}
+                {entry.result.mods ? <> · {t('要修的模块:', 'Modules to take: ')}{entry.result.mods.map(modName).join(lang === 'zh' ? '、' : ', ') || t('没有', 'none')}</> : null}
+                {entry.result.weeks ? <> · {t(`学习期 ${entry.result.weeks} 周`, `learning period ${entry.result.weeks} weeks`)}</> : null}
+                <span style={{ color: 'var(--text2)' }}> · {entry.result.by} {fmtDay(entry.result.at)}</span>
+                {entry.result.comment && <div>{t('评语:', 'Comment: ')}{entry.result.comment}</div>}
+              </div>
+            ) : (
+              <div style={{ fontSize: 12.5, color: 'var(--text2)' }}>
+                {self ? t('自评、摸底测验、案例题在下面「关卡」的关 0 里做;做完后带教人面谈、填定级。', 'Do the self-assessment, baseline quiz and case in stage 0 under “Stages” below; your mentor then holds the talk and records the placement.')
+                  : t('还没定级。五步都在「培训 → 入职定级」里看和填。', 'Not placed yet. The five steps are viewed and recorded under Training → Placement.')}
+              </div>
+            )}
+            {!self && <div><button type="button" className="btn-line sm" data-testid="pf-place-go" onClick={() => go({ name: 'training', sub: 'place' })}>{t('去入职定级 →', 'Open Placement →')}</button></div>}
+          </div>
+        ) : null}
+        {self && <MyReviews b={b} onData={onData} />}
+        {reviews.length > 0 && (
+          <div className="panel" style={{ padding: '12px 18px', display: 'flex', flexDirection: 'column', gap: 8 }} data-testid="pf-reviews">
+            <b style={{ fontSize: 12.5 }}>{t('管理测评', 'Management reviews')}</b>
+            {reviews.map((pv) => (
+              <div key={pv.review} style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', fontSize: 12.5 }}>
+                <span style={{ color: 'var(--text2)' }}>{t(`${pv.openedBy} 在 ${fmtDay(pv.openedAt)} 发起`, `Started by ${pv.openedBy} on ${fmtDay(pv.openedAt)}`)}</span><StepChips pv={pv} />
+              </div>
+            ))}
+          </div>
+        )}
+      </Block>}
+
+      {/* ── 关卡(原来的「我的培训」;带教人、PD / BD 看一个人 = 原来「待我评估」里点名字后的那一段) ── */}
+      <Block id="stages" title={t('关卡', 'Stages')} hint={self ? t('原来的「我的培训」', 'The former “My training”') : t('进度只读;签核、打分、开路径、加额外内容照旧', 'Progress is read-only; sign-off, scoring, opening tracks and extra items work as before')}>
+        {self
+          ? <MyTraining b={b} onData={onData} legacy={<LegacyTraining only="mine" />} inProfile />
+          : person
+            ? <PersonStages b={b} person={person} onData={onData} />
+            : <div className="panel" style={one}>{t('没有这个人的关卡数据。', 'No stage data for this person.')}</div>}
+      </Block>
+
+      {/* ── KPI(看不了的人接口不下发,这一块就不出现) ── */}
+      {k && (
+        <Block id="kpi" title={`KPI · ${k.label}`} hint={t('数字和 KPI 看板是同一份', 'The same numbers as on the KPI board')}>
+          {k.state === 'novice' ? (
+            <div className="panel" style={one} data-testid="pf-kpi" data-state="novice">{t('新人期没有季度分,也不算质量分;转正以后开始算。', 'There is no quarterly score and no quality score during the induction; both start after confirmation.')}</div>
+          ) : (
+            <div className="panel" style={{ padding: '14px 18px', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 16 }} data-testid="pf-kpi" data-state={k.state}>
+              <div data-testid="pf-kpi-points">
+                <div style={{ fontSize: 12, color: 'var(--text2)' }}>{t('季度积分(项目分值)', 'Quarterly points (project score)')}</div>
+                {k.state === 'nolevel'
+                  ? <div style={{ fontSize: 13, color: 'var(--text2)', marginTop: 4 }}>{t('没有职位级别,不算季度积分。', 'No position level, so quarterly points are not counted.')}</div>
+                  : <>
+                      <div><b className="tnum" data-testid="pf-kpi-pts" style={{ fontSize: 24, color: 'var(--navy900)' }}>{k.points}</b></div>
+                      <div style={{ fontSize: 12, color: BAND_COLOR[k.band] }} data-testid="pf-kpi-band" data-band={k.band}>{k.lo !== null ? `${t('区间', 'Range')} ${k.lo} – ${k.hi} · ` : ''}{lang === 'zh' ? BAND_TEXT[k.band][0] : BAND_TEXT[k.band][1]}</div>
+                    </>}
+              </div>
+              <div data-testid="pf-kpi-quality">
+                <div style={{ fontSize: 12, color: 'var(--text2)' }}>{t('质量分', 'Quality score')}</div>
+                <div><b className="tnum" data-testid="pf-kpi-total" style={{ fontSize: 24, color: 'var(--navy900)' }}>{k.total ?? '—'}</b></div>
+                {!k.has && <div style={{ fontSize: 12, color: 'var(--text2)' }}>{t('这个季度还没有算进来的项目。', 'No project counted this quarter yet.')}</div>}
+                {k.parts.map((x) => (
+                  <div key={x.key} data-testid="pf-kpi-part" data-key={x.key} style={{ display: 'flex', gap: 6, fontSize: 12, padding: '2px 0', alignItems: 'baseline' }}>
+                    <span style={{ flex: 1 }}>{lang === 'zh' ? x.zh : x.en}</span><b className="tnum">{x.score ?? '—'}</b><span style={{ color: 'var(--text2)', minWidth: 44, textAlign: 'right' }}>{t(`权重 ${x.weight}%`, `wt ${x.weight}%`)}</span>
+                  </div>
+                ))}
+              </div>
+              <div>
+                {k.reviewSeen && (
+                  <div data-testid="pf-kpi-review" style={{ marginBottom: 10 }}>
+                    <div style={{ fontSize: 12, color: 'var(--text2)' }}>{t('季度评估结果(只有 PD / BD 看到)', 'Quarterly review result (PD / BD only)')}</div>
+                    {(() => { const r = k.review && REVIEW_RESULTS.find((x) => x.key === k.review!.result); return r
+                      ? <span className="badge" data-result={r.key} style={{ background: r.bg, color: r.fg, fontSize: 12.5, marginTop: 4 }}>{lang === 'zh' ? r.zh : r.en}</span>
+                      : <div style={{ fontSize: 13, color: 'var(--text2)', marginTop: 4 }}>{t('这个季度还没评。', 'Not reviewed this quarter yet.')}</div>; })()}
+                  </div>
+                )}
+                <div data-testid="pf-kpi-monthly">
+                  <div style={{ fontSize: 12, color: 'var(--text2)' }}>{t('本月的改进项', 'This month’s improvement item')}</div>
+                  {(() => { const m = k.monthly.find((x) => x.month === k.month); return m
+                    ? <div style={{ fontSize: 13, marginTop: 4 }}>{m.item}</div>
+                    : <div style={{ fontSize: 13, color: 'var(--text2)', marginTop: 4 }}>{t('这个月还没定。', 'Not set for this month yet.')}</div>; })()}
+                </div>
+              </div>
+              <div style={{ gridColumn: '1 / -1', display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                {admin && <button type="button" className="btn-line sm" data-testid="pf-kpi-go" onClick={() => go({ name: 'kpi' })}>{t('去 KPI 看板 →', 'Open the KPI board →')}</button>}
+                {self && kpiScope === 'own' && <button type="button" className="btn-line sm" data-testid="pf-kpi-detail" onClick={() => setDetail(!detail)}>{detail ? t('收起明细', 'Hide the detail') : t('看每一分怎么来的', 'See how each score is derived')}</button>}
+              </div>
+            </div>
+          )}
+          {/* 原来「我的 KPI」页签的内容(只有自己的质量分、可以点开看每一分怎么来的) */}
+          {detail && self && kpiScope === 'own' && <div data-testid="pf-kpi-board"><KpiLimited /></div>}
+        </Block>
+      )}
+
+      {/* ── 个人计划 ── */}
+      <Block id="plan" title={t('个人计划', 'Personal plan')}>
+        {self ? (
+          <>
+            <PlanNotice b={b} run={run} />
+            {hasMyPlan
+              ? <PlanBlock user={b.me.name} data={b.myPlan} b={b} run={run} mine />
+              : <div className="panel" style={one} data-testid="pf-plan-none">{t('还没有个人计划。带教人或 PD / BD 建好、PD / BD 定稿以后会出现在这里。', 'No personal plan yet. It appears here once your mentor or PD / BD draft it and PD / BD finalise it.')}</div>}
+          </>
+        ) : <PlanBlock user={user} data={b.plans?.[user]} b={b} run={run} />}
+      </Block>
+
+      {/* ── 评估记录:业务级别、管理行为评分、补训 ── */}
+      <Block id="assess" title={t('评估记录', 'Assessments')} hint={t('管理行为评分和补训都不影响过关、级别、晋级条件和 KPI', 'Behaviour scores and remedial items never affect stages, levels, promotion or KPI')}>
+        <div className="panel" style={{ padding: '10px 18px', fontSize: 13 }} data-testid="pf-levels-sum">
+          <span style={{ color: 'var(--text2)' }}>{t('业务级别:', 'Service levels: ')}</span>
+          {lvCount.length ? lvCount.map(([v, n], i) => <span key={v}>{i > 0 ? ' · ' : ''}<LvBadge v={v} small /> {t(`${n} 个`, `× ${n}`)}</span>) : <span style={{ color: 'var(--text2)' }}>{t('还没有到「了解」的业务。', 'No service at “Aware” yet.')}</span>}
+        </div>
+        {self
+          ? hasMyFix ? <MyFix b={b} /> : <div className="panel" style={one} data-testid="pf-fix-none">{t('还没有管理行为评分,也没有补训。', 'No management behaviour scores and no remedial items yet.')}</div>
+          : <PersonFix user={user} b={b} run={run} />}
+      </Block>
+
+      {/* ── 团队培训 ── */}
+      <Block id="team" title={t('团队培训', 'Team training')}>
+        <div className="panel clip" data-testid="pf-team" data-expected={p.team.expected} data-attended={p.team.attended}>
+          <div className="panel-head" style={{ flexWrap: 'wrap', gap: 8, justifyContent: 'flex-start' }}>
+            <span className="panel-title" data-testid="pf-team-sum">{t(`${p.team.quarter.replace('-', ' ')}:该参加 ${p.team.expected} 场,参加了 ${p.team.attended} 场`, `${p.team.quarter.replace('-', ' ')}: ${p.team.attended} of ${p.team.expected} sessions attended`)}</span>
+            <div style={{ flex: 1 }} />
+            <button type="button" className="btn-line sm" data-testid="pf-team-go" onClick={() => go({ name: 'teamtrain' })}>{t('去团队培训规划 →', 'Open Team training →')}</button>
+          </div>
+          {p.team.todo.length === 0 && p.team.done.length === 0 && <div style={one} data-testid="pf-team-none">{t('还没有排给这个人的团队培训。', 'No team training has been planned for this person yet.')}</div>}
+          {p.team.todo.map(teamLine)}
+          {p.team.done.map(teamLine)}
+        </div>
+      </Block>
+      {addModal}
+    </div>
+  );
+}

@@ -368,7 +368,10 @@ function MyCourses({ b }: { b: Bundle }) {
   );
 }
 
-export default function MyTraining({ b, onData, legacy }: { b: Bundle; onData: (b: Bundle) => void; legacy: React.ReactNode }) {
+/* REQ-096:inProfile = 画在「成长档案 / 我的成长」的「关卡」那一块里。这时候个人计划、管理测评、管理行为评分与补训
+   各有自己的一块(个人计划 / 入职定级 / 评估记录),这里不重复画;其余(每周带教、动作明细、业务级别、额外培训内容、关卡、
+   管理模块、技能模块、其他培训)和原来的「我的培训」一样,test id 也没变。 */
+export default function MyTraining({ b, onData, legacy, inProfile }: { b: Bundle; onData: (b: Bundle) => void; legacy: React.ReactNode; inProfile?: boolean }) {
   const { lang, t } = useLang();
   const v = b.mine;
   const [sel, setSel] = useState<string | null>(null);
@@ -386,17 +389,18 @@ export default function MyTraining({ b, onData, legacy }: { b: Bundle; onData: (
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       {/* REQ-092:我的个人计划(按周,只读)放在最上面;定稿 / 被改动的提醒点「知道了」消失。PD / BD 自己没有计划就不显示 */}
-      <PlanNotice b={b} run={run} />
-      {(b.myPlan?.cur || (b.myPlan?.past || []).length > 0 || (v && !b.me.admin)) && <PlanBlock user={b.me.name} data={b.myPlan} b={b} run={run} mine />}
+      {!inProfile && <PlanNotice b={b} run={run} />}
+      {!inProfile && (b.myPlan?.cur || (b.myPlan?.past || []).length > 0 || (v && !b.me.admin)) && <PlanBlock user={b.me.name} data={b.myPlan} b={b} run={run} mine />}
       {/* REQ-080:每周带教 —— 这周只改一件事、自己的 4 张趋势图(本人只读;没有带教记录、不在带教名单里的人不显示)。放在关卡上面(原型) */}
       <MyCoach />
       {/* REQ-081:自己的动作明细(只读;没填过的不显示) */}
       <MyActs />
       {/* REQ-093:PD / BD 给我发起的管理测评(在职的人;只有一道案例题) */}
-      <MyReviews b={b} onData={onData} />
+      {!inProfile && <MyReviews b={b} onData={onData} />}
+      {/* 不在新人期的人:各业务的级别(成长档案的「关卡」里也留着 —— 没有关卡的人在这一块看到的就是它) */}
       {b.myLevels && !v?.novice && <MyLevels levels={b.myLevels} />}
       {/* REQ-095:我的管理行为评分和评语、已经加了的补训(只读;都没有就不显示) */}
-      <MyFix b={b} />
+      {!inProfile && <MyFix b={b} />}
       {/* REQ-087:带教人 / PD / BD 只给我加的额外培训内容(没有就不显示;不影响过关) */}
       <MyExtras b={b} onData={onData} />
       {v ? (

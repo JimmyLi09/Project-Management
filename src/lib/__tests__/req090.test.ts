@@ -50,12 +50,14 @@ const run = (me: Me, b: Record<string, unknown>) => act070(d, me, b, NOW);
 const meta = (k: string) => (d.prepare('SELECT value FROM meta WHERE key = ?').get(k) as { value: string } | undefined)?.value;
 
 /* ---------- 菜单 / 页签 ---------- */
-test('验收:页签谁看得到 —— PD / BD 4 个(知识库、培训管理、团队培训规划、KPI 看板);PM 多一个「我的 KPI」(开关开着才有);Sales / Finance / 成员 / 只读只有前三个', () => {
+/* REQ-096 改了两处(那一条的文档 2.4、2.1):「我的 KPI」页签去掉(PM 的 KPI 在成长档案里看);有成长档案的账号第一个页签是成长档案 / 我的成长。
+   下面两个用例里和这两处有关的断言跟着改了,其余不变;成长档案那一个页签在 req096.test.ts 里测。 */
+test('验收:页签谁看得到 —— PD / BD 4 个(知识库、培训管理、团队培训规划、KPI 看板);PM 没有 KPI 的页签(REQ-096:「我的 KPI」并进了成长档案);Sales / Finance / 成员 / 只读只有前三个', () => {
   const ids = (me: Me, scope: 'all' | 'own' | null) => growthTabs(me, scope).map((x) => x.view);
   assert.deepEqual(ids(PD, 'all'), ['knowledge', 'training', 'teamtrain', 'kpi']);
   assert.deepEqual(ids(FW, 'all'), ['knowledge', 'training', 'teamtrain', 'kpi']);
-  assert.deepEqual(ids(JM, 'own'), ['knowledge', 'training', 'teamtrain', 'mykpi']);
-  assert.deepEqual(ids(JM, null), ['knowledge', 'training', 'teamtrain'], '「PM 看自己的」关掉后「我的 KPI」消失');
+  assert.deepEqual(ids(JM, 'own'), ['knowledge', 'training', 'teamtrain'], 'REQ-096:没有「我的 KPI」页签了');
+  assert.deepEqual(ids(JM, null), ['knowledge', 'training', 'teamtrain']);
   for (const u of [CANDY, FIN, ERIC, VERA]) assert.deepEqual(ids(u, null), ['knowledge', 'training', 'teamtrain'], u.name);
   /* 就算传进来的范围不对(比如旧数据里 Sales 还是 all),Sales 也没有 KPI 的页签 */
   assert.deepEqual(ids(CANDY, 'all'), ['knowledge', 'training', 'teamtrain']);
@@ -65,22 +67,23 @@ test('验收:页签谁看得到 —— PD / BD 4 个(知识库、培训管理、
   assert.ok(growthTabs(JM, 'own').every((x) => x.zh && x.en), '每个页签都有中英文');
 });
 
-test('验收:旧网址落到新位置的同一页 —— knowledge / training / teamtrain 原样;kpi:PD / BD 是看板,PM 是「我的 KPI」,Sales 没有权限;growth = 默认页签', () => {
-  assert.deepEqual([...GROWTH_VIEWS], ['growth', 'knowledge', 'training', 'teamtrain', 'kpi', 'mykpi']);
+test('验收:旧网址落到新位置的同一页 —— knowledge / training / teamtrain 原样;kpi:PD / BD 是看板,PM 落到成长档案(REQ-096),Sales 没有权限;growth = 默认页签', () => {
+  assert.deepEqual([...GROWTH_VIEWS], ['growth', 'profile', 'knowledge', 'training', 'teamtrain', 'kpi', 'mykpi']);
   assert.ok(inGrowth('training') && inGrowth('kpi') && inGrowth('mykpi') && !inGrowth('overview') && !inGrowth('rules'));
   for (const v of ['knowledge', 'training', 'teamtrain'] as const) for (const u of [PD, JM, CANDY, ERIC]) assert.deepEqual(growthView(v, u, null), { tab: v, ok: true });
   assert.deepEqual(growthView('kpi', PD, 'all'), { tab: 'kpi', ok: true });
-  assert.deepEqual(growthView('kpi', JM, 'own'), { tab: 'mykpi', ok: true }, 'PM 的旧书签 ?v=kpi 落到「我的 KPI」');
-  assert.deepEqual(growthView('mykpi', JM, 'own'), { tab: 'mykpi', ok: true });
+  assert.deepEqual(growthView('kpi', JM, 'own', { profile: true }), { tab: 'profile', ok: true }, 'PM 的旧书签 ?v=kpi 落到成长档案(KPI 在里面)');
+  assert.deepEqual(growthView('mykpi', JM, 'own', { profile: true }), { tab: 'profile', ok: true }, 'REQ-090 过渡用的 ?v=mykpi 也落到成长档案');
   assert.deepEqual(growthView('mykpi', PD, 'all'), { tab: 'kpi', ok: true }, 'PD / BD 没有「我的 KPI」,落到看板');
-  assert.deepEqual(growthView('kpi', JM, null), { tab: 'mykpi', ok: false }, '开关关着:没有权限');
+  assert.deepEqual(growthView('kpi', JM, null, { profile: true }), { tab: 'profile', ok: true }, '开关关着:还是落到成长档案,只是里面没有 KPI 那一块');
   assert.deepEqual(growthView('kpi', CANDY, null), { tab: 'kpi', ok: false }, 'Sales:没有权限');
   assert.deepEqual(growthView('kpi', CANDY, 'all'), { tab: 'kpi', ok: false }, 'Sales:范围传错了也没有权限');
   assert.deepEqual(growthView('mykpi', CANDY, null), { tab: 'kpi', ok: false });
   assert.deepEqual(growthView('kpi', ERIC, null), { tab: 'kpi', ok: false });
-  /* 进「PM 成长」默认打开的页签:PD / BD = 培训管理;其他人 = 培训(REQ-096 做完后改成成长档案) */
-  assert.deepEqual([growthDefault(PD), growthDefault(JM), growthDefault(CANDY)], ['training', 'training', 'training']);
-  assert.deepEqual(growthView('growth', PD, 'all'), { tab: 'training', ok: true });
+  /* 进「PM 成长」默认打开的页签:有成长档案的人 = 成长档案 / 我的成长(REQ-096);没有的(Sales…)= 培训 */
+  assert.deepEqual([growthDefault(PD, true), growthDefault(JM, true), growthDefault(CANDY, false)], ['profile', 'profile', 'training']);
+  assert.deepEqual(growthView('growth', PD, 'all', { profile: true }), { tab: 'profile', ok: true });
+  assert.deepEqual(growthView('growth', CANDY, null), { tab: 'training', ok: true });
 });
 
 /* ---------- Sales 不看 KPI ---------- */

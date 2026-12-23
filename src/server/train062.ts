@@ -46,6 +46,7 @@ import { OPS_094, act094, kbNodes, readPosInfo, readSide } from './ladder094';
 import { OPS_095, act095, bundle095, onQuiz095, onRubric095, srcFixes, type Ctx095 } from './fix095';
 import { posTextOf, redactSide, sideAll } from '@/lib/ladder094';
 import { PROBE_KEY, type PlaceView } from '@/lib/place093';
+import { profileNames } from '@/lib/profile096';
 import type { ExtraItem } from '@/lib/extra087';
 import { CASE_KEY, RETRO_KEY, caseReviewers, probAlerts, redactKeys, retroReviewers } from '@/lib/train068';
 import { G_BANK_KEY } from '@/lib/train068cfg';
@@ -70,7 +71,7 @@ export const canSeeMatrix = (me: Me) => canManageTraining(me);
 export const canMaintainQuiz = (me: Me) => canManageTraining(me);
 
 /* 能力矩阵的行:PM 角色 + 任何有级别 / 带教 / 新人期 / 业务路径的人(停用 / 删除的不列) */
-function matrixPeople(d: Database.Database, users: TUser[]): TUser[] {
+export function matrixPeople(d: Database.Database, users: TUser[]): TUser[] {
   const withData = new Set<string>([
     ...allLevels(d).map((r) => r.user),
     ...(d.prepare('SELECT DISTINCT user FROM tr_tracks').all() as { user: string }[]).map((r) => r.user),
@@ -331,6 +332,14 @@ export function bundle(user: Pick<User, 'name' | 'role'>, now = Date.now()) {
     /* REQ-092:能力矩阵里、还不在「在培训里的人」里的人 —— PD / BD 可以直接给他建计划(只给 PD / BD) */
     planable: me.admin ? people.filter((u) => u.name !== me.name && !learners.some((x) => x.name === u.name)).map((u) => u.name) : [],
     planNote: planNote(d, me.name),     // REQ-092:我的计划定稿了 / 被改动了,还没点「知道了」
+    /* REQ-096 成长档案:
+       names  我能打开谁的档案(PD / BD:名单里所有人;带教人:自己 + 带的人;名单里的其他人:只有自己;不在名单里又不带人:空)
+       more   这些人里既不在 people 里、也不是 mine 的那几位(已转正、没有带教人、没开业务路径、没有个人计划;我自己没有关卡时也在这里)
+              —— 没有关卡,只有级别和管理模块。mine / people 的意思都没变 */
+    profile: (() => {
+      const names = profileNames(me, people.map((u) => u.name));
+      return { names, more: names.filter((n) => !(n === me.name && mine) && !learners.some((x) => x.name === n)).map((n) => (n === me.name ? myView : view(n))) };
+    })(),
     exitQueue: exitQ.filter((x) => me.admin || x.names.includes(me.name) || x.user === me.name),
     quizInfo: me.admin ? qi : {},
     warn,
