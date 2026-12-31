@@ -35,6 +35,7 @@ import { ensure095, rename095 } from './fix095';
 import { ensure100, rename100 } from './notice100';
 import { migrate101, rename101 } from './scope101';
 import { migrate102 } from './qty102';
+import { migrate105 } from './req105';
 import { ensure103 } from './grid103';
 import { syncLock102 } from '@/lib/qty102';
 import { ensure097, rename097 } from './kb097store';
@@ -158,6 +159,10 @@ function setupDb(db: Database.Database): Database.Database {
   setup065(db);
   setup070(db);
   setup077(db);
+  /* REQ-105:职位分两条线 —— 职位清单补上「线」、加 Junior Engineer / Senior Engineer、Engineer 的下一级设成 Senior Engineer;
+     给工程师线加出厂的晋级条件。放在 setup062 之后(那时培训配置的 promo 才预置好)。不改任何人的职位级别。
+     只跑一次,原值留在 meta,报告写到 data/migrations;不加表、不加字段 */
+  try { migrate105(db, DATA_DIR, Date.now()); } catch (e) { console.warn('[REQ-105] 职位分两条线的升级没做成(下次启动再试):', e); }
   /* REQ-102:已经交接过、完成包还没批准、Job Record 有内容的项目,把现在的 Job Record 当作「交接时」锁一份(标「上线时补锁」)。
      放在所有项目迁移之后(那时 Job Record 的行才是最终的样子)。只加一个字段、只跑一次,报告写到 data/migrations */
   try { migrate102(db, DATA_DIR, Date.now()); } catch (e) { console.warn('[REQ-102] 交接数量补锁没做成(下次启动再试):', e); }

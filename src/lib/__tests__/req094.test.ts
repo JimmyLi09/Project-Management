@@ -75,7 +75,8 @@ test('纯计算:出厂值(附录 E、附录 A)', () => {
     assert.equal(!!zh, !!en, `${s}.${k}`); assert.ok(!CJK.test(en), `${s}.${k} 英文里有中文`);
   }
   /* 附录 A:4 个内置职位;「留位置,待补充」的格子是空的;附录里的 ★ 是记号,不进文字 */
-  assert.deepEqual(Object.keys(L.DEFAULT_POS_TEXT), ['coord', 'pm', 'senior', 'director']);
+  /* REQ-105:加了工程师线三级的出厂说明(附录 A 第二张表);PM 线这 4 个一个字没动 */
+  assert.deepEqual(Object.keys(L.DEFAULT_POS_TEXT), ['coord', 'pm', 'senior', 'director', 'jr_engineer', 'engineer', 'sr_engineer']);
   const c = L.DEFAULT_POS_TEXT.coord;
   assert.equal(c.roleZh, '含实习生、新人。在带教人指导下跟项目，逐步独立带 Coordinator 级项目');
   assert.equal(c.decideZh, 'Level 1 安排类：自己提出，执行前确认；业务到「可独立」且管理行为过线后完全自主');
@@ -117,7 +118,9 @@ test('纯计算:读、存、去掉参考方案', () => {
   assert.throws(() => L.cleanSideStage({ mods: [], keyZh: '只有参考' }, mods), /写了参考方案就要写案例题目/);
   assert.deepEqual(L.cleanSideStage({}, mods), { mods: [], askZh: '', askEn: '', caseZh: '', caseEn: '', keyZh: '', keyEn: '' }, '可以全部清空');
   /* 职位 4 段 */
-  assert.deepEqual(L.posTextOf({}, 'engineer'), { ...L.EMPTY_POS_TEXT, custom: false });
+  /* 没有出厂说明的职位(PD / BD 自己加的)= 4 段都空;REQ-105 起 Engineer 有出厂说明了 */
+  assert.deepEqual(L.posTextOf({}, 'pcustom1'), { ...L.EMPTY_POS_TEXT, custom: false });
+  assert.deepEqual(L.posTextOf({}, 'engineer'), { ...L.DEFAULT_POS_TEXT.engineer, custom: false });
   assert.deepEqual(L.posTextOf({}, 'coord'), { ...L.DEFAULT_POS_TEXT.coord, custom: false });
   const ps = L.normPosStore({ pm: { learnZh: ' 学 ', zzz: 1 }, bad: 1 });
   assert.deepEqual(Object.keys(ps), ['pm']);
@@ -186,19 +189,23 @@ test('验收 ⑧(上半):升级后什么都没存 —— 没有 side / posinfo �
   assert.equal(has('side'), false, '读不写库'); assert.equal(has('posinfo'), false);
 });
 
-test('验收 ①②:晋级路线 —— 4 段说明、区间和晋级条件原样;PM「这一级学什么」空 → PD 填了有;Engineer 全空', () => {
+test('验收 ①②:晋级路线 —— 4 段说明、区间和晋级条件原样;PM「这一级学什么」空 → PD 填了有;Engineer 是工程师线的出厂说明(REQ-105)', () => {
   const b = b94(PD);
-  const order = L.ladderOrder(b.positions as { key: string; next?: string }[]);
+  /* REQ-105:两条线各排各的。PM 线和以前一样是这 4 个;Engineer 以前「不在晋级线上」,现在在工程师线中间 */
+  const lineList = (l: string) => (b.positions as unknown as { key: string; next?: string; line: string }[]).filter((p) => p.line === l);
+  const order = L.ladderOrder(lineList('pm'));
   assert.deepEqual(order.filter((x) => x.line).map((x) => x.pos.key), ['coord', 'pm', 'senior', 'director']);
-  assert.deepEqual(order.filter((x) => !x.line).map((x) => x.pos.key), ['engineer'], 'Engineer 排在后面');
+  assert.deepEqual(order.filter((x) => !x.line).map((x) => x.pos.key), [], 'PM 线上没有落单的职位');
+  assert.deepEqual(L.ladderOrder(lineList('eng')).map((x) => [x.pos.key, x.line]), [['jr_engineer', true], ['engineer', true], ['sr_engineer', true]]);
   /* 每格的人:现在是这一级、账号还在用的 */
   const at = (k: string) => b.users.filter((u) => u.pmLevel === k).map((u) => u.name).sort();
   assert.deepEqual(at('coord'), ['Alice', 'Kai']); assert.deepEqual(at('senior'), ['JM', 'Mia']); assert.deepEqual(at('pm'), ['Rex']);
   /* 4 段说明 */
-  assert.deepEqual(Object.keys(b.posinfo), ['coord', 'pm', 'senior', 'director', 'engineer']);
+  assert.deepEqual(Object.keys(b.posinfo), ['coord', 'pm', 'senior', 'director', 'engineer', 'sr_engineer', 'jr_engineer']);
   assert.deepEqual(b.posinfo.coord, { ...L.DEFAULT_POS_TEXT.coord, custom: false }, '和附录 A 一样');
   assert.equal(b.posinfo.pm.learnZh, '', 'Project Manager「这一级学什么」待补充');
-  assert.deepEqual(b.posinfo.engineer, { ...L.EMPTY_POS_TEXT, custom: false }, 'Engineer 4 段都是空的');
+  assert.deepEqual(b.posinfo.engineer, { ...L.DEFAULT_POS_TEXT.engineer, custom: false }, 'Engineer:REQ-105 的出厂说明(以前 4 段都是空的)');
+  assert.deepEqual([b.posinfo.sr_engineer.learnZh, b.posinfo.sr_engineer.assessZh], ['', ''], 'Senior Engineer「学什么」「怎么评」待补充');
   /* 区间、晋级条件是 REQ-085 原来的那两份,这里没有另存 */
   const coord = (b.positions as unknown as { key: string; band: { lo: number; hi: number } | null; promo: string }[]).find((p) => p.key === 'coord')!;
   assert.deepEqual(coord.band, { lo: 40, hi: 70 });
@@ -217,7 +224,7 @@ test('验收 ①②:晋级路线 —— 4 段说明、区间和晋级条件原�
   assert.equal(status(() => run(PD, { op: 'posInfoSave', pos: 'pm', value: { roleZh: 'x'.repeat(601) } })), 400);
   /* 恢复出厂 */
   assert.equal(status(() => run(PD, { op: 'posInfoReset', pos: 'engineer' })), 200);
-  assert.deepEqual(b94(PD).posinfo.engineer, { ...L.EMPTY_POS_TEXT, custom: false });
+  assert.deepEqual(b94(PD).posinfo.engineer, { ...L.DEFAULT_POS_TEXT.engineer, custom: false }, '恢复出厂 = 回到 REQ-105 的出厂说明');
   assert.equal(status(() => run(PD, { op: 'posInfoReset', pos: 'engineer' })), 200, '没存过再点一次也不报错');
   /* 区间、晋级条件、职位清单没被碰 */
   assert.equal(cfgRows(), CFG0);

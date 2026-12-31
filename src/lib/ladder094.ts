@@ -10,7 +10,7 @@
 
    不改任何规则:管理模块过没过不卡这一关;这里只告诉带教人和学员「这一关建议同时修什么、1 对 1 会问什么」。
    案例的参考方案只给带教人、评审人、PD / BD(redactSide 把它去掉后才发给别人)。 */
-import type { Promo } from './train';
+import { engDirText, engExamText, engMenteesText, type Promo } from './train';
 
 export type SideStageId = 's2' | 's3' | 's4';
 export const SIDE_STAGES: SideStageId[] = ['s2', 's3', 's4'];
@@ -148,6 +148,17 @@ export const DEFAULT_POS_TEXT: Record<string, PosText> = {
     '', '',
     'KPI；管理行为平均 ≥ 4.0', 'KPI; management behaviour average ≥ 4.0'),
   director: pt('带团队、开发业务、创新', 'Leads the team, develops business, innovates'),
+  /* REQ-105 · 工程师线三级(附录 A;JM 12-31 同意先按草稿做,PD / BD 可以在平台上改)。Senior Engineer 的「学什么」「怎么评」留位置,显示「待补充」 */
+  jr_engineer: pt('新入职或转岗。在带教人指导下跟现场勘测、画图、核对设备', 'New joiner or someone who has changed role. Follows site surveys, drawings and equipment checks under a mentor’s guidance',
+    '现场测量和记录自己做；技术方案、图纸、设备型号发出去之前要带教人确认', 'Does site measurements and records on their own; technical proposals, drawings and equipment models need the mentor’s confirmation before they go out',
+    '公司流程基础；LED、投影、电视 · MAXHUB、中控的产品基础；勘测清单；图纸规范；AV 方案成本平台怎么用', 'Company process basics; product basics for LED, projection, TV · MAXHUB and control systems; the survey checklist; drawing standards; how to use the AV proposal costing platform',
+    '技术测验；带教人签核的勘测记录和图纸', 'Technical tests; survey records and drawings signed off by the mentor'),
+  engineer: pt('独立负责一个硬件项目的现场勘测、技术方案、图纸、设备清单和供应商的技术对接', 'Independently responsible for a hardware project’s site survey, technical proposal, drawings, equipment list and technical liaison with suppliers',
+    '常规项目的方案和图纸自己定稿；非标项目（融合、异形屏、要加固结构）和换供应商要 Senior Engineer 或 PD 确认', 'Finalises proposals and drawings for standard projects; non-standard projects (blending, irregular screens, structural reinforcement) and supplier changes need confirmation from a Senior Engineer or PD',
+    '融合与异形屏；多系统联动；供应商评估；设备清单和成本的关系', 'Blending and irregular screens; multi-system integration; supplier evaluation; how the equipment list relates to cost',
+    'PD / BD 每季度抽查方案和图纸；项目结束后的技术复盘', 'PD / BD spot-check proposals and drawings every quarter; a technical review after each project'),
+  sr_engineer: pt('复杂项目的技术负责人。带 Junior Engineer；定技术标准、图纸模板和供应商名单', 'Technical lead on complex projects. Mentors Junior Engineers; sets technical standards, drawing templates and the supplier list',
+    '非标方案定稿；推荐新供应商和新产品（PD 批准后进产品库）', 'Finalises non-standard proposals; recommends new suppliers and products (added to the product library once PD approves)'),
 };
 
 function normPosText(raw: unknown): PosText {
@@ -198,6 +209,15 @@ export function promoLines(p: Promo | null | undefined, lang: 'zh' | 'en', bizNa
   if (!p) return [];
   const zh = lang === 'zh';
   const out: string[] = [];
+  /* REQ-105 · 工程师线:技术方向、带过几名工程师、手动确认项、技术测验(「技术方向」「技术测验」现在由 PD / BD 手动确认) */
+  if (p.eng) {
+    const tick = zh ? '(PD / BD 手动确认)' : ' (confirmed by PD / BD)';
+    for (const r of p.eng.dirs) out.push(`${engDirText(r, lang)}${tick}`);
+    if (p.eng.mentees > 0) out.push(engMenteesText(p.eng.mentees, lang));
+    for (const m of p.manual) out.push(`${zh ? m.zh : m.en || m.zh}${tick}`);
+    if (p.eng.exam) out.push(`${engExamText(lang)}${tick}`);
+    return out;
+  }
   for (const r of p.matrix) {
     const names = r.bizs.map(bizName).join(' / ');
     out.push(`${names}${r.need < r.bizs.length ? (zh ? ` 中至少 ${r.need} 个` : ` — at least ${r.need}`) : ''}「${levelName(r.level)}」`);

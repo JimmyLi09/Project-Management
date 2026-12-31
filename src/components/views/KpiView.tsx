@@ -16,7 +16,7 @@ import {
 } from '@/lib/kpi';
 import { clientRounds, type FeeCount } from '@/lib/revisions';
 import { localDay } from '@/lib/localDate';
-import { nextMap, type PosLite } from '@/lib/pos085';
+import { crossesLine, isEngLevel, lineChangeAsk, lineOfPos, nextMap, POS_LINES, type PosLite } from '@/lib/pos085';
 import type { KbDoc } from '@/lib/kb';
 import { QualityBoard } from './Kpi070';
 
@@ -45,6 +45,8 @@ export default function KpiView() {
   const [openName, setOpenName] = useState<string | null>(null);
   const [kbDoc, setKbDoc] = useState<KbDoc | null>(null);
   const [levels, setLevels] = useState<Record<string, string>>({});
+  const [levelsReady, setLevelsReady] = useState(false);
+  const [tick, setTick] = useState(0);
   const [legacy, setLegacy] = useState(false);   // REQ-070:原来的几栏收在「明细」里
   const admin = me.role === 'director' || me.role === 'bd';
 
@@ -60,14 +62,19 @@ export default function KpiView() {
   const loadLevels = useCallback(async () => {
     const r = await fetch('/api/kpi-levels').catch(() => null);
     if (r?.ok) setLevels((await r.json()).levels || {});
+    setLevelsReady(true);
   }, []);
   useEffect(() => { loadLevels(); }, [loadLevels]);
 
   async function setLevel(name: string, level: string) {
-    const r = await fetch('/api/train', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op: 'setPmLevel', user: name, level }) });
+    /* REQ-105:换到另一条线 = 转岗,先问一句(接口也要 confirm 才改)。转到工程师线以后这个人就不在这张看板上了 */
+    const cross = crossesLine(positions, levels[name] || '', level);
+    if (cross && !window.confirm(lineChangeAsk(positions, name, levels[name] || '', level, lang))) return;
+    const r = await fetch('/api/train', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op: 'setPmLevel', user: name, level, ...(cross ? { confirm: true } : {}) }) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) { setToast(`⚠ ${j.error || t('保存失败', 'Save failed')}`); return; }
     setLevels((x) => ({ ...x, [name]: level }));
+    setTick((x) => x + 1);   // 下面的质量分看板跟着重新读(换线的人要从那里消失 / 重新出现)
     setToast(t(`已把 ${name} 的职位级别改为 ${level ? posLabel(level) : '未设'}`, `${name}'s position level set to ${level ? posLabel(level) : 'not set'}`));
   }
 
@@ -82,9 +89,11 @@ export default function KpiView() {
   const quarter = useMemo(() => quarterOf(period.to < today ? period.to : today), [period, today]);
 
   const people = useMemo(() => {
-    const pool = users.filter((u) => u.role !== 'viewer' && (!roleF || u.role === roleF));
+    /* REQ-105:职位级别在工程师线上的人不进 PM 的 KPI(只看职位级别,不看账号角色)。级别还没读到之前先不列,免得工程师闪一下 */
+    if (!levelsReady) return [];
+    const pool = users.filter((u) => u.role !== 'viewer' && (!roleF || u.role === roleF) && !isEngLevel(positions, levels[u.name]));
     return computeKpi({ projects, users: pool, rules, period, svc, pointRulesFor: rulesFor, since063 });
-  }, [projects, users, rules, period, svc, roleF, rulesFor, since063]);
+  }, [projects, users, rules, period, svc, roleF, rulesFor, since063, levels, levelsReady, positions]);
 
   const cards = useMemo(() => companyCards(projects, period, since063), [projects, period, since063]);
 
@@ -158,7 +167,7 @@ export default function KpiView() {
         <button className="btn-line sm" onClick={() => go('rules')}><Icon name="settings" size={12} />{t('KPI 规则', 'KPI rules')}</button>
       </div>
 
-      {q070 && <QualityBoard period={period} />}
+      {q070 && <QualityBoard period={period} tick={tick} />}
       {q070 && (
         <div className="panel" data-testid="kpi-legacy-bar" style={{ padding: '10px 16px', display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', fontSize: 12, color: 'var(--text2)' }}>
           <span>{t('原来的几栏（积分产出、准时交付率、售后质量 = 完工审批一次通过、项目负载、平均修改轮数、修改费回收率）保留在明细里；「加权总分」改名为质量分，看上面那张表。', 'The earlier columns (points, on-time delivery, post-sales quality = first-pass completion approval, workload, average rounds, fee recovery) are kept in the breakdown; the “weighted total” is now the quality score in the table above.')}</span>
@@ -220,7 +229,11 @@ export default function KpiView() {
                       : admin ? (
                         <select className="in sm" style={{ width: 'auto', maxWidth: 160 }} data-testid="kpi-level" value={levels[r.name] || ''} onChange={(e) => setLevel(r.name, e.target.value)}>
                           <option value="">{t('未设级别', 'Not set')}</option>
-                          {positions.map((p) => <option key={p.key} value={p.key}>{p.name}</option>)}
+                          {POS_LINES.map((l) => (
+                            <optgroup key={l.key} label={t(l.zh, l.en)}>
+                              {positions.filter((p) => lineOfPos(p) === l.key).map((p) => <option key={p.key} value={p.key}>{p.name}</option>)}
+                            </optgroup>
+                          ))}
                         </select>
                       ) : <span>{(levels[r.name] && posLabel(levels[r.name])) || t('未设级别', 'Not set')}</span>}
                   </td>
@@ -254,10 +267,10 @@ export default function KpiView() {
         </div>
       )}
 
-      <BandTable bands={rules.bands} positions={positions} />
+      <BandTable bands={rules.bands} positions={positions.filter((p) => lineOfPos(p) !== 'eng')} />   {/* REQ-105:工程师线的职位不进 PM 的 KPI,这里不列 */}
       <div style={{ fontSize: 11.5, color: 'var(--text2)', lineHeight: 1.75, padding: '0 4px' }}>
-        {t('· 项目分值 = 这个人在所选周期所在那个季度的积分(REQ-038 积分规则),现算不存档;不随业务筛选。级别由 PD / BD 设(上表下拉,或在「PM 成长 · 培训管理 · 能力矩阵」里),系统只提示,不自动晋级。',
-           '· Project score = the person’s points for the quarter containing the selected period (REQ-038 rules), computed live and not stored; not filtered by service. Levels are set by PD / BD (dropdown above, or PM Growth · Training admin · Competency matrix); the system only hints — no automatic promotion.')}
+        {t('· 项目分值 = 这个人在所选周期所在那个季度的积分(REQ-038 积分规则),现算不存档;不随业务筛选。级别由 PD / BD 设(上表下拉,或在「成长与培训 · 培训管理 · 能力矩阵」里),系统只提示,不自动晋级。',
+           '· Project score = the person’s points for the quarter containing the selected period (REQ-038 rules), computed live and not stored; not filtered by service. Levels are set by PD / BD (dropdown above, or Growth & Training · Training admin · Competency matrix); the system only hints — no automatic promotion.')}
         <br />
         {t('· 平均修改轮数越低越好;修改费回收率 = 客户已确认收费的轮数 ÷ 应收费的轮数(PD 批准免收的算没收回)。两个新维度默认不计入加权总分,PD / BD 在「规则设置 · KPI 规则」里打开并分配权重后才算。',
            '· Fewer revision rounds is better; fee recovery = rounds the client confirmed ÷ chargeable rounds (waived counts as not recovered). The two new dimensions are off by default — PD / BD turn them on and weight them in Rules · KPI rules.')}

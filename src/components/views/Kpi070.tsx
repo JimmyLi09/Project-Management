@@ -258,7 +258,7 @@ export function SalesFbForm({ quarter, pms, mine, onDone }: { quarter: string; p
   );
 }
 
-export function QualityBoard({ period, standalone }: { period?: { from: string; to: string }; standalone?: boolean }) {
+export function QualityBoard({ period, standalone, tick }: { period?: { from: string; to: string }; standalone?: boolean; tick?: number }) {
   const { lang, t } = useLang();
   const { setToast, go, posLabel, setView } = useStore();
   const [b, setB] = useState<Bundle070 | null>(null);
@@ -274,7 +274,7 @@ export function QualityBoard({ period, standalone }: { period?: { from: string; 
     if (!r.ok) { setErr(j.error || t('加载失败', 'Could not load')); return; }
     setErr(''); setB(j as Bundle070);
   }, [p?.from, p?.to]);   // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { load(); }, [load, tick]);   // tick:上面那张表改了谁的职位级别(REQ-105 换线),这里跟着重新读
   const act = async (body: Record<string, unknown>) => {
     const r = await kqPost({ ...body, ...(p ? { from: p.from, to: p.to } : {}) });
     if (!r.ok) { setToast(`⚠ ${r.error}`); return false; }
@@ -441,7 +441,7 @@ export function QualityBoard({ period, standalone }: { period?: { from: string; 
       <div style={{ ...sub, lineHeight: 1.8, padding: '0 4px' }}>
         <div>· {t('确认节点 = 排期里标了冻结点的阶段；一个都没标的业务每个阶段都算。应完成日 = 原计划的结束日 + 客户设计变更 / 资料逾期顺延的天数；内部原因的延期算在 PM 头上。', 'A gate is a stage flagged as a freeze point; where a service has none flagged, every stage counts. Due = the baseline end date + days moved for client design changes / late materials; internally caused delays count against the PM.')}</div>
         <div>· {t('没有原因标记的老修改记录不计入「修改轮数（PM 原因）」；上线前就做完、或者上线前就该完成的阶段不计入闸门准时率。', 'Earlier revision records without a cause are not counted in “Revision rounds (PM cause)”; stages finished before go-live, or already due before go-live, are not counted in the gate rate.')}</div>
-        <div>· {t('新人期不算质量分。系统只提示「三项满足」，不自动晋级，级别仍由 PD / BD 设。能力矩阵达标的标准在「PM 成长 → 培训管理 → 路径与评分表 → 晋级条件」里改。', 'No quality score during induction. The system only flags “all three met” — it never promotes automatically; PD / BD set levels. The matrix standard is edited under PM Growth → Training admin → Paths & rubrics → Promotion.')}</div>
+        <div>· {t('新人期不算质量分。系统只提示「三项满足」，不自动晋级，级别仍由 PD / BD 设。能力矩阵达标的标准在「成长与培训 → 培训管理 → 路径与评分表 → 晋级条件」里改。', 'No quality score during induction. The system only flags “all three met” — it never promotes automatically; PD / BD set levels. The matrix standard is edited under Growth & Training → Training admin → Paths & rubrics → Promotion.')}</div>
       </div>
     </div>
   );

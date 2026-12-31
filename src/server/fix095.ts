@@ -205,13 +205,14 @@ export function ackFix(d: Db, me: string, id: number | null, now: number) {
 }
 
 /* ── 页面数据 ── */
-export interface RosterRow { name: string; level: boolean; novice: boolean; at32: boolean; mentor: string }
+export interface RosterRow { name: string; level: boolean; novice: boolean; at32: boolean; mentor: string; eng?: boolean }   // eng:REQ-105 职位级别在工程师线上
 export interface Ctx095 {
   me: { name: string; admin: boolean; mentees: string[] };
   cfg: TrainConfig;
   canReview: (who: string) => boolean;         // PD / BD,或者是这个人的带教人
   roster: () => RosterRow[];                   // 培训名单里的人(能力矩阵里、账号没停用没删除)—— 要算每个人走到哪一关,只在列「本季度还没打的人」时用
   inRoster: (who: string) => boolean;
+  isEng?: (who: string) => boolean;            // REQ-105:职位级别在工程师线上(不进管理行为打分名单)
   mentorOf: (who: string) => string;
   mods: (who: string) => ModView[];            // 这个人的管理模块现在的状态
   openMod: (who: string, mod: string) => void;
@@ -224,7 +225,8 @@ export function bundle095(d: Db, c: Ctx095, o: { reviewable: string[]; now: numb
   const cfg = readCfg095(d);
   const me = c.me.name;
   const q = quarterKey(o.now);
-  const mayScore = c.me.admin || cfg.scorers.includes(me) ? c.roster().filter((p) => canScoreBehav(c.me, cfg.scorers, p.name)) : [];
+  /* REQ-105:职位级别在工程师线上的人不进「可以打分的人」「本季度还没打的人」(以前打过的分留着、照常显示) */
+  const mayScore = c.me.admin || cfg.scorers.includes(me) ? c.roster().filter((p) => !p.eng && canScoreBehav(c.me, cfg.scorers, p.name)) : [];
   const seen = [...new Set([...o.reviewable.filter((n) => n !== me), ...mayScore.map((p) => p.name)])];
   const scores = behavOf(d, [...seen, me]);
   const reviewOf = (who: string): FixCan => ({ review: who !== me && c.canReview(who), admin: c.me.admin && who !== me });
@@ -269,6 +271,7 @@ export function act095(d: Db, c: Ctx095, op: string, b: Body, now: number): unkn
     if (who === me) throw deny('不能给自己打分', 'You cannot score yourself');
     if (!canScoreBehav(c.me, cfg.scorers, who)) throw deny(c.me.admin ? '不能给自己打分' : '你不在「管理行为评分人」名单里，或者这个人不是你带的', c.me.admin ? 'You cannot score yourself' : 'You are not a management behaviour scorer, or this is not someone you mentor');
     if (!c.inRoster(who)) throw bad('这个人不在培训名单里（或账号已停用）', 'This person is not on the training list (or the account is disabled)');
+    if (c.isEng?.(who)) throw deny(`${who} 的职位级别在工程师线上，不在管理行为打分名单里`, `${who}’s position level is on the engineer line and is not on the management behaviour scoring list`);
     const raw = Array.isArray(b.scores) ? b.scores.slice(0, BEHAV_N).map((x) => Math.round(Number(x))) : [];
     if (raw.length !== BEHAV_N) throw bad(`${BEHAV_N} 项都要打分`, `Score all ${BEHAV_N} items`);
     const r = rubricResult(raw, c.cfg.pass);

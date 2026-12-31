@@ -22,7 +22,7 @@ export async function GET() {
   const d = getDb(), sw = getSwitches(d);
   /* REQ-085:职位清单(名字、下一级)—— 区间按职位存,显示区间、级别下拉都要它;只是职位的名字,所有登录用户都给 */
   return NextResponse.json({ versions: kpiRuleVersions(), builtin: DEFAULT_KPI_RULES, since063: since063(), since070: since070Day(d), kpi070: sw, kpiScope: scopeOf(identityOf(user), sw),
-    positions: getPositions(d).map((p) => ({ key: p.key, name: p.name, next: p.next })),
+    positions: getPositions(d).map((p) => ({ key: p.key, name: p.name, next: p.next, line: p.line })),   // REQ-105:带上线
     /* REQ-096:这个账号有没有成长档案(「PM 成长」第一个页签出不出现)。只是一个是 / 否 */
     growthProfile: hasProfile096(d, user),
     /* REQ-101:页签还要看的两样(都只是一个是 / 否)—— 名下有没有带教对象(有 = 多一个「我带的人」);

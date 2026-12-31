@@ -10,18 +10,18 @@ import { useLang } from '@/lib/i18n';
 import { useStore } from '../../store';
 import { KB_SECS } from '@/lib/bizMap';
 import {
-  LEVELS, RUBRIC_KEYS, STEP_KINDS, TRAIN_BIZ_KEYS, bizLabel, bizList,
+  LEVELS, RUBRIC_KEYS, STEP_KINDS, TRAIN_BIZ_KEYS, bizLabel, bizList, engDirText, engExamText, engMenteesText,
   type Promo, type RubricKey, type StepKind, type TStage, type TStep, type TrainConfig,
 } from '@/lib/train';
 import { BOOL_OPTIONS, QUESTION_KINDS, type QuestionKind, type QuizQuestion } from '@/lib/training';
 import { stageNo } from '@/lib/train';
-import { posName } from '@/lib/pos085';
+import { POS_LINES, lineOfPos, posName } from '@/lib/pos085';
 import { AssessorsCard, ContentCard, ExitCard } from './Paths068';
 import { BehavRubricCard, BehavScorersRow } from './Fix095';
 import { card, fieldL, td, th, trainAct, type Bundle } from './shared';
 import { BizModal, BizTools } from './Biz086';
 import { KbBlocks, LadderCard, SideFoot, SideMods } from './Ladder094';
-import { isSideStage } from '@/lib/ladder094';
+import { isSideStage, ladderOrder } from '@/lib/ladder094';
 
 const rid = () => Math.random().toString(36).slice(2, 8);
 
@@ -384,9 +384,13 @@ function PromoCard({ b, admin, save, focus }: { b: Bundle; admin: boolean; save:
   const name = (v: string) => posName(b.positions, v) || v;
   /* REQ-085:每个有「下一级」的职位一条(原来固定 3 条)。还没填的职位也列出来(显示「还没填」,编辑时可以直接加条件);
      下一级被改成「没有下一级」的职位,原来填的那一条留在配置里不显示(改回来还在)。 */
-  const slots = b.positions.filter((p) => p.next && b.positions.some((x) => x.key === p.next));
-  const blank = (from: string, to: string): Promo => ({ id: `${from}-${to}`, from, to, matrix: [], mentees: 0, kpi: null, manual: [] });
-  const empty = (p: Promo) => !p.matrix.length && !p.mentees && !p.kpi && !p.manual.length;
+  /* REQ-105:PM 线的排前面,工程师线的排后面。工程师线的条件是另一套:几个技术方向到哪一级、带过几名工程师线的人、技术测验、手动条件;
+     没有 KPI 分数、不看 PM 的能力矩阵(接口保存时也会去掉) */
+  /* 每条线里按「下一级」串起来的顺序排(Junior Engineer → Engineer 在 Engineer → Senior Engineer 前面),和上面晋级路线那张卡一样 */
+  const slots = POS_LINES.flatMap((l) => ladderOrder(b.positions.filter((p) => lineOfPos(p) === l.key)).map((x) => x.pos).filter((p) => p.next && b.positions.some((x) => x.key === p.next)));
+  const isEng = (key: string) => lineOfPos(b.positions.find((p) => p.key === key) || { key }) === 'eng';
+  const blank = (from: string, to: string): Promo => ({ id: `${from}-${to}`, from, to, matrix: [], mentees: 0, kpi: null, manual: [], ...(isEng(from) ? { eng: { dirs: [], mentees: 0, exam: false } } : {}) });
+  const empty = (p: Promo) => !p.matrix.length && !p.mentees && !p.kpi && !p.manual.length && !(p.eng && (p.eng.dirs.length || p.eng.mentees || p.eng.exam));
   const upFrom = (from: string, p: Promo) => setPs((cur) => (cur.some((x) => x.from === from) ? cur.map((x) => (x.from === from ? p : x)) : [...cur, p]));
   const ref = React.useRef<HTMLDivElement>(null);
   /* REQ-094:挪到晋级路线下面以后默认收起(上面那张表已经显示选中职位的条件);从能力矩阵「去填」过来、或者点了编辑,就展开 */
@@ -414,12 +418,40 @@ function PromoCard({ b, admin, save, focus }: { b: Bundle; admin: boolean; save:
         const up = (_i: number, np: Promo) => upFrom(slot.key, np);
         const i = 0;
         const todo = !found || (!b.config.promo.some((x) => x.from === slot.key) && empty(p));
+        const eng = isEng(slot.key);
+        const e = p.eng || { dirs: [], mentees: 0, exam: false };
+        const upE = (ne: NonNullable<Promo['eng']>) => upFrom(slot.key, { ...p, matrix: [], mentees: 0, kpi: null, eng: ne });
+        const manualTag = <span style={{ color: 'var(--text2)' }}>({t('PD / BD 手动勾', 'ticked by PD / BD')})</span>;
         return (
-        <div key={slot.key} data-testid="promo-rule" data-from={slot.key} data-state={todo ? 'todo' : 'ok'} style={{ padding: '10px 16px', borderTop: '1px solid var(--row-line)', fontSize: 12.5 }}>
+        <div key={slot.key} data-testid="promo-rule" data-from={slot.key} data-line={eng ? 'eng' : 'pm'} data-state={todo ? 'todo' : 'ok'} style={{ padding: '10px 16px', borderTop: '1px solid var(--row-line)', fontSize: 12.5 }}>
           <b>{name(slot.key)} → {name(slot.next!)}</b>
+          <span className="badge" style={{ marginLeft: 8, background: eng ? '#e6f2ec' : '#e7effa', color: eng ? '#0f6a48' : '#2c5aa0', fontSize: 11 }}>{eng ? t('工程师线', 'Engineer line') : t('PM 线', 'PM line')}</span>
           {todo && !edit && <span className="badge" style={{ marginLeft: 8, background: '#fbf0dc', color: '#a8690b', fontSize: 11 }}>{t('还没填', 'Not set')}</span>}
           {todo && !edit && <div style={{ color: 'var(--text2)', marginTop: 4 }}>{t('还没设置晋级条件。这个职位的人在能力矩阵里显示「还没设置晋级条件」。点右上「编辑」来填。', 'No promotion criteria yet — people in this position see “No promotion criteria yet” in the matrix. Click “Edit” to fill them in.')}</div>}
-          {p.matrix.map((r, j) => (
+          {/* 工程师线:技术方向、带过的工程师、技术测验 */}
+          {eng && e.dirs.map((r, j) => (
+            <div key={`d${j}`} data-testid="promo-eng-dir" style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', marginTop: 4 }}>
+              <span>·</span>
+              {edit ? (
+                <>
+                  <span>{t('技术方向里至少', 'At least')}</span>
+                  <input className="in sm" type="number" min={1} max={20} style={{ width: 50 }} value={r.need} data-testid="promo-eng-need" onChange={(ev) => upE({ ...e, dirs: e.dirs.map((x, jj) => (jj === j ? { ...x, need: Number(ev.target.value) || 1 } : x)) })} />
+                  <span>{t('个到', 'technical direction(s) at')}</span>
+                  <select className="in sm" value={r.level} data-testid="promo-eng-level" onChange={(ev) => upE({ ...e, dirs: e.dirs.map((x, jj) => (jj === j ? { ...x, level: Number(ev.target.value) as never } : x)) })}>
+                    {LEVELS.filter((l) => l.v > 0).map((l) => <option key={l.v} value={l.v}>{lang === 'zh' ? l.zh : l.en}</option>)}
+                  </select>
+                  <button className="btn-line sm danger" onClick={() => upE({ ...e, dirs: e.dirs.filter((_, jj) => jj !== j) })}>✕</button>
+                </>
+              ) : <span>{engDirText(r, lang)} {manualTag}</span>}
+            </div>
+          ))}
+          {eng && edit && e.dirs.length < 4 && <button className="btn-line sm" style={{ marginTop: 4 }} data-testid="promo-eng-add" onClick={() => upE({ ...e, dirs: [...e.dirs, { level: 3, need: 1 }] })}>＋ {t('技术方向条件', 'Technical-direction condition')}</button>}
+          {eng && (e.mentees > 0 || edit) && (
+            <div style={{ marginTop: 4 }} data-testid="promo-eng-mentees">· {edit
+              ? <>{t('带过工程师线的人(名下带教的)至少', 'Has mentored at least')} <input className="in sm" type="number" min={0} max={10} style={{ width: 50 }} value={e.mentees} onChange={(ev) => upE({ ...e, mentees: Number(ev.target.value) || 0 })} /> {t('名(0 = 不要求;系统自动算)', 'on the engineer line (0 = not required; counted automatically)')}</>
+              : <>{engMenteesText(e.mentees, lang)} <span style={{ color: 'var(--text2)' }}>({t('系统自动算', 'counted automatically')})</span></>}</div>
+          )}
+          {!eng && p.matrix.map((r, j) => (
             <div key={j} style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', marginTop: 4 }}>
               <span>·</span>
               {edit ? (
@@ -444,11 +476,11 @@ function PromoCard({ b, admin, save, focus }: { b: Bundle; admin: boolean; save:
               )}
             </div>
           ))}
-          {edit && <button className="btn-line sm" style={{ marginTop: 4 }} onClick={() => up(i, { ...p, matrix: [...p.matrix, { bizs: [], level: 3, need: 1 }] })}>＋ {t('能力条件', 'Matrix condition')}</button>}
+          {!eng && edit && <button className="btn-line sm" style={{ marginTop: 4 }} onClick={() => up(i, { ...p, matrix: [...p.matrix, { bizs: [], level: 3, need: 1 }] })}>＋ {t('能力条件', 'Matrix condition')}</button>}
           <div style={{ marginTop: 4 }}>
-            {p.mentees > 0 || edit ? <span>· {t('带教新人走完新人期', 'Mentees through the induction')}: {edit ? <input className="in sm" type="number" min={0} max={10} style={{ width: 50 }} value={p.mentees} onChange={(e) => up(i, { ...p, mentees: Number(e.target.value) || 0 })} /> : p.mentees}</span> : null}
+            {!eng && (p.mentees > 0 || edit) ? <span>· {t('带教新人走完新人期', 'Mentees through the induction')}: {edit ? <input className="in sm" type="number" min={0} max={10} style={{ width: 50 }} value={p.mentees} onChange={(e) => up(i, { ...p, mentees: Number(e.target.value) || 0 })} /> : p.mentees}</span> : null}
           </div>
-          {(p.kpi || edit) && (
+          {!eng && (p.kpi || edit) && (
             <div style={{ marginTop: 4 }}>· {t('季度项目分值', 'Quarterly project score')} ≥ {edit
               ? <><input className="in sm" type="number" style={{ width: 60 }} value={p.kpi?.min ?? ''} onChange={(e) => up(i, { ...p, kpi: e.target.value === '' ? null : { min: Number(e.target.value), quarters: p.kpi?.quarters || 2 } })} /> × <input className="in sm" type="number" style={{ width: 50 }} value={p.kpi?.quarters ?? 2} onChange={(e) => up(i, { ...p, kpi: { min: p.kpi?.min ?? 60, quarters: Number(e.target.value) || 2 } })} /> {t('个季度', 'quarters')}</>
               : <>{p.kpi?.min} · {t(`连续 ${p.kpi?.quarters} 个季度(KPI 看板的季度项目分值,看最近已结束的季度)`, `${p.kpi?.quarters} quarters in a row (KPI board quarterly project score, latest finished quarters)`)}</>}
@@ -460,6 +492,12 @@ function PromoCard({ b, admin, save, focus }: { b: Bundle; admin: boolean; save:
               : <>{lang === 'zh' ? m.zh : m.en || m.zh} <span style={{ color: 'var(--text2)' }}>({t('PD / BD 手动勾', 'ticked by PD / BD')})</span></>}</div>
           ))}
           {edit && <button className="btn-line sm" style={{ marginTop: 4 }} onClick={() => up(i, { ...p, manual: [...p.manual, { id: rid(), zh: '', en: '' }] })}>＋ {t('手动条件', 'Manual condition')}</button>}
+          {/* 技术测验排在手动条件后面:和附录 B、晋级路线页、成长档案里的顺序一样 */}
+          {eng && (e.exam || edit) && (
+            <div style={{ marginTop: 4 }} data-testid="promo-eng-exam">· {edit
+              ? <label style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}><input type="checkbox" checked={e.exam} onChange={(ev) => upE({ ...e, exam: ev.target.checked })} />{engExamText(lang)}</label>
+              : <>{engExamText(lang)} {manualTag}</>}</div>
+          )}
         </div>
         );
       })}

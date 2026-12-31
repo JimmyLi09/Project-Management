@@ -5,7 +5,7 @@ import { Q_KEYS, qName, qWeightSum, type QKey, type QualityRules } from '@/lib/q
 import { FixMapEditor } from './Kpi098';
 import { kqPost } from './Kpi070';
 import { useStore } from '../store';
-import { isBuiltinPos } from '@/lib/pos085';
+import { isBuiltinPos, lineOfPos } from '@/lib/pos085';
 import { useLang } from '@/lib/i18n';
 import { ROLE_LABEL } from '@/lib/permissions';
 import { roleTerm } from '@/lib/terms';
@@ -294,7 +294,8 @@ function Rev063({ draft, setDraft, isAdmin, since, onSince }: {
       <div style={{ padding: '12px 18px', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 18, fontSize: 12.5 }}>
         <div>
           <div style={{ fontWeight: 700, marginBottom: 8 }}>{t('每季度项目分值区间', 'Project score range per quarter')}</div>
-          {positions.map(({ key: lv, name: lvName }) => {
+          {/* REQ-105:工程师线上的职位不进 PM 的 KPI,这里不列(它们原来填过的区间原样留在规则里,不删) */}
+          {positions.filter((p) => lineOfPos(p) !== 'eng').map(({ key: lv, name: lvName }) => {
             const b = draft.bands[lv] || null;
             return (
               <div key={lv} data-testid="band-row" data-key={lv} data-name={lvName} style={{ display: 'flex', gap: 6, alignItems: 'center', marginBottom: 6 }}>
@@ -315,7 +316,7 @@ function Rev063({ draft, setDraft, isAdmin, since, onSince }: {
             );
           })}
           <div style={{ fontSize: 11, color: 'var(--text2)', lineHeight: 1.6 }}>
-            {t('只用来在看板上提示,系统不会自动改级别。职位在「PM 成长 → 培训管理 → 能力矩阵 → 管理职位」里增加;那里填的区间和这里是同一份。', 'Used for hints on the board only — the system never changes anyone’s level. Positions are added under “PM Growth → Training admin → Matrix → Manage positions”; the ranges there are these same ones.')}
+            {t('只用来在看板上提示,系统不会自动改级别。职位在「成长与培训 → 培训管理 → 能力矩阵 → 管理职位」里增加;那里填的区间和这里是同一份。工程师线上的职位不进 PM 的 KPI,这里不列。', 'Used for hints on the board only — the system never changes anyone’s level. Positions are added under “Growth & Training → Training admin → Matrix → Manage positions”; the ranges there are these same ones. Positions on the engineer line are not part of the PM KPI and are not listed here.')}
           </div>
         </div>
         <div>
@@ -419,7 +420,7 @@ function Quality070({ draft, setDraft, isAdmin }: { draft: KpiRules; setDraft: R
         )}
         <div style={{ borderTop: '1px solid var(--row-line)', paddingTop: 12 }}>
           <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text2)', marginBottom: 6 }}>{t('谁能看 KPI（马上生效）', 'Who can see KPI (takes effect immediately)')}</div>
-          <div style={{ fontSize: 11.5, color: 'var(--text2)', marginBottom: 8 }} data-testid="kq-sw-note">{t('PD / BD（含 FW）一直能看全部（PM 成长 → KPI 看板）。下面这个打开以后，PM 在「PM 成长 → 我的成长」里多一块 KPI，只看到自己的；带教人在自己带的人的成长档案里也看得到那个人的。关着的时候这一块不显示（接口也不下发）。Sales 不看 KPI；他们的季度反馈在「我的待办」里填。JM 评分、Sales 的反馈、季度评估结果任何时候都只有 PD / BD 看得到。', 'PD / BD (incl. FW) always see everything (PM Growth → KPI Board). With the switch below on, PMs get a KPI block under PM Growth → My growth showing only their own; mentors also see it in the growth profiles of the people they mentor. While it is off the block is not shown (and the API does not send it). Sales do not see KPI; they fill in the quarterly feedback under My Tasks. JM reviews, Sales feedback and quarterly results are always PD / BD only.')}</div>
+          <div style={{ fontSize: 11.5, color: 'var(--text2)', marginBottom: 8 }} data-testid="kq-sw-note">{t('PD / BD（含 FW）一直能看全部（成长与培训 → KPI 看板）。下面这个打开以后，PM 在「成长与培训 → 我的成长」里多一块 KPI，只看到自己的；带教人在自己带的人的成长档案里也看得到那个人的。关着的时候这一块不显示（接口也不下发）。Sales 不看 KPI；他们的季度反馈在「我的待办」里填。JM 评分、Sales 的反馈、季度评估结果任何时候都只有 PD / BD 看得到。', 'PD / BD (incl. FW) always see everything (Growth & Training → KPI Board). With the switch below on, PMs get a KPI block under Growth & Training → My growth showing only their own; mentors also see it in the growth profiles of the people they mentor. While it is off the block is not shown (and the API does not send it). Sales do not see KPI; they fill in the quarterly feedback under My Tasks. JM reviews, Sales feedback and quarterly results are always PD / BD only.')}</div>
           <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 12.5, cursor: isAdmin ? 'pointer' : 'default' }}>
             <input type="checkbox" data-testid="kq-sw-pm" checked={kpi070.pmOwn} disabled={!isAdmin} onChange={(e) => flip({ pmOwn: e.target.checked })} />{t('PM 可以在「我的成长」里看自己的 KPI(带教人也看得到自己带的人的)', 'PMs can see their own KPI in “My growth” (mentors also see their mentees’)')}
           </label>

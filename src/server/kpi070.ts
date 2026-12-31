@@ -28,8 +28,8 @@ import { kpiRuleVersions, pointRulesFor, since063 } from './kpiRules';
 import { getMeetingRules, since064 } from './meetingRules';
 import { getTpRules } from './teamTrain';
 import { getSwitches, saveSwitches, since070, since070Day, type Switches } from './kpi070store';
-import { getConfig, getPositions, getProbation, levelsOf, trainUsers } from './trainStore';
-import { nextMap, posOf } from '@/lib/pos085';
+import { engNames, getConfig, getPositions, getProbation, levelsOf, trainUsers } from './trainStore';
+import { isEngLevel, nextMap, posOf } from '@/lib/pos085';
 import { allThird } from '@/lib/maker077';
 
 type Db = Database.Database;
@@ -97,7 +97,10 @@ function rowsFor(d: Db, period: Period, now: number, names?: string[]): { rows: 
   const projects = listProjects();
   const rules = kpiRulesForPeriod(kpiRuleVersions(), period, since063(), today);
   const q = rules.quality;
-  const all = trainUsers(d).filter((u) => !u.deleted && u.role !== 'viewer');
+  /* REQ-105:职位级别在工程师线上的人不进 PM 的 KPI(这次不做工程师 KPI)。他们以前的记录都留在库里,改回 PM 线就重新算出来。
+     每个人的一行只看他自己负责的项目,少列几个人不影响别人的数字 */
+  const positions = getPositions(d);
+  const all = trainUsers(d).filter((u) => !u.deleted && u.role !== 'viewer' && !isEngLevel(positions, u.pmLevel));
   const users = all.filter((u) => !names || names.includes(u.name));
   const cards: SzCard[] = listCards(d).filter((c) => c.kind === 'sz').map((c) => ({ project: c.project, grp: c.grp, s: c.s, at: c.at }));
   const base = { projects, cards, novice: noviceSet(d), meetingRules: getMeetingRules(), since064: since064(), since070: since070Day(d), rev: rules.rev, today };
@@ -112,7 +115,6 @@ function rowsFor(d: Db, period: Period, now: number, names?: string[]): { rows: 
   const prf = pointRulesFor();
   /* REQ-085:职位清单。看板列哪些人、分数怎么算都不变;只是「只认 PM 角色」放宽成「PM 角色,或者有职位级别」——
      有职位级别的人按他的职位显示区间和晋级条件;「上一级」按职位清单里的「下一级」,不再按固定顺序。 */
-  const positions = getPositions(d);
   const next = nextMap(positions);
   const rows: RowOut[] = qrows.map((r, i) => {
     const u = users[i];
@@ -155,6 +157,8 @@ export function kpiRowOf(d: Db, name: string, now: number): { row: RowOut | null
 export function bundle070(d: Db, me: Identity, o: { from?: string; to?: string; now: number }) {
   const sw = getSwitches(d);
   const scope = scopeOf(me, sw);
+  /* REQ-105:自己的职位级别在工程师线上 → 没有 PM 的 KPI(接口也不给) */
+  if (scope === 'own' && engNames(d).has(me.name)) throw deny('你的职位级别在工程师线上，不在 PM 的 KPI 里', 'Your position level is on the engineer line, which is not part of the PM KPI');
   if (!scope) throw deny(me.role === 'pm' ? 'KPI 还没有对 PM 开放（PD / BD 可以在规则设置里打开）' : me.role === 'sales' ? 'Sales 不看 KPI 看板；季度反馈在「我的待办」里填' : '只有 PD / BD 能看 KPI 看板',
     me.role === 'pm' ? 'KPI is not open to PMs yet (PD / BD can switch it on in Rules)' : me.role === 'sales' ? 'The KPI board is not available to Sales; fill in the quarterly feedback under My Tasks' : 'Only PD / BD can open the KPI board');
   const today = localDay(new Date(o.now));
@@ -174,7 +178,7 @@ export function bundle070(d: Db, me: Identity, o: { from?: string; to?: string; 
     since070: since070Day(d), today, period, quarter, switches: sw,
     q, bands: rules.bands,
     /* REQ-085:职位的名字和下一级(看板上显示职位级别、晋级到哪一级) */
-    positions: getPositions(d).map((p) => ({ key: p.key, name: p.name, next: p.next })),
+    positions: getPositions(d).map((p) => ({ key: p.key, name: p.name, next: p.next, line: p.line })),   // REQ-105:带上线
     rows: out,
     /* 制作一次通过率:PD / BD(含 FW)看 */
     firstPass: admin ? firstPassMonths(projects, today, 6) : [],
@@ -189,7 +193,13 @@ export function bundle070(d: Db, me: Identity, o: { from?: string; to?: string; 
   };
 }
 
-const activePms = (d: Db) => trainUsers(d).filter((u) => u.role === 'pm' && !u.deleted && !u.disabled).map((u) => u.name);
+/* REQ-105:职位级别在工程师线上的人不在这个名单里(Sales 季度反馈、季度评估、每月 1 对 1 都按这个名单) */
+const activePms = (d: Db) => { const eng = engNames(d); return trainUsers(d).filter((u) => u.role === 'pm' && !u.deleted && !u.disabled && !eng.has(u.name)).map((u) => u.name); };
+/* 写 KPI 记录时:这个人要是 PM 角色、账号没删除、职位级别不在工程师线上 */
+function needPm(d: Db, pm: string) {
+  if (!trainUsers(d).some((u) => u.name === pm && u.role === 'pm' && !u.deleted)) throw bad('请选一位 PM', 'Choose a PM');
+  if (engNames(d).has(pm)) throw bad(`${pm} 的职位级别在工程师线上，不在 PM 的 KPI 里`, `${pm}’s position level is on the engineer line, which is not part of the PM KPI`);
+}
 /* 上一个季度(已经结束、而且是上线之后结束的)的 key;不是 = '' */
 function prevQuarterKey(d: Db, today: string): string {
   const cur = quarterOf(today);
@@ -262,7 +272,7 @@ export function act070(d: Db, me: Identity, b: Body, now: number): unknown {
       const quarter = s(b.quarter, 7), pm = s(b.pm, 60);
       const cur = qKey(localDay(new Date(now)));
       if (!isQuarterKey(quarter) || quarter > cur) throw bad('季度不对', 'Invalid quarter');
-      if (!trainUsers(d).some((u) => u.name === pm && u.role === 'pm' && !u.deleted)) throw bad('请选一位 PM', 'Choose a PM');
+      needPm(d, pm);
       const t = [s(b.t1, 1000), s(b.t2, 1000), s(b.t3, 1000)];
       if (t.some((x) => !x)) throw bad('3 个问题都要写', 'Answer all three questions');
       const score = Number(b.score);
@@ -276,7 +286,7 @@ export function act070(d: Db, me: Identity, b: Body, now: number): unknown {
       if (!admin) throw deny('季度评估的结果只有 PD / BD 能定', 'Only PD / BD can set the quarterly review result');
       const quarter = s(b.quarter, 7), pm = s(b.pm, 60);
       if (!isQuarterKey(quarter) || quarter > qKey(localDay(new Date(now)))) throw bad('季度不对', 'Invalid quarter');
-      if (!trainUsers(d).some((u) => u.name === pm && u.role === 'pm' && !u.deleted)) throw bad('请选一位 PM', 'Choose a PM');
+      needPm(d, pm);
       if (b.result === '' || b.result === null) { d.prepare('DELETE FROM kq_reviews WHERE quarter = ? AND pm = ?').run(quarter, pm); return null; }
       if (!isReviewResult(b.result)) throw bad('结果选 正常 / 关注 / 需改进 / 提名晋级', 'Choose On track / Watch / Needs improvement / Nominate for promotion');
       const sug = rowsFor(d, quarterPeriod(quarter), now, [pm]).rows[0]?.suggest || '';
@@ -289,7 +299,7 @@ export function act070(d: Db, me: Identity, b: Body, now: number): unknown {
       if (!admin) throw deny('每月的改进项由 PD / BD 记', 'The monthly improvement item is recorded by PD / BD');
       const month = s(b.month, 7), pm = s(b.pm, 60), item = s(b.item, 1000);
       if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw bad('月份不对', 'Invalid month');
-      if (!trainUsers(d).some((u) => u.name === pm && u.role === 'pm' && !u.deleted)) throw bad('请选一位 PM', 'Choose a PM');
+      needPm(d, pm);
       if (!item) { d.prepare('DELETE FROM kq_monthly WHERE month = ? AND pm = ?').run(month, pm); return null; }
       d.prepare(`INSERT INTO kq_monthly (month, pm, item, by, at) VALUES (?, ?, ?, ?, ?)
         ON CONFLICT(month, pm) DO UPDATE SET item = excluded.item, by = excluded.by, at = excluded.at`).run(month, pm, item, me.name, now);
@@ -335,12 +345,15 @@ export function todos070(d: Db, me: Identity, now: number): Todo070[] {
   if (admin || me.role === 'pm') {
     const cards = listCards(d);
     const has = (pid: string, kind: CardKind, grp?: string) => cards.some((c) => c.project === pid && c.kind === kind && (grp === undefined || c.grp === grp));
+    /* REQ-105:评分卡是 PM 的 KPI 用的 —— 职位级别在工程师线上的人不催自评;负责人全是工程师线的项目不催 JM / 深圳评分(有一个 PM 线的负责人就照常催) */
+    const eng = engNames(d);
+    const engOnly = (p: Project) => (p.owners || []).length > 0 && (p.owners || []).every((n) => eng.has(n));
     /* 上线之后才走到收尾的项目;手动归档的不催 */
     for (const p of listProjects()) {
       if (!cardOpen(p) || closingAt(p) < since || (p.archived && p.archiveReason !== 'invoiced')) continue;
-      if (me.role === 'pm' && (p.owners || []).includes(me.name) && !has(p.id, 'pm', me.name)) out.push({ type: 'card.pm', pid: p.id, project: p.name });
-      if (admin && !has(p.id, 'jm')) out.push({ type: 'card.jm', pid: p.id, project: p.name });
-      if (admin && !has(p.id, 'sz') && !allThird(p)) out.push({ type: 'card.sz', pid: p.id, project: p.name });   // REQ-077:全部第三方的不催
+      if (me.role === 'pm' && !eng.has(me.name) && (p.owners || []).includes(me.name) && !has(p.id, 'pm', me.name)) out.push({ type: 'card.pm', pid: p.id, project: p.name });
+      if (admin && !engOnly(p) && !has(p.id, 'jm')) out.push({ type: 'card.jm', pid: p.id, project: p.name });
+      if (admin && !engOnly(p) && !has(p.id, 'sz') && !allThird(p)) out.push({ type: 'card.sz', pid: p.id, project: p.name });   // REQ-077:全部第三方的不催
     }
   }
   if (me.role === 'sales') {
