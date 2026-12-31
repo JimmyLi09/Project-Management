@@ -441,7 +441,7 @@ export default function FixTab({ b, onData }: { b: Bundle; onData: (b: Bundle) =
   const [edit, setEdit] = useState<FixRow | 'new' | null>(null);
   const run: Run = async (body) => { const r = await trainAct(body); if (!r.ok) { setToast(r.error); return false; } onData(r.data); return true; };
   const f = b.fix;
-  if (!f?.tab || !f.map) return <div className="panel" style={{ padding: 26, color: 'var(--text2)', fontSize: 13 }}>{t('这一页只有带教人、PD / BD 看得到。', 'This page is for mentors and PD / BD only.')}</div>;
+  if (!f?.tab || !f.map) return <div className="panel" style={{ padding: 26, color: 'var(--text2)', fontSize: 13 }}>{t('这一页只有 PD / BD 看得到。', 'This page is for PD / BD only.')}</div>;
   const admin = b.me.admin;
   const pass = b.config.pass;
   const scorers = admin ? f.behav.scorers : [];

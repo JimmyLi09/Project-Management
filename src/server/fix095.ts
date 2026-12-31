@@ -240,9 +240,10 @@ export function bundle095(d: Db, c: Ctx095, o: { reviewable: string[]; now: numb
       mine: scores[me] || [],
       people: Object.fromEntries(seen.map((n) => [n, scores[n] || []]).filter(([, v]) => (v as BehavScore[]).length)),
     },
-    /* 对应表:PD / BD、带教人看得到(「评估与补训」页签);别人不给 */
-    map: c.me.admin || c.me.mentees.length > 0 ? cfg.map : null,
-    tab: c.me.admin || c.me.mentees.length > 0,
+    /* 对应表、「评估与补训」页签:REQ-101 起只有 PD / BD(以前带教人也看得到)。
+       带教人确认 / 不加补训建议在「待我评估」顶上做,建议里已经带着补训动作和模块,用不到对应表 */
+    map: c.me.admin ? cfg.map : null,
+    tab: c.me.admin,
     /* 我自己的:只有已经加了的(建议、没加的、作废的不给本人看) */
     mine: fixesOf(d, me, { review: false, admin: false }).filter((f) => f.status === 'open' || f.status === 'done' || f.status === 'closed'),
     people,

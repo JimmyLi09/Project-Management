@@ -1,7 +1,7 @@
 'use client';
 
 /* ===== REQ-069 · 规则设置 ·「团队培训」=====
-   PD / BD(含 FW)定:两块各自的负责人(只有负责人能回复要求、排计划、标已完成、交反馈)、深圳的组和人数、
+   PD / BD(含 FW)定:两块各自的负责人(只有负责人能回复要求、排计划、标已完成、交反馈;REQ-101:下拉里只列 PD / BD 的账号)、深圳的组和人数、
    回复和反馈的期限(JM 1130:期限做成可改)、顶部 4 个数的目标。 */
 import React, { useEffect, useState } from 'react';
 import { useStore } from '../store';
@@ -38,7 +38,7 @@ export default function TeamTrainRulesTab() {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }} data-testid="tp-rules">
       <div className="panel" style={{ padding: '14px 18px' }}>
         <div className="panel-title" style={{ fontSize: 14 }}>{t('每一块的负责人', 'Training owner of each team')}</div>
-        <div style={hint}>{t('只有负责人能回复要求、排计划、标已完成、交每月反馈;其他人(包括不是这一块负责人的 PD / BD)在这一块只能提要求、看进展。还没指定的那一块没有人能做这几步。', 'Only the owner can reply to requests, plan sessions, mark them done and submit monthly feedback; everyone else (including a PD / BD who is not this team\'s owner) can only raise requests and follow progress. A team with no owner has nobody who can do these.')}</div>
+        <div style={hint}>{t('负责人只能选 PD / BD(含 FW)的账号。只有负责人能回复要求、排计划、标已完成、交每月反馈;不是这一块负责人的 PD / BD 在这一块只能提要求、看进展。还没指定的那一块没有人能做这几步。团队培训规划这一页只有 PD / BD 看得到。', 'The owner must be a PD / BD account. Only the owner can reply to requests, plan sessions, mark them done and submit monthly feedback; a PD / BD who is not this team\'s owner can only raise requests and follow progress. A team with no owner has nobody who can do these. The Team training page is visible to PD / BD only.')}</div>
         <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap' }}>
           {BLOCKS.map((b) => (
             <label key={b.key} style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>

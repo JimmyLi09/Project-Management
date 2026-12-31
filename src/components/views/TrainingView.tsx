@@ -17,6 +17,8 @@
    - REQ-096:有成长档案的账号(PD / BD、培训名单里的人、带教人)没有「我的培训」这个子页签了 —— 原来的内容在「成长档案 / 我的成长」的「关卡」那一块;
      ?v=training、?v=training&s=mine 由 App 直接送到成长档案。没有成长档案的账号(Sales、Finance、不在名单里的成员…)还是原来的「我的培训」
      (他们可能有指派给自己的「其他培训」)。PD / BD 自己被指派的「其他培训」放在「其他培训管理」页签的最下面。
+   - REQ-101:情境卡、模块库、评估与补训只有 PD / BD(含 FW)。带教人的这一页叫「我带的人」,只有 待我评估 / 每周带教 / 入职定级(都只有自己带的人);
+     其他有成长档案的人没有这一页;没有成长档案的账号有 REQ-036 的旧培训路径时只有「我的培训」。有哪几个子页签在 lib/scope101.ts 的 trainTabs。
    页签记在网址里(?v=training&s=coach 或 s=coach:名字),手机上可以把「每周带教」存成书签直接打开。
    数据都从 /api/train 一次拿(这个人能看到的范围由后端定),操作走 POST /api/train。 */
 import React, { useCallback, useEffect, useState } from 'react';
@@ -34,19 +36,15 @@ import Coach from './training/Coach';
 import Cards from './training/Cards';
 import { canManageTraining } from '@/lib/train083';
 import { hasProfile } from '@/lib/growth090';
+import { OLD_TRAIN_TAB as OLD_TAB, TRAIN_TABS as TABS, trainTabs, type TrainTab as Tab } from '@/lib/scope101';
 import type { Bundle } from './training/shared';
-
-type Tab = 'mine' | 'review' | 'fix' | 'place' | 'coach' | 'cards' | 'matrix' | 'paths' | 'mods' | 'legacy';
-const TABS: Tab[] = ['mine', 'review', 'fix', 'place', 'coach', 'cards', 'matrix', 'paths', 'mods', 'legacy'];
-/* REQ-091:「6 个月课程」页签没有了,旧书签(s=courses)落到「模块库」 */
-const OLD_TAB: Record<string, Tab> = { courses: 'mods' };
 
 export default function TrainingView() {
   const { t } = useLang();
   const [b, setB] = useState<Bundle | null>(null);
   const [err, setErr] = useState('');
   /* REQ-080:页签和「每周带教」里选的人记在网址里(view.sub = 'coach' / 'coach:Alice'),别的页面可以直接跳过来 */
-  const { view, setView, setTrainBiz, me, growthProfile } = useStore();
+  const { view, setView, setTrainBiz, me, growthProfile, growthLegacy } = useStore();
   const profile = hasProfile(me, !!growthProfile);   // REQ-096:有成长档案的账号没有「我的培训」子页签
   /* REQ-086:数据里带着新加的业务的名字,先放进 bizLabel 再画 */
   const onData = useCallback((x: Bundle) => { setTrainBiz(x?.config?.bizx); setB(x); }, [setTrainBiz]);
@@ -65,22 +63,25 @@ export default function TrainingView() {
 
   const reviewer = b.me.admin || b.me.mentees.length > 0;
   const manage = canManageTraining(b.me);   // REQ-083:4 个管理页签只有 PD / BD(含 FW)
-  const tabs: [Tab, string, number?][] = [
-    ...(profile ? [] : [['mine', t('我的培训', 'My training')] as [Tab, string]]),
-    ...(reviewer ? [['review', t('待我评估', 'To assess'), b.queue.length] as [Tab, string, number]] : []),
-    /* REQ-095:评估与补训 —— 规则、补训对应表、补训一览。带教人、PD / BD;数字 = 等我确认的补训建议 */
-    ...(b.fix?.tab ? [['fix', t('评估与补训', 'Assessment & remedial'), (b.fix.pending || []).length] as [Tab, string, number]] : []),
-    /* REQ-093:入职定级(五步)+ 在职的人做一次测评。带教人、PD / BD;数字 = 在等定级的人 + 进行中的测评 */
-    ...(reviewer ? [['place', t('入职定级', 'Placement'), (b.place?.rows || []).filter((x) => x.status === 'open').length] as [Tab, string, number]] : []),
-    ...(reviewer ? [['coach', t('每周带教', 'Weekly coaching')] as [Tab, string]] : []),
-    ...(reviewer || b.me.role === 'pm' || b.me.noviceStart != null ? [['cards', t('情境卡', 'Scenario cards')] as [Tab, string]] : []),
-    ...(manage ? [
-      ['matrix', t('能力矩阵', 'Competency matrix')] as [Tab, string],
-      ['paths', t('路径与评分表 · 晋级路线', 'Paths & rubrics · Ladder')] as [Tab, string],   // REQ-094:晋级路线放在这一页最上面
-    ] : []),
-    ['mods', t('模块库', 'Module library')] as [Tab, string],
-    ...(manage ? [['legacy', t('其他培训管理', 'Other training (manage)')] as [Tab, string]] : []),
-  ];
+  /* REQ-101:有哪几个子页签(PD / BD 和原来一样;带教人 = 待我评估 / 每周带教 / 入职定级;没有成长档案、有旧培训路径 = 我的培训) */
+  const has = new Set(trainTabs({ full: manage, mentor: reviewer, profile, legacy: !!growthLegacy }));
+  const label: Record<Tab, [string, number?]> = {
+    mine: [t('我的培训', 'My training')],
+    review: [t('待我评估', 'To assess'), b.queue.length],
+    /* REQ-095:评估与补训 —— 规则、补训对应表、补训一览。数字 = 等我确认的补训建议 */
+    fix: [t('评估与补训', 'Assessment & remedial'), (b.fix?.pending || []).length],
+    /* REQ-093:入职定级(五步)+ 在职的人做一次测评。数字 = 在等定级的人 + 进行中的测评 */
+    place: [t('入职定级', 'Placement'), (b.place?.rows || []).filter((x) => x.status === 'open').length],
+    coach: [t('每周带教', 'Weekly coaching')],
+    cards: [t('情境卡', 'Scenario cards')],
+    matrix: [t('能力矩阵', 'Competency matrix')],
+    paths: [t('路径与评分表 · 晋级路线', 'Paths & rubrics · Ladder')],   // REQ-094:晋级路线放在这一页最上面
+    mods: [t('模块库', 'Module library')],
+    legacy: [t('其他培训管理', 'Other training (manage)')],
+  };
+  const tabs: [Tab, string, number?][] = [...has].filter((k) => k !== 'fix' || b.fix?.tab).map((k) => [k, ...label[k]] as [Tab, string, number?]);
+  /* 一个子页签都没有(App 一般不会把这样的账号送到这里;带教对象刚被移走时会碰到) */
+  if (!tabs.length) return <div className="panel" style={{ padding: 28 }} data-testid="no-access"><b>{t('没有权限', 'No access')}</b><div style={{ fontSize: 13, color: 'var(--text2)', marginTop: 6 }}>{t('你名下现在没有带教对象。', 'You have no mentees at the moment.')}</div></div>;
   const cur = tabs.some(([k]) => k === tab) ? tab : tabs[0][0];   // 网址里没有子页签(或 s=home)= 第一个
 
   return (

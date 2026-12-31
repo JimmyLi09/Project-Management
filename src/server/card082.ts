@@ -6,7 +6,9 @@
    打分时把分数写进这个人那一周的带教记录(REQ-080 的 coach_weeks.scenario),并记下哪张卡(card、card_title):
    - 那一周已经保存过记录 → 只改情境题这一项;
    - 还没保存过 → 先建一条「只有情境题得分」的(draft = 1):别的项还没填,不当成 0;周五「填本周带教记录」的提醒照常。带教人保存本周记录后变成正常的一条。
-   权限:卡片 —— 带教人、PD / BD 增改、停用;所有 PM 可读;其他人 403。抽题、打分 —— 这个人的带教人、PD / BD;本人和别人 403。 */
+   权限(REQ-101 起):卡片库 —— 看、新增、修改、停用都只有 PD / BD;其他人 403。
+   抽题、打分 —— 这个人的带教人、PD / BD;本人和别人 403。带教人读的时候带 scope = 'draw':只拿到给自己带的人抽到的那一张(含参考答案,打分要对照),
+   拿不到整个库。(REQ-082 原来:带教人也能增改、所有 PM 可读。) */
 import type Database from 'better-sqlite3';
 import { trainUsers, type TUser } from './trainStore';
 import { TrainError, bad, deny } from './trainErr';
@@ -14,7 +16,7 @@ import { setCardDoc } from './kb097store';
 import { coachees, weekOf } from './coach080';
 import { BACKFILL_WEEKS, addWeeks, canWriteCoach, weekOfMs } from '@/lib/coach080';
 import {
-  DEFAULT_CARD_RULES, SEED_CARDS, canEditCards, canReadCards, cleanCard, pickCard, validScore, validateCardRules,
+  DEFAULT_CARD_RULES, SEED_CARDS, canDrawCards, canEditCards, canReadCards, cleanCard, pickCard, validScore, validateCardRules,
   type Card, type CardInput, type CardMe, type CardRules, type Draw,
 } from '@/lib/card082';
 export { TrainError as CardError };
@@ -85,10 +87,20 @@ export function cardMe(d: Db, user: { name: string; role: string }, users: TUser
   };
 }
 export interface CardPerson { name: string; draw: Draw | null; recent: Draw[] }
-export function cardBundle(d: Db, user: { name: string; role: string }, now = Date.now()) {
+/* scope:
+   'lib'  整个卡片库(「情境卡」页签、规则设置):只有 PD / BD;
+   'draw' 每周带教里的「抽一题」:带教人、PD / BD。带教人拿到的 cards 只有本周给自己带的人抽到的那几张;
+          seen = 自己带的人以前抽过的卡的「情况」(中英文),只用来在历史记录里按界面语言显示标题,没有参考答案;
+          hasCards = 库里有没有能抽的卡(按钮能不能点)。 */
+export type CardScope = 'lib' | 'draw';
+export function cardBundle(d: Db, user: { name: string; role: string }, now = Date.now(), scope: CardScope = 'lib') {
   const users = trainUsers(d);
   const me = cardMe(d, user, users);
-  if (!canReadCards(me)) throw deny('情境卡只给 PM、带教人和 PD / BD 看', 'Scenario cards are for PMs, mentors and PD / BD');
+  if (scope === 'draw' ? !canDrawCards(me) : !canReadCards(me)) {
+    throw scope === 'draw'
+      ? deny('抽题和打分只有带教人和 PD / BD 能做', 'Only mentors and PD / BD can draw and score')
+      : deny('情境卡库只有 PD / BD 可以打开', 'The scenario card library is for PD / BD only');
+  }
   const edit = canEditCards(me);
   const week = weekOfMs(now);
   const all = cardsOf(d);
@@ -96,17 +108,27 @@ export function cardBundle(d: Db, user: { name: string; role: string }, now = Da
   const titles: Record<string, string> = docIds.length
     ? Object.fromEntries((d.prepare(`SELECT id, title FROM kb_docs WHERE id IN (${docIds.map(() => '?').join(',')})`).all(...docIds) as { id: string; title: string }[]).map((r) => [r.id, r.title])) : {};
   /* 可以给谁抽题:带教名单里自己带的人(PD / BD:名单里所有人)。别人的抽题记录和得分不给 */
-  const mineList = edit ? coachees(d, users).filter((c) => canWriteCoach(me, c)) : [];
+  const mineList = canDrawCards(me) ? coachees(d, users).filter((c) => canWriteCoach(me, c)) : [];
+  const drawn = new Set<string>(), past = new Set<string>();
   const people: CardPerson[] = mineList.map((c) => {
     const ds = drawsOf(d, c.name);
-    return { name: c.name, draw: ds.filter((x) => x.week === week).pop() || null, recent: ds.filter((x) => x.score != null).reverse().slice(0, 12) };
+    const draw = ds.filter((x) => x.week === week).pop() || null;
+    if (draw) drawn.add(draw.card);
+    for (const x of ds) past.add(x.card);
+    return { name: c.name, draw, recent: ds.filter((x) => x.score != null).reverse().slice(0, 12) };
   });
+  const mine = drawsOf(d, me.name).filter((x) => x.score != null).reverse().slice(0, 26);   // 本人答过的题(只有自己的)
+  for (const x of mine) past.add(x.card);
+  const withDoc = (c: Card) => ({ ...c, docTitle: c.docId ? titles[c.docId] || '' : '' });
   return {
     me: { name: me.name, admin: me.admin, edit },
     rules: getCardRules(d), week, now,
-    cards: (edit ? all : all.filter((c) => c.active)).map((c) => ({ ...c, docTitle: c.docId ? titles[c.docId] || '' : '' })),          // 停用的卡只有能改的人看得到;REQ-097:挂的文档带上标题
+    /* PD / BD:整个库(含停用的;REQ-097:挂的文档带上标题)。带教人:只有本周给自己带的人抽到的那几张 */
+    cards: (edit ? all : all.filter((c) => drawn.has(c.id))).map(withDoc),
+    hasCards: all.some((c) => c.active),
+    seen: edit ? {} : Object.fromEntries(all.filter((c) => past.has(c.id)).map((c) => [c.id, { situation: c.situation, situationEn: c.situationEn }])) as Record<string, { situation: string; situationEn: string }>,
     people,
-    mine: drawsOf(d, me.name).filter((x) => x.score != null).reverse().slice(0, 26),   // 本人答过的题(只有自己的)
+    mine,
   };
 }
 export type CardBundle = ReturnType<typeof cardBundle>;
@@ -118,7 +140,7 @@ export function cardAct(d: Db, user: { name: string; role: string }, b: Body, no
   const users = trainUsers(d);
   const me = cardMe(d, user, users);
   const op = s(b.op, 30);
-  const needEdit = () => { if (!canEditCards(me)) throw deny('情境卡只有带教人和 PD / BD 能新增、修改、停用', 'Only mentors and PD / BD can add, edit or disable scenario cards'); };
+  const needEdit = () => { if (!canEditCards(me)) throw deny('情境卡只有 PD / BD 能新增、修改、停用', 'Only PD / BD can add, edit or disable scenario cards'); };
   const person = (name: string) => {
     const u = users.find((x) => x.name === name && !x.deleted && !x.disabled);
     if (!u) throw bad('没有这个人', 'No such user');

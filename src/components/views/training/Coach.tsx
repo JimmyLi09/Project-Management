@@ -68,7 +68,7 @@ function CoachInner({ data, act, reload, who, onWho, onMatrix }: { data: CoachDa
 function PersonPanel({ p, data, run, reload, onMatrix, lang }: { p: CoachPerson; data: CoachData; run: (b: Record<string, unknown>, ok?: string) => Promise<boolean>; reload: () => Promise<void>; onMatrix: () => void; lang: 'zh' | 'en' }) {
   const { t } = useLang();
   const { posLabel } = useStore();   // REQ-085:职位的名字按职位清单(不只原来 4 个)
-  const cards = useCards();   // REQ-082:情境卡(抽题用;历史记录里的卡片标题按界面语言显示)
+  const cards = useCards('draw');   // REQ-082:情境卡(抽题用;历史记录里的卡片标题按界面语言显示)。REQ-101:带教人只拿抽到的那一张,不拿整个库
   const [busy, setBusy] = useState(false);
   const [week, setWeek] = useState(data.week);
   const saved = p.weeks.find((w) => w.week === week) || null;

@@ -27,6 +27,9 @@ function newDb(since = T0) {
 const JM = { name: 'JM', role: 'director' }, FW = { name: 'FW', role: 'bd' }, KEN = { name: 'Ken', role: 'pm' }, ALICE = { name: 'Alice', role: 'pm' };
 const CANDY = { name: 'Candy', role: 'sales' }, WB = { name: 'WB', role: 'viewer' }, KEVIN = { name: 'Kevin', role: 'member' };
 const run = (d: Database.Database, me: typeof JM, b: Record<string, unknown>, now = T0) => actTp(d, me, b, now) as Record<string, number>;
+/* REQ-101:团队培训规划的页面和接口只给 PD / BD(含 FW)—— PM、Sales 这些账号调接口是 403(req101.test.ts 里逐个测)。
+   下面「PM 提的要求」= REQ-101 以前留下的旧数据,直接写进表里:它们照常显示提的人、照常被回复和排进计划。 */
+const oldReq = (d: Database.Database, by: string, block: string, content: string, now = T0) => ({ id: Number(d.prepare('INSERT INTO tp_requests (block, by, content, at) VALUES (?, ?, ?, ?)').run(block, by, content, now).lastInsertRowid) });
 const status = (fn: () => unknown) => { try { fn(); return 200; } catch (e) { return e instanceof TpError ? e.status : 500; } };
 const view = (d: Database.Database, me: typeof JM, now = T0, quarter?: string) => bundleTp(d, me, { now, quarter, projects: [] }) as unknown as {
   me: { owns: string[]; admin: boolean }; quarter: string; curQuarter: string; since: string; people: string[]; alerts: { type: string; block: string; n: number; over?: number; months?: string[] }[];
@@ -51,26 +54,31 @@ test('只加表:4 张新表,别的表不动;重复执行不出错;上线时间�
   assert.deepEqual(DEFAULT_TP_RULES.groups.map((g) => g.zh), ['模型组', '渲染 / 后期组', '动画组', '室内组', '中控 / 硬件组']);
 });
 
-test('验收:PM 提一条要求 → 出现在列表,状态「待回复」;所有有账号的人都能提、都能看两块', () => {
+test('验收:PM 以前提的要求出现在列表,状态「待回复」;REQ-101:只有 PD / BD 能提、能看两块,别人读和提都是 403', () => {
   const d = newDb();
-  const r = run(d, KEN, { op: 'request', block: 'sz', content: '收到意见清单后先复述理解,再开始改' });
+  const r = oldReq(d, 'Ken', 'sz', '收到意见清单后先复述理解,再开始改');
   assert.ok(r.id > 0);
-  for (const me of [CANDY, WB, KEVIN, ALICE, JM]) assert.equal(status(() => run(d, me, { op: 'request', block: 'sz', content: `${me.name} 的要求` })), 200, me.name);
+  for (const me of [CANDY, WB, KEVIN, ALICE, KEN]) {
+    assert.equal(status(() => run(d, me, { op: 'request', block: 'sz', content: `${me.name} 的要求` })), 403, me.name);
+    assert.equal(status(() => view(d, me)), 403, `${me.name} 打不开`);
+  }
+  for (const who of ['Candy', 'WB', 'Kevin', 'Alice']) oldReq(d, who, 'sz', `${who} 的要求`);
+  assert.equal(status(() => run(d, JM, { op: 'request', block: 'sz', content: 'JM 的要求' })), 200, 'PD 给深圳提');
   assert.equal(status(() => run(d, FW, { op: 'request', block: 'sg', content: 'PM 交代时把角度编号写清楚' })), 200, 'FW 给新加坡提');
-  assert.equal(status(() => run(d, KEN, { op: 'request', block: 'sz', content: '  ' })), 400);
-  assert.equal(status(() => run(d, KEN, { op: 'request', block: 'hk', content: 'x' })), 400);
-  for (const me of [KEN, WB, CANDY, FW]) {
+  assert.equal(status(() => run(d, JM, { op: 'request', block: 'sz', content: '  ' })), 400);
+  assert.equal(status(() => run(d, JM, { op: 'request', block: 'hk', content: 'x' })), 400);
+  for (const me of [JM, FW]) {
     const v = view(d, me);
-    assert.equal(v.blocks.sz.requests.length, 6, `${me.name} 看得到深圳的 6 条`);
+    assert.equal(v.blocks.sz.requests.length, 6, `${me.name} 看得到深圳的 6 条(以前别人提的都在)`);
     assert.equal(v.blocks.sg.requests.length, 1);
     assert.equal(v.blocks.sz.requests.find((x) => x.by === 'Ken')!.status, 'open');
   }
-  assert.deepEqual(view(d, KEN).me.owns, []); assert.deepEqual(view(d, FW).me.owns, ['sz']); assert.deepEqual(view(d, JM).me.owns, ['sg']);
+  assert.deepEqual(view(d, FW).me.owns, ['sz']); assert.deepEqual(view(d, JM).me.owns, ['sg']);
 });
 
 test('验收:FW 能回复深圳的要求、排计划、交反馈;在新加坡那一块只能提要求(JM 反过来;PM 两边都不行)', () => {
   const d = newDb();
-  const sz = run(d, KEN, { op: 'request', block: 'sz', content: '出图前自查' }).id, sg = run(d, FW, { op: 'request', block: 'sg', content: '交代写清楚' }).id;
+  const sz = oldReq(d, 'Ken', 'sz', '出图前自查').id, sg = run(d, FW, { op: 'request', block: 'sg', content: '交代写清楚' }).id;
   const plan = { month: '2026-12', week: 1, content: '一场', audience: [ALL] };
   const jan = at(2027, 1, 3);
   const ops = (me: typeof JM, block: 'sz' | 'sg', req: number) => [
@@ -90,13 +98,13 @@ test('验收:FW 能回复深圳的要求、排计划、交反馈;在新加坡那
   assert.equal(status(() => run(d, FW, { op: 'planDone', id, attended: ['model'] })), 200);
   /* 还没指定负责人:谁都不能回复(PD / BD 先去指定) */
   saveTpRules(d, DEFAULT_TP_RULES);
-  const x = run(d, KEN, { op: 'request', block: 'sz', content: 'y' }).id;
+  const x = oldReq(d, 'Ken', 'sz', 'y').id;
   assert.equal(status(() => run(d, FW, { op: 'reply', id: x, reply: '好' })), 403);
 });
 
 test('验收:回复并排进计划 → ② 多一行,要求变「已排进计划」;那一场标已完成 → 要求「已完成」;只回复不排 →「已完成」', () => {
   const d = newDb();
-  const a = run(d, KEN, { op: 'request', block: 'sz', content: '收到意见清单后先复述理解,再开始改' }).id, b = run(d, JM, { op: 'request', block: 'sz', content: '出图前自查' }).id;
+  const a = oldReq(d, 'Ken', 'sz', '收到意见清单后先复述理解,再开始改').id, b = run(d, JM, { op: 'request', block: 'sz', content: '出图前自查' }).id;
   assert.equal(view(d, FW).blocks.sz.plans.length, 0);
   assert.equal(status(() => run(d, FW, { op: 'reply', id: a, reply: '' })), 400, '要写回复');
   assert.equal(status(() => run(d, FW, { op: 'reply', id: a, reply: '排进 12 月第 2 周', plan: { month: '2026-12', week: 2, audience: [] } })), 400, '要选对象');
@@ -127,16 +135,18 @@ test('验收:回复并排进计划 → ② 多一行,要求变「已排进计划
   assert.deepEqual([v.blocks.sz.plans[0].status, v.blocks.sz.plans[0].attended, v.blocks.sz.requests.find((x) => x.id === a)!.status], ['todo', [], 'planned']);
 });
 
-test('撤回:只有提的人自己、还没回复时', () => {
+test('撤回:只有提的人自己、还没回复时(REQ-101:提的人只能是 PD / BD;PM 以前提的,PM 自己现在调接口是 403)', () => {
   const d = newDb();
-  const a = run(d, KEN, { op: 'request', block: 'sz', content: '打错了' }).id, b = run(d, KEN, { op: 'request', block: 'sz', content: '另一条' }).id;
+  const a = run(d, JM, { op: 'request', block: 'sz', content: '打错了' }).id, b = run(d, JM, { op: 'request', block: 'sz', content: '另一条' }).id;
+  const old = oldReq(d, 'Ken', 'sz', 'Ken 以前提的').id;
   assert.equal(status(() => run(d, ALICE, { op: 'withdraw', id: a })), 403);
   assert.equal(status(() => run(d, FW, { op: 'withdraw', id: a })), 403, '负责人也不能替人撤');
-  assert.equal(status(() => run(d, KEN, { op: 'withdraw', id: a })), 200);
-  assert.deepEqual(view(d, KEN).blocks.sz.requests.map((x) => x.id), [b], '撤回的不再显示');
+  assert.equal(status(() => run(d, KEN, { op: 'withdraw', id: old })), 403, 'PM 不能再调这个接口');
+  assert.equal(status(() => run(d, JM, { op: 'withdraw', id: a })), 200);
+  assert.deepEqual(view(d, FW).blocks.sz.requests.map((x) => x.id).sort((x, y) => x - y), [b, old], '撤回的不再显示');
   assert.equal((d.prepare('SELECT status FROM tp_requests WHERE id = ?').get(a) as { status: string }).status, 'withdrawn', '记录留着');
   run(d, FW, { op: 'reply', id: b, reply: '好' });
-  assert.equal(status(() => run(d, KEN, { op: 'withdraw', id: b })), 400, '已经回复了');
+  assert.equal(status(() => run(d, JM, { op: 'withdraw', id: b })), 400, '已经回复了');
   assert.equal(status(() => run(d, FW, { op: 'reply', id: a, reply: '好' })), 400, '撤回的不能回复');
 });
 
@@ -178,18 +188,18 @@ test('③ 进展:每组 / 每人「已参加 N / 应参加 M 场」按 ② 自�
   const a = add(FW, 'sz', [ALL], 1), b = add(FW, 'sz', ['render', 'interior'], 2), c = add(FW, 'sz', ['render'], 3);
   run(d, FW, { op: 'planDone', id: a, attended: ['model', 'render', 'anim'] });
   run(d, FW, { op: 'planDone', id: b, attended: ['render'] });
-  let v = view(d, KEN);
+  let v = view(d, JM);
   assert.deepEqual(v.blocks.sz.progress.map((m) => [m.id, m.attended, m.expected]), [['model', 1, 1], ['render', 2, 3], ['anim', 1, 1], ['interior', 0, 2], ['control', 0, 1]]);
   assert.deepEqual([v.blocks.sz.planDone, v.blocks.sz.planTotal], [2, 3]);
   run(d, FW, { op: 'planDone', id: c, attended: ['render'] });
-  assert.deepEqual(view(d, KEN).blocks.sz.progress.find((m) => m.id === 'render'), { id: 'render', zh: '渲染 / 后期组', en: 'Rendering / post', size: 0, attended: 3, expected: 3 });
+  assert.deepEqual(view(d, JM).blocks.sz.progress.find((m) => m.id === 'render'), { id: 'render', zh: '渲染 / 后期组', en: 'Rendering / post', size: 0, attended: 3, expected: 3 });
   /* 新加坡:按人 */
   assert.deepEqual(v.people, ['Ken', 'Alice'], '在用的 PM;停用的不列');
   assert.equal(status(() => add(JM, 'sg', ['Candy'], 1)), 400, 'Sales 不是这一块的对象');
   const s1 = add(JM, 'sg', [ALL], 1), s2 = add(JM, 'sg', ['Alice'], 2);
   run(d, JM, { op: 'planDone', id: s1, attended: ['Ken', 'Alice'] });
   assert.equal(status(() => run(d, JM, { op: 'planDone', id: s2, attended: ['Ken'] })), 400, 'Ken 不在这一场的对象里');
-  v = view(d, WB);
+  v = view(d, FW);
   assert.deepEqual(v.blocks.sg.progress.map((m) => [m.id, m.attended, m.expected]), [['Ken', 1, 1], ['Alice', 1, 2]]);
   assert.deepEqual(progressOf([], [{ id: 'x', zh: 'x', en: 'x' }]), [{ id: 'x', zh: 'x', en: 'x', expected: 0, attended: 0 }]);
 });
@@ -202,15 +212,17 @@ test('回复期限:5 个工作日(周末、公众假期不算);超了 → 总览
   assert.equal(replyOver({ status: 'planned', at: T0 }, 5, '2027-01-09'), 0, '回复了就不算');
   assert.equal(replyDueDay(at(2026, 12, 22), 5), '2026-12-30', '12-25 圣诞不算工作日');
   const d = newDb();
-  const a = run(d, KEN, { op: 'request', block: 'sz', content: '第一条' }).id;
+  const a = oldReq(d, 'Ken', 'sz', '第一条').id;
   run(d, FW, { op: 'request', block: 'sg', content: '给 JM' }, at(2026, 12, 3));
   assert.deepEqual(view(d, JM, at(2026, 12, 8)).alerts, []);
   let v = view(d, JM, at(2026, 12, 9));
   assert.deepEqual(v.alerts.map((x) => [x.type, x.block, x.n, x.over]), [['reply', 'sz', 1, 1]], 'PD / BD 看得到所有块的');
   assert.equal(v.blocks.sz.requests[0].over, 1); assert.equal(v.blocks.sz.requests[0].due, '2026-12-08');
   assert.deepEqual(view(d, FW, at(2026, 12, 9)).alerts.length, 1, 'FW 也是 PD / BD 权限');
-  assert.deepEqual(view(d, KEN, at(2026, 12, 9)).alerts, [], 'PM 的总览没有');
-  assert.deepEqual(alertsTp(d, WB, at(2026, 12, 9)).risks, []);
+  assert.equal(status(() => view(d, KEN, at(2026, 12, 9))), 403, 'PM 打不开(REQ-101)');
+  assert.equal(status(() => alertsTp(d, KEN, at(2026, 12, 9))), 403, 'PM 的总览没有:接口不给');
+  assert.equal(status(() => alertsTp(d, WB, at(2026, 12, 9))), 403);
+  assert.equal(alertsTp(d, JM, at(2026, 12, 9)).risks.length, 1);
   assert.deepEqual(view(d, JM, at(2026, 12, 14)).alerts.map((x) => [x.block, x.over]), [['sz', 4], ['sg', 2]]);
   run(d, FW, { op: 'reply', id: a, reply: '好' }, at(2026, 12, 14));
   assert.deepEqual(view(d, JM, at(2026, 12, 14)).alerts.map((x) => x.block), ['sg'], '回复后消失');
@@ -249,10 +261,10 @@ test('④ 每月反馈:每月 5 号前交上个月的;提交后只读;过了 5 �
 
 test('负责人的待办:待回复的要求、要交的反馈、每季度第一周「向 WB 讲上季度进展和本季度计划」', () => {
   const d = newDb();
-  run(d, KEN, { op: 'request', block: 'sz', content: 'a' }); run(d, JM, { op: 'request', block: 'sz', content: 'b' });
+  oldReq(d, 'Ken', 'sz', 'a'); run(d, JM, { op: 'request', block: 'sz', content: 'b' });
   assert.deepEqual(view(d, FW, at(2026, 12, 2)).todos, [{ type: 'reply', block: 'sz', n: 2, late: false }], '上线那个季度(10 月开始)不用补讲');
   assert.deepEqual(view(d, FW, at(2026, 12, 10)).todos[0], { type: 'reply', block: 'sz', n: 2, late: true });
-  assert.deepEqual(view(d, KEN, at(2026, 12, 10)).todos, [], '不是负责人没有');
+  assert.equal(status(() => view(d, KEN, at(2026, 12, 10))), 403, 'PM 没有(REQ-101:打不开)');
   assert.deepEqual(view(d, JM, at(2026, 12, 10)).todos, [], 'JM 管的是新加坡,那边没有待回复的');
   /* 新季度第一周 */
   let t = view(d, JM, at(2027, 1, 2)).todos;
@@ -286,7 +298,7 @@ test('顶部的数:深圳 = 内部查出错误数(本季度每次出图平均)�
   assert.deepEqual(METRICS.sz.map((m) => [m.key, m.dep]), [['errors', '065'], ['firstPass', '070']]); assert.deepEqual(METRICS.sg.map((m) => [m.key, m.dep]), [['pmErr', '065'], ['quality', '070']]);
   const d = newDb();
   saveTpRules(d, { ...getTpRules(d), targets: { errors: 1.5, firstPass: 75, pmErr: 3, quality: null } });
-  const v = bundleTp(d, KEN, { now: T0, projects }) as unknown as ReturnType<typeof view>;
+  const v = bundleTp(d, FW, { now: T0, projects }) as unknown as ReturnType<typeof view>;
   assert.deepEqual(v.blocks.sz.metrics, [{ key: 'errors', value: 2.5, target: 1.5, met: false }, { key: 'firstPass', value: null, target: 75, met: null }]);
   assert.deepEqual(v.blocks.sg.metrics, [{ key: 'pmErr', value: 2, target: 3, met: true }, { key: 'quality', value: null, target: null, met: null }]);
 });
@@ -300,8 +312,9 @@ test('规则:只有 PD / BD 能改(负责人、深圳的组、回复和反馈的
   assert.deepEqual([getTpRules(d).replyDays, getTpRules(d).feedbackDay, getTpRules(d).targets.errors], [3, 8, 1.5]);
   assert.equal(status(() => run(d, JM, { op: 'rules', rules: { ...rules, owners: { sz: 'Nobody', sg: 'JM' } } })), 400, '负责人要是可用的账号');
   assert.equal(status(() => run(d, JM, { op: 'rules', rules: { ...rules, owners: { sz: 'Old PM', sg: 'JM' } } })), 400, '停用的账号不行');
-  assert.equal(status(() => run(d, JM, { op: 'rules', rules: { ...rules, owners: { sz: 'Ken', sg: 'JM' } } })), 200, '以后换人:负责人可以是任何可用的账号');
-  assert.deepEqual(view(d, KEN).me.owns, ['sz']);
+  assert.equal(status(() => run(d, JM, { op: 'rules', rules: { ...rules, owners: { sz: 'Ken', sg: 'JM' } } })), 400, 'REQ-101:负责人只能选 PD / BD 的账号(以前任何可用的账号都行)');
+  assert.equal(status(() => run(d, JM, { op: 'rules', rules: { ...rules, owners: { sz: 'JM', sg: 'JM' } } })), 200, '以后换人:换成别的 PD / BD');
+  assert.deepEqual(view(d, JM).me.owns, ['sz', 'sg']);
   const bad = (r: unknown) => { const v = validateTpRules(r); return v.ok ? '' : v.error; };
   assert.match(bad({ ...rules, replyDays: 0 }), /1 – 30/); assert.match(bad({ ...rules, feedbackDay: 31 }), /1 – 28/);
   assert.match(bad({ ...rules, groups: [{ id: 'a', zh: '只有中文', en: '' }] }), /中英文/); assert.match(bad({ ...rules, groups: [] }), /至少/);
@@ -320,7 +333,7 @@ test('季度、月份、排序', () => {
 
 test('用户改名:负责人、谁提的要求、新加坡计划里的对象和参加的人跟着改', () => {
   const d = newDb();
-  const a = run(d, KEN, { op: 'request', block: 'sg', content: 'Ken 提的' }).id;
+  const a = oldReq(d, 'Ken', 'sg', 'Ken 提的').id;
   const p = run(d, JM, { op: 'planAdd', block: 'sg', month: '2026-12', week: 1, content: 'x', audience: ['Ken', 'Alice'] }).id;
   run(d, JM, { op: 'planDone', id: p, attended: ['Ken'] });
   d.prepare("UPDATE users SET name = 'Ken Tan' WHERE name = 'Ken'").run(); rename069(d, 'Ken', 'Ken Tan');
@@ -331,12 +344,12 @@ test('用户改名:负责人、谁提的要求、新加坡计划里的对象和�
   assert.equal(v.blocks.sg.requests.find((x) => x.id === a)!.by, 'Ken Tan');
   assert.deepEqual([v.blocks.sg.plans[0].audience, v.blocks.sg.plans[0].attended], [['Ken Tan', 'Alice'], ['Ken Tan']]);
   assert.deepEqual(v.blocks.sg.progress.map((m) => [m.id, m.attended, m.expected]), [['Ken Tan', 1, 1], ['Alice', 0, 1]]);
-  assert.equal(status(() => run(d, { name: 'Ken Tan', role: 'pm' }, { op: 'withdraw', id: a })), 200, '改名后还能撤回自己的');
+  assert.equal(status(() => run(d, { name: 'Ken Tan', role: 'pm' }, { op: 'withdraw', id: a })), 403, 'REQ-101:PM 不能再调这个接口(以前:改名后还能撤回自己的)');
 });
 
 test('负责人的账号停用 / 还没指定:这一块标出来(ownerOff),没有人能做负责人的事;重新指定后恢复', () => {
   const d = newDb();
-  const a = run(d, KEN, { op: 'request', block: 'sz', content: 'x' }).id;
+  const a = oldReq(d, 'Ken', 'sz', 'x').id;
   assert.equal((view(d, JM).blocks.sz as unknown as { ownerOff: boolean }).ownerOff, false);
   d.prepare("UPDATE users SET disabled = 1 WHERE name = 'FW'").run();
   assert.equal((view(d, JM).blocks.sz as unknown as { ownerOff: boolean }).ownerOff, true);

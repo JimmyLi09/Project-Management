@@ -107,8 +107,11 @@ export function pickCard(active: string[], draws: DrawLite[], thisWeek: string, 
 /* ── 谁能改卡片、谁能读 ──
    改:PD / BD、带教人(能力矩阵里是某个人的「带教人」)。读:PD / BD、PM、带教人、在带教名单里的人。 */
 export interface CardMe { name: string; role: string; admin: boolean; mentor: boolean; coached: boolean }
-export const canEditCards = (me: CardMe) => me.admin || me.mentor;
-export const canReadCards = (me: CardMe) => me.admin || me.mentor || me.coached || me.role === 'pm';
+/* REQ-101:整个卡片库(看、新增、修改、停用)只有 PD / BD;带教人只能给自己带的人抽题、打分 —— 只看得到抽到的那一张。
+   以前:带教人也能增改、所有 PM 都能看整个库。 */
+export const canEditCards = (me: CardMe) => me.admin;
+export const canReadCards = (me: CardMe) => me.admin;
+export const canDrawCards = (me: CardMe) => me.admin || me.mentor;
 
 /* ── 出厂的 10 张卡(文档 §4;JM 还没逐条核对,上线后带教人在平台上直接改)── */
 const seed = (situation: string, explain: string, planA: string, planB: string, situationEn: string, explainEn: string, planAEn: string, planBEn: string): CardInput =>

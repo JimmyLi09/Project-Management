@@ -48,12 +48,15 @@ const d = getDb();
 const CJK = /[㐀-鿿]/;
 const U = <R extends string>(name: string, role: R) => ({ name, role });
 const PD = U('PD', 'director' as const), FW = U('FW', 'bd' as const);   // FW = 深圳那一块的负责人
-const JM = U('JM', 'pm' as const);       // 新加坡那一块的负责人;Ann、Ben、Cal、Dee、Eve 的带教人
+const JM = U('JM', 'pm' as const);       // Ann、Ben、Cal、Dee、Eve 的带教人(REQ-101 以前他还是新加坡那一块的负责人)
+/* REQ-101:团队培训规划的页面和接口只给 PD / BD,负责人也只能是 PD / BD 的账号 —— 新加坡那一块的负责人换成 Lee(BD)。
+   下面原来由 JM 以负责人身份做的事(回复、排计划、标完成、看进展)都换成 Lee;JM 只剩带教人的事(过关检查、看提示)。 */
+const LEE = U('Lee', 'bd' as const);     // 新加坡那一块的负责人
 const SKYE = U('Skye', 'pm' as const);   // 不是负责人、不带这几个人;没有个人计划(用来放「待补训」)
 const ANN = U('Ann', 'pm' as const), BEN = U('Ben', 'pm' as const), CAL = U('Cal', 'pm' as const), DEE = U('Dee', 'pm' as const);
 const EVE = U('Eve', 'pm' as const);     // 只有草稿计划
 const CANDY = U('Candy', 'sales' as const);
-for (const u of [PD, FW, JM, SKYE, ANN, BEN, CAL, DEE, EVE, CANDY]) createUser(`t099_${u.name.toLowerCase()}`, 'audax123', u.name, u.role);
+for (const u of [PD, FW, LEE, JM, SKYE, ANN, BEN, CAL, DEE, EVE, CANDY]) createUser(`t099_${u.name.toLowerCase()}`, 'audax123', u.name, u.role);
 type Who = { name: string; role: string };
 
 const NOW = Date.now();
@@ -66,8 +69,8 @@ const tp = (me: Who, b: Record<string, unknown>) => { const r = TP.actTp(d, me, 
 const view = (me: Who, quarter?: string) => { S.syncAuto099(d, NOW); return TP.bundleTp(d, me, { now: NOW, quarter, projects: [], lib: S.lib099(d) }) as unknown as { blocks: Record<'sz' | 'sg', { requests: (TpRequest & { over: number })[]; plans: TpPlan[]; progress: { id: string; expected: number; attended: number }[] }>; rules: { autoMin: number }; lib: { mods: { ref: string }[]; docs: { id: string }[] }; todos: { type: string; block: string; n?: number }[] }; };
 /* 一场(不管排在哪个季度;页面上的计划是按季度看的) */
 const sesOf = (id: number) => TP.loadTp(d).plans.find((p) => p.id === id)!;
-const autos = (me: Who = JM) => view(me).blocks.sg.requests.filter((r) => r.auto);
-const autoFor = (ref: string, me: Who = JM) => autos(me).filter((r) => (r.mods || [])[0] === ref);
+const autos = (me: Who = LEE) => view(me).blocks.sg.requests.filter((r) => r.auto);
+const autoFor = (ref: string, me: Who = LEE) => autos(me).filter((r) => (r.mods || [])[0] === ref);
 const planOf = (me: Who, who: string) => (bundle(me as never, NOW) as unknown as { plans: Record<string, { cur: PlanView | null }> }).plans[who]?.cur || null;
 const teamCells = (who: string) => (planOf(PD, who)?.cells || []).filter((c) => c.kind === 'team');
 const count = (t: string) => (d.prepare(`SELECT COUNT(*) n FROM ${t}`).get() as { n: number }).n;
@@ -227,7 +230,7 @@ let BEFORE = '';
 const PLANS: Record<string, number> = {};
 const DOC = 'kb-099-risk';
 test('准备:负责人、带教人、4 个人定稿的计划、Eve 的草稿、M4 挂一篇知识库文档', () => {
-  assert.equal(status(() => tp(PD, { op: 'rules', rules: { ...T.DEFAULT_TP_RULES, owners: { sz: 'FW', sg: 'JM' } } })), 200);
+  assert.equal(status(() => tp(PD, { op: 'rules', rules: { ...T.DEFAULT_TP_RULES, owners: { sz: 'FW', sg: 'Lee' } } })), 200);
   for (const [who, lv] of [['JM', 'senior'], ['Skye', 'senior'], ['Ann', 'pm'], ['Ben', 'pm'], ['Cal', 'pm'], ['Dee', 'pm'], ['Eve', 'pm']] as const) assert.equal(status(() => run(PD, { op: 'setPmLevel', user: who, level: lv })), 200, who);
   for (const who of ['Ann', 'Ben', 'Cal', 'Dee', 'Eve']) assert.equal(status(() => run(PD, { op: 'setMentor', user: who, mentor: 'JM' })), 200, who);
   for (const who of ['Ann', 'Ben', 'Cal', 'Dee', 'Eve']) PLANS[who] = (run(PD, { op: 'planCreate', user: who, start: TODAY, weeks: 8 }).result as { plan: number }).plan;
@@ -257,7 +260,7 @@ test('验收 ①:3 个人定稿的计划里都有 M4、都没过关 → 一条�
   two(a[0].content);
   /* 和普通要求一样有 5 个工作日的期限、进负责人的待办 */
   assert.equal(a[0].over, 0);
-  assert.ok(view(JM).todos.some((t) => t.type === 'reply' && t.block === 'sg' && (t.n || 0) >= 1));
+  assert.ok(view(LEE).todos.some((t) => t.type === 'reply' && t.block === 'sg' && (t.n || 0) >= 1));
   const n = count('tp_requests');
   S.syncAuto099(d, NOW); S.syncAuto099(d, NOW + 1000);
   assert.equal(count('tp_requests'), n, '再同步不重复生成');
@@ -271,22 +274,22 @@ test('验收 ①:3 个人定稿的计划里都有 M4、都没过关 → 一条�
   assert.match(b[0].content, /^4 人的计划里都有 M4 /);
   assert.equal(b[0].at, a[0].at, '期限不重新算');
   /* 深圳那一块没有系统汇总 */
-  assert.equal(view(JM).blocks.sz.requests.length, 0);
+  assert.equal(view(LEE).blocks.sz.requests.length, 0);
 });
 
 test('验收 ②:只有 2 个人有 M6 → 不生成;Eve 草稿里的不算;N 改成 2 → 生成;改规则只有 PD / BD', () => {
   for (const who of ['Ann', 'Ben']) assert.equal(status(() => run(PD, { op: 'planAdd', plan: PLANS[who], kind: 'mod', ref: 'M6', week: 3 })), 200, who);
   assert.equal(status(() => run(PD, { op: 'planAdd', plan: PLANS.Eve, kind: 'mod', ref: 'M6', week: 3 })), 200);
   assert.equal(autoFor('mod:M6').length, 0, 'Ann、Ben 定稿 + Eve 草稿 = 2 个人算数');
-  assert.equal(status(() => tp(JM, { op: 'rules', rules: { ...T.DEFAULT_TP_RULES, owners: { sz: 'FW', sg: 'JM' }, autoMin: 2 } })), 403, '负责人不是 PD / BD,不能改规则');
-  assert.equal(status(() => tp(PD, { op: 'rules', rules: { ...T.DEFAULT_TP_RULES, owners: { sz: 'FW', sg: 'JM' }, autoMin: 1 } })), 400);
-  assert.equal(status(() => tp(FW, { op: 'rules', rules: { ...T.DEFAULT_TP_RULES, owners: { sz: 'FW', sg: 'JM' }, autoMin: 2 } })), 200);
-  assert.equal(view(JM).rules.autoMin, 2);
+  assert.equal(status(() => tp(JM, { op: 'rules', rules: { ...T.DEFAULT_TP_RULES, owners: { sz: 'FW', sg: 'Lee' }, autoMin: 2 } })), 403, '带教人不是 PD / BD,不能改规则(REQ-101:整个接口都是 403)');
+  assert.equal(status(() => tp(PD, { op: 'rules', rules: { ...T.DEFAULT_TP_RULES, owners: { sz: 'FW', sg: 'Lee' }, autoMin: 1 } })), 400);
+  assert.equal(status(() => tp(FW, { op: 'rules', rules: { ...T.DEFAULT_TP_RULES, owners: { sz: 'FW', sg: 'Lee' }, autoMin: 2 } })), 200);
+  assert.equal(view(LEE).rules.autoMin, 2);
   const a = autoFor('mod:M6');
   assert.equal(a.length, 1);
   assert.deepEqual(a[0].people, ['Ann', 'Ben']);
   /* 改回 3:M6 那条还没回复 → 自动撤回;M4 那条 4 个人,不受影响 */
-  assert.equal(status(() => tp(PD, { op: 'rules', rules: { ...T.DEFAULT_TP_RULES, owners: { sz: 'FW', sg: 'JM' }, autoMin: 3 } })), 200);
+  assert.equal(status(() => tp(PD, { op: 'rules', rules: { ...T.DEFAULT_TP_RULES, owners: { sz: 'FW', sg: 'Lee' }, autoMin: 3 } })), 200);
   assert.equal(autoFor('mod:M6').length, 0);
   assert.equal((d.prepare('SELECT status FROM tp_requests WHERE id = ?').get(a[0].id) as { status: string }).status, 'withdrawn');
   assert.equal(autoFor('mod:M4').length, 1);
@@ -308,21 +311,23 @@ test('验收 ②(待补训也算):Skye 没有计划,改进项选了 M5 → M5 �
 });
 
 /* ───────────── ⑧ 权限 ───────────── */
-test('验收 ⑧:非负责人看得到系统要求,不能回复、不能排、不能撤回(403);没有东西被写进去', () => {
-  for (const me of [SKYE, ANN, CANDY, PD, FW]) {
+test('验收 ⑧:非负责人(PD、FW)看得到系统要求,不能回复、不能排、不能撤回(403);REQ-101:不是 PD / BD 的人连看也是 403;没有东西被写进去', () => {
+  for (const me of [PD, FW]) {
     const a = autos(me).find((r) => r.id === R4);
     assert.ok(a, `${me.name} 看得到`);
-    assert.deepEqual(a!.people, ['Ann', 'Ben', 'Cal', 'Dee'], '人名对所有人可见');
+    assert.deepEqual(a!.people, ['Ann', 'Ben', 'Cal', 'Dee'], '人名对看得到这一页的人可见');
   }
+  /* REQ-101 以前:Skye、Ann、Candy 也看得到这一页(只读) */
+  for (const me of [SKYE, ANN, CANDY, JM]) assert.equal(status(() => view(me)), 403, `${me.name} 打不开团队培训规划`);
   const before = JSON.stringify(d.prepare('SELECT * FROM tp_requests').all()) + count('tp_plans');
   const pl = slot({ start: P.mondayOf(NOW), weeks: 8 }, 3);
-  for (const me of [SKYE, ANN, CANDY, PD, FW]) {
+  for (const me of [SKYE, ANN, CANDY, JM, PD, FW]) {
     assert.equal(status(() => tp(me, { op: 'reply', id: R4, reply: 'x', plan: { ...pl } })), 403, `${me.name} 回复`);
     assert.equal(status(() => tp(me, { op: 'reply', id: R4, reply: 'x' })), 403, `${me.name} 回复不排`);
     assert.equal(status(() => tp(me, { op: 'planAdd', block: 'sg', ...pl, content: 'x', audience: ['Ann'], mods: ['mod:M4'] })), 403, `${me.name} 排计划`);
     assert.equal(status(() => tp(me, { op: 'withdraw', id: R4 })), 403, `${me.name} 撤回`);
   }
-  assert.equal(status(() => tp(JM, { op: 'withdraw', id: R4 })), 403, '负责人也不能「撤回」系统汇总的(不是他提的);他可以回复不排');
+  assert.equal(status(() => tp(LEE, { op: 'withdraw', id: R4 })), 403, '负责人也不能「撤回」系统汇总的(不是负责人提的);负责人可以回复不排');
   assert.equal(JSON.stringify(d.prepare('SELECT * FROM tp_requests').all()) + count('tp_plans'), before);
 });
 
@@ -331,7 +336,7 @@ let S4 = 0;
 test('验收 ③④:负责人「排进计划」—— 对象、模块、教材默认带上;个人计划那一周多一项团队培训;成长档案列出这一场;教材的「用在」里有这一场', () => {
   const plan = planOf(PD, 'Ann')!;
   const pl = slot(plan, 3);
-  const r = tp(JM, { op: 'reply', id: R4, reply: '排一场', plan: { ...pl, content: 'M4 进度表和风险清单' } });   // 不带对象 / 模块 / 教材 = 用默认的
+  const r = tp(LEE, { op: 'reply', id: R4, reply: '排一场', plan: { ...pl, content: 'M4 进度表和风险清单' } });   // 不带对象 / 模块 / 教材 = 用默认的
   S4 = r!.planId!;
   const ses = sesOf(S4);
   assert.deepEqual(ses.audience, ['Ann', 'Ben', 'Cal', 'Dee']);
@@ -364,23 +369,23 @@ test('验收 ⑤:把这一场改到下一周 → 各人计划里跟着挪;改对
   const plan = planOf(PD, 'Ann')!;
   const pl = slot(plan, 4);
   const cur = sesOf(S4);
-  assert.equal(status(() => tp(JM, { op: 'planEdit', id: S4, ...pl, content: cur.content, audience: cur.audience, note: '' })), 200);   // 不带模块 / 教材 = 保持原来的
+  assert.equal(status(() => tp(LEE, { op: 'planEdit', id: S4, ...pl, content: cur.content, audience: cur.audience, note: '' })), 200);   // 不带模块 / 教材 = 保持原来的
   const after = sesOf(S4);
   assert.deepEqual([after.mods, after.docs], [['mod:M4'], [DOC]]);
   for (const who of ['Ann', 'Ben', 'Cal', 'Dee']) assert.equal(teamCells(who)[0].week, 4, who);
-  assert.equal(status(() => tp(JM, { op: 'planEdit', id: S4, ...pl, content: cur.content, audience: ['Ann', 'Ben', 'Cal'], note: '' })), 200);
+  assert.equal(status(() => tp(LEE, { op: 'planEdit', id: S4, ...pl, content: cur.content, audience: ['Ann', 'Ben', 'Cal'], note: '' })), 200);
   assert.equal(teamCells('Dee').length, 0);
-  assert.equal(status(() => tp(JM, { op: 'planEdit', id: S4, ...pl, content: cur.content, audience: ['Ann', 'Ben', 'Cal', 'Dee'], note: '', mods: ['mod:M4', 'skill:M1'], docs: [DOC] })), 200);
+  assert.equal(status(() => tp(LEE, { op: 'planEdit', id: S4, ...pl, content: cur.content, audience: ['Ann', 'Ben', 'Cal', 'Dee'], note: '', mods: ['mod:M4', 'skill:M1'], docs: [DOC] })), 200);
   assert.equal(teamCells('Dee').length, 1);
   /* 模块、教材不认识的 → 400 */
-  assert.equal(status(() => tp(JM, { op: 'planEdit', id: S4, ...pl, content: 'x', audience: ['Ann'], mods: ['mod:M99'] })), 400);
-  assert.equal(status(() => tp(JM, { op: 'planEdit', id: S4, ...pl, content: 'x', audience: ['Ann'], mods: ['M4'] })), 400);
-  assert.equal(status(() => tp(JM, { op: 'planEdit', id: S4, ...pl, content: 'x', audience: ['Ann'], docs: ['no-such-doc'] })), 400);
-  assert.equal(status(() => tp(JM, { op: 'planEdit', id: S4, ...pl, content: 'x', audience: ['Ann'], mods: Array.from({ length: 9 }, (_, i) => `mod:M${i}`) })), 400);
+  assert.equal(status(() => tp(LEE, { op: 'planEdit', id: S4, ...pl, content: 'x', audience: ['Ann'], mods: ['mod:M99'] })), 400);
+  assert.equal(status(() => tp(LEE, { op: 'planEdit', id: S4, ...pl, content: 'x', audience: ['Ann'], mods: ['M4'] })), 400);
+  assert.equal(status(() => tp(LEE, { op: 'planEdit', id: S4, ...pl, content: 'x', audience: ['Ann'], docs: ['no-such-doc'] })), 400);
+  assert.equal(status(() => tp(LEE, { op: 'planEdit', id: S4, ...pl, content: 'x', audience: ['Ann'], mods: Array.from({ length: 9 }, (_, i) => `mod:M${i}`) })), 400);
 });
 
 test('验收 ⑥:标「已完成」、4 人里 3 人参加 → 3 人那一项完成、没参加的标「没参加」;M4 都还没过关;过关检查时有提示', () => {
-  assert.equal(status(() => tp(JM, { op: 'planDone', id: S4, attended: ['Ann', 'Ben', 'Cal'] })), 200);
+  assert.equal(status(() => tp(LEE, { op: 'planDone', id: S4, attended: ['Ann', 'Ben', 'Cal'] })), 200);
   for (const who of ['Ann', 'Ben', 'Cal']) { const c = teamCells(who)[0]; assert.deepEqual([c.done, !!c.absent, c.late], [true, false, 0], who); }
   const dee = teamCells('Dee')[0];
   assert.deepEqual([dee.done, dee.absent, dee.late], [false, true, 0], '没参加:不算落后');
@@ -402,19 +407,19 @@ test('验收 ⑥:标「已完成」、4 人里 3 人参加 → 3 人那一项完
   S.syncAuto099(d, NOW);
   assert.equal(autoFor('mod:M4').filter((r) => r.status !== 'done').length, 0);
   /* 进展:该参加 1 场,参加了 1 / 0 */
-  const prog = view(JM, T.quarterOfMonth(sesOf(S4).month)).blocks.sg.progress;
+  const prog = view(LEE, T.quarterOfMonth(sesOf(S4).month)).blocks.sg.progress;
   assert.deepEqual([prog.find((m) => m.id === 'Ann')!.attended, prog.find((m) => m.id === 'Dee')!.attended, prog.find((m) => m.id === 'Dee')!.expected], [1, 0, 1]);
 });
 
 test('验收 ⑤(删):从系统汇总排进来的场次可以删 → 各人计划里那一项消失,那条要求记成已完成、不再重复冒出来;别人提的要求排的场次还是不能删', () => {
   const a = autoFor('mod:M5')[0];
   const pl = slot(planOf(PD, 'Ann')!, 5);
-  const sid = tp(JM, { op: 'reply', id: a.id, reply: '排', plan: { ...pl } })!.planId!;
+  const sid = tp(LEE, { op: 'reply', id: a.id, reply: '排', plan: { ...pl } })!.planId!;
   const ses = sesOf(sid);
   assert.deepEqual(ses.audience, ['Skye', 'Ann', 'Ben']);
   assert.match(ses.content, /^M5 /, '没写内容:用模块的名字');
   assert.equal(teamCells('Ann').filter((c) => c.ref === String(sid)).length, 1);
-  assert.equal(status(() => tp(JM, { op: 'planDelete', id: sid })), 200);
+  assert.equal(status(() => tp(LEE, { op: 'planDelete', id: sid })), 200);
   assert.equal(teamCells('Ann').filter((c) => c.ref === String(sid)).length, 0);
   assert.equal(teamCells('Ben').filter((c) => c.ref === String(sid)).length, 0);
   assert.deepEqual(d.prepare('SELECT status, plan_id FROM tp_requests WHERE id = ?').get(a.id), { status: 'done', plan_id: null });
@@ -422,8 +427,8 @@ test('验收 ⑤(删):从系统汇总排进来的场次可以删 → 各人计�
   assert.equal(autoFor('mod:M5').filter((r) => r.status !== 'done').length, 0, '同样这几个人,不再生成');
   /* 普通的要求(人提的)排的场次:老规矩,不能删 */
   const rid = tp(FW, { op: 'request', block: 'sg', content: '交代时把角度编号写清楚' })!.id!;
-  const s2 = tp(JM, { op: 'reply', id: rid, reply: '排', plan: { ...pl, content: '角度编号', audience: ['*'] } })!.planId!;
-  assert.equal(status(() => tp(JM, { op: 'planDelete', id: s2 })), 400);
+  const s2 = tp(LEE, { op: 'reply', id: rid, reply: '排', plan: { ...pl, content: '角度编号', audience: ['*'] } })!.planId!;
+  assert.equal(status(() => tp(LEE, { op: 'planDelete', id: s2 })), 400);
   /* 对象 = 全员:新加坡那一块的每个成员的计划里都有(Eve 的草稿里也看得到) */
   for (const who of ['Ann', 'Ben', 'Cal', 'Dee', 'Eve']) assert.equal(teamCells(who).filter((c) => c.ref === String(s2)).length, 1, who);
 });
@@ -435,7 +440,7 @@ test('验收 ⑦:系统要求还没回复时,3 人里 2 人过关了 → 自动�
   const a8 = autoFor('mod:M8')[0], a2 = autoFor('mod:M2')[0];
   assert.ok(a8 && a2);
   /* M2 那条先排进计划 */
-  const s2 = tp(JM, { op: 'reply', id: a2.id, reply: '排', plan: { ...slot(planOf(PD, 'Ann')!, 6) } })!.planId!;
+  const s2 = tp(LEE, { op: 'reply', id: a2.id, reply: '排', plan: { ...slot(planOf(PD, 'Ann')!, 6) } })!.planId!;
   /* Ann、Ben 的 M8、M2 都过关(定稿时模块已经开给他们) */
   for (const who of ['Ann', 'Ben']) for (const mod of ['M8', 'M2']) assert.equal(status(() => run(JM, { op: 'modCheck', user: who, mod, result: 'pass', basis: '在项目上做到了' })), 200, `${who} ${mod}`);
   for (const who of ['Ann', 'Ben']) for (const mod of ['M8', 'M2']) assert.equal(viewOf(d, who, NOW).exit?.mods.find((m) => m.id === mod)?.state, 'passed', `${who} ${mod}`);
@@ -456,7 +461,7 @@ test('验收 ⑨:深圳那一块排计划时能选模块和教材;没有系统�
   assert.equal(count("tp_requests WHERE auto = 1 AND block = 'sz'"), 0);
   for (const who of ROSTER) assert.equal(teamCells(who).filter((c) => c.ref === String(id)).length, 0, who);
   assert.ok(KB.linksOf(d, PD as never, DOC, NOW).used.some((u) => u.kind === 'team' && (u as { id: number }).id === id), '「用在」里两块的场次都算');
-  assert.equal(status(() => tp(JM, { op: 'planAdd', block: 'sz', ...pl, content: 'x', audience: ['model'] })), 403, '新加坡的负责人在深圳那一块不能排');
+  assert.equal(status(() => tp(LEE, { op: 'planAdd', block: 'sz', ...pl, content: 'x', audience: ['model'] })), 403, '新加坡的负责人在深圳那一块不能排');
   /* 不选也行(选填) */
   const id2 = tp(FW, { op: 'planAdd', block: 'sz', ...pl, content: '后期调色', audience: ['*'] })!.id!;
   assert.deepEqual([sesOf(id2).mods, sesOf(id2).docs], [[], []]);

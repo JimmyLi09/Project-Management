@@ -484,9 +484,10 @@ test('验收 ⑨:PD 手动关掉一条补训 —— 不写原因不能关;带教
   assert.equal(fx(BEA).mine.find((x) => x.id === F4)!.status, 'closed', '本人看得到是关掉的,和原因');
 });
 
-test('验收 ⑧:「评估与补训」—— 9 行;PD 改一行、停用一行,之后新的没过按改后的来;JM 只读;Alice 没有这个页签', () => {
-  assert.deepEqual([fx(PD).tab, fx(FW).tab, fx(JM).tab, fx(SKYE).tab, fx(ALICE).tab, fx(REX).tab, fx(CANDY).tab], [true, true, true, true, false, false, false]);
-  assert.equal(fx(JM).map!.length, 9); assert.equal(fx(ALICE).map, null); assert.equal(fx(REX).map, null);
+test('验收 ⑧:「评估与补训」—— 9 行;PD 改一行、停用一行,之后新的没过按改后的来;REQ-101:这一页只有 PD / BD(以前带教人只读),JM、Alice 没有这个页签', () => {
+  /* REQ-101 以前:带教人(JM、Skye)有这个页签、只读,对应表也发给他们。现在页签和对应表都只给 PD / BD */
+  assert.deepEqual([fx(PD).tab, fx(FW).tab, fx(JM).tab, fx(SKYE).tab, fx(ALICE).tab, fx(REX).tab, fx(CANDY).tab], [true, true, false, false, false, false, false]);
+  assert.equal(fx(PD).map!.length, 9); assert.equal(fx(JM).map, null, '带教人拿不到对应表'); assert.equal(fx(SKYE).map, null); assert.equal(fx(ALICE).map, null); assert.equal(fx(REX).map, null);
   const row = { id: 'G8', on: 'rubric', rubric: 'behav', item: 3, zh: '用五问补交两份 Decision Paper', en: 'Hand in two Decision Papers written with the five questions', mods: ['M5'], recheck: 'next' };
   for (const me of [JM, SKYE, ALICE, CANDY]) {
     assert.equal(status(() => run(me, { op: 'fixRowSave', row })), 403, me.name);
@@ -498,7 +499,7 @@ test('验收 ⑧:「评估与补训」—— 9 行;PD 改一行、停用一行,�
   assert.equal(status(() => run(PD, { op: 'fixRowSave', row })), 200);
   assert.equal(status(() => run(PD, { op: 'fixRowOff', id: 'G9' })), 200);
   assert.equal(status(() => run(PD, { op: 'fixRowOff', id: 'nope' })), 400);
-  const m = fx(JM).map!;
+  const m = fx(FW).map!;
   assert.deepEqual([m.length, m.find((r) => r.id === 'G8')!.zh, m.find((r) => r.id === 'G8')!.mods, m.find((r) => r.id === 'G9')!.off], [9, '用五问补交两份 Decision Paper', ['M5'], true]);
   /* 新加一行:讲解「应对提问」(原来是兜底) */
   const id = (run(FW, { op: 'fixRowSave', row: { on: 'rubric', rubric: 'present', item: 2, zh: '找带教人做 3 轮「如果…怎么办」问答', en: 'Do three rounds of “what if…” Q&A with your mentor', mods: [], recheck: 'rescore' } }).result as { id: string }).id;

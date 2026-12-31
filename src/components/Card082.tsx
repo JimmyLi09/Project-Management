@@ -10,6 +10,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useStore } from './store';
 import { useLang } from '@/lib/i18n';
+import { isFull } from '@/lib/permissions';
 import { bizLabel } from '@/lib/train';
 import { DEFAULT_CARD_RULES, SCORE_TEXT_MAX, cardText, drawTitle, scoreLine, scoreText, type Card, type CardRules, type Draw } from '@/lib/card082';
 
@@ -18,30 +19,34 @@ export interface CardData {
   me: { name: string; admin: boolean; edit: boolean };
   rules: CardRules; week: string; now: number;
   cards: Card[]; people: CardPerson[]; mine: Draw[];
+  /* REQ-101:带教人拿到的 cards 只有本周抽到的那几张 —— 库里有没有能抽的卡、以前抽过的卡的标题另外给 */
+  hasCards?: boolean; seen?: Record<string, { situation: string; situationEn: string }>;
 }
 export type CardActFn = (body: Record<string, unknown>) => Promise<{ ok: true } | { ok: false; error: string }>;
 
-export function useCards() {
+/* scope:'lib' = 整个卡片库(只有 PD / BD;「情境卡」页签、规则设置);'draw' = 每周带教里的「抽一题」(带教人、PD / BD)。REQ-101 */
+export function useCards(scope: 'lib' | 'draw' = 'lib') {
   const [data, setData] = useState<CardData | null>(null);
   const [err, setErr] = useState('');
+  const url = scope === 'draw' ? '/api/coach-cards?scope=draw' : '/api/coach-cards';
   const load = useCallback(async () => {
     try {
-      const r = await fetch('/api/coach-cards');
+      const r = await fetch(url);
       const j = await r.json().catch(() => ({}));
       if (!r.ok) { setErr(j.error || 'error'); return; }
       setData(j as CardData);
     } catch { setErr('error'); }
-  }, []);
+  }, [url]);
   useEffect(() => { load(); }, [load]);
   const act: CardActFn = useCallback(async (body) => {
     try {
-      const r = await fetch('/api/coach-cards', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) return { ok: false, error: j.error || `HTTP ${r.status}` };
       setData(j as CardData);
       return { ok: true };
     } catch (e) { return { ok: false, error: (e as Error).message }; }
-  }, []);
+  }, [url]);
   return { data, err, act, reload: load };
 }
 
@@ -79,7 +84,7 @@ export function DrawBox({ data, act, user, onScored }: { data: CardData; act: Ca
   useEffect(() => { setOpen(false); }, [dr?.id]);
   if (!p) return null;
   const card = dr ? data.cards.find((c) => c.id === dr.card) || null : null;
-  const hasCards = data.cards.some((c) => c.active);
+  const hasCards = data.hasCards ?? data.cards.some((c) => c.active);
   async function go() {
     setBusy(true);
     const r = await act({ op: 'draw', user });
@@ -127,7 +132,7 @@ export function DrawBox({ data, act, user, onScored }: { data: CardData; act: Ca
 }
 
 /* 历史记录里的卡片标题(按界面语言;卡片改过字 / 没有英文时照原样) */
-export const titleOf = (data: CardData | null, cardId: string, title: string, lang: 'zh' | 'en') => drawTitle(title, data?.cards.find((c) => c.id === cardId), lang);
+export const titleOf = (data: CardData | null, cardId: string, title: string, lang: 'zh' | 'en') => drawTitle(title, data?.cards.find((c) => c.id === cardId) || data?.seen?.[cardId], lang);
 
 /* ── 规则设置:0 – 3 分的说明 ── */
 export function CardRulesPanel() {
@@ -172,7 +177,7 @@ export function CardRulesPanel() {
 export function CardsLink() {
   const { me, setView } = useStore();
   const { t } = useLang();
-  if (!(me.role === 'pm' || me.role === 'director' || me.role === 'bd')) return null;
+  if (!isFull(me)) return null;   // REQ-101:卡片库只有 PD / BD(以前 PM 也有这个入口)
   return (
     <button data-testid="kb-cards-link" onClick={() => setView({ name: 'training', sub: 'cards' })}
       style={{ display: 'flex', gap: 10, alignItems: 'center', width: '100%', textAlign: 'left', padding: '10px 18px', borderTop: '1px solid var(--row-line)', background: '#fdf8ee', fontSize: 13 }}>

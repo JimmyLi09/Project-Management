@@ -288,8 +288,11 @@ export function StageSide({ b, user, biz, sid, onOpened }: { b: Bundle; user: st
         {s.mods.length ? s.mods.map((id) => {
           const wk = inPlan.get(id);
           return (
-            <button key={id} className="chip" data-testid="stage-side-mod" data-id={id} data-plan={wk != null ? '1' : '0'} title={t('到模块库看这个模块', 'Open this module in the module library')}
-              onClick={() => setView({ name: 'training', sub: `mods:${id}` })} style={wk != null ? { borderColor: 'var(--navy900)', background: '#eef3fa', fontWeight: 600 } : undefined}>
+            /* REQ-101:模块库只有 PD / BD —— 别人这里只是一个名字,点了不跳(自己要修的模块在「管理模块」那一块打开) */
+            <button key={id} className="chip" data-testid="stage-side-mod" data-id={id} data-plan={wk != null ? '1' : '0'} data-link={b.me.admin ? '1' : '0'} disabled={!b.me.admin}
+              title={b.me.admin ? t('到模块库看这个模块', 'Open this module in the module library') : undefined}
+              onClick={b.me.admin ? () => setView({ name: 'training', sub: `mods:${id}` }) : undefined}
+              style={{ ...(wk != null ? { borderColor: 'var(--navy900)', background: '#eef3fa', fontWeight: 600 } : {}), ...(b.me.admin ? {} : { cursor: 'default', opacity: 1 }) }}>
               {modLabel(b, id, lang)}{wk != null ? <span style={{ marginLeft: 6, fontSize: 11, color: '#2F6FB0' }}>{mine ? t(`在你的计划里 · 第 ${wk} 周`, `in your plan · week ${wk}`) : t(`在计划里 · 第 ${wk} 周`, `in the plan · week ${wk}`)}</span> : null}
             </button>
           );
