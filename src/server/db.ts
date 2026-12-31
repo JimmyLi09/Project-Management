@@ -32,6 +32,7 @@ import { ensure091, migrate091, rename091 } from './mods091';
 import { ensure092, rename092 } from './plan092';
 import { ensure093, rename093 } from './place093';
 import { ensure095, rename095 } from './fix095';
+import { ensure100, rename100 } from './notice100';
 import { ensure097, rename097 } from './kb097store';
 import { ensure098, rename098 } from './kpi098store';
 import { DEFAULT_MODULES } from '@/lib/train068cfg';
@@ -1127,6 +1128,7 @@ function migrateSchema(d: Database.Database) {
   ensure095(d);   // REQ-095:管理行为评分、补训项、补训提醒(只加 3 张表)
   ensure097(d);   // REQ-097:kb_reads 加 2 个字段(版本、最近打开时间)、情境卡加 1 个字段(挂的文档)、提醒重读一张表。只加
   ensure098(d);   // REQ-098:建议补训点过的结果、改进项多出来的(对应模块、改善了没有)。只加 2 张表
+  ensure100(d, Date.now());   // REQ-100:管理案例题「已打分」本人看过没有(只加 1 张小表)+ 记这个功能上线的时间
   /* REQ-037: KPI 规则。和积分规则同一套做法 —— 只增不改,带生效日。 */
   d.exec(`CREATE TABLE IF NOT EXISTS kpi_rules (
     version INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1812,6 +1814,7 @@ function propagateRename(oldName: string, newName: string) {
     rename092(d, oldName, newName);   // REQ-092:个人计划的本人、谁建的 / 定稿 / 结束、每一项和每条改动记录的人
     rename093(d, oldName, newName);   // REQ-093:摸底成绩、案例题作答(本人、谁打的分)、跳过记录、在职测评
     rename095(d, oldName, newName);   // REQ-095:管理行为评分(本人、谁打的)、补训项(本人、谁评的 / 确认 / 关掉)、提醒、评分人名单
+    rename100(d, oldName, newName);   // REQ-100:「已打分」看过的记录
     rename097(d, oldName, newName);   // REQ-097:提醒重读(发给谁、谁改的)
     rename098(d, oldName, newName);   // REQ-098:建议补训(谁、谁点的)、改进项多出来的(谁、谁选的)
     const cr = d.prepare("SELECT value FROM tr_config WHERE key = 'courses'").get() as { value: string } | undefined;

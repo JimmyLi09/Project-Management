@@ -4,6 +4,7 @@
    · KPI 这一块:PD / BD 都看得到;本人(PM)和他的带教人要「PM 看自己的」开关开着(REQ-070 原有的开关,同一个)。
      季度评估结果仍然只给 PD / BD(REQ-070 原有的规则,这一条没有放宽)。
    · 晋级条件:用平台现有的晋级条件核对(lib/train.ts 的 Promo),每一条后面写「现在怎么样」。 */
+import { todos100, type N100 } from './notice100';
 import type { Reread } from './kb097';
 import type { Improve, KpiSug } from './kpi098';
 import type { BandState } from './kpi';
@@ -124,7 +125,7 @@ export interface ProfileData {
 }
 
 /* ── PD 要处理的(只有 PD / BD 看到;没有的不显示) ── */
-export type TodoKey = 'place' | 'bank' | 'level' | 'mentor' | 'draft' | 'teamreq' | 'behav';
+export type TodoKey = 'place' | 'bank' | 'level' | 'mentor' | 'draft' | 'teamreq' | 'behav' | 'mcase' | 'mresult';
 export interface TodoIn {
   placing: string[];        // 等定级的人
   quizEmpty: number;        // 还没有题的测验
@@ -135,11 +136,14 @@ export interface TodoIn {
   teamOpen: number;         // 等回复的团队培训要求
   behavDue: string[];       // 本季度还没打管理行为分的人
   quarter: string;          // 2026 Q4
+  notice?: N100 | null;     // REQ-100:管理案例题等我打分的、等我填结果的
 }
 export interface TodoItem { key: TodoKey; zh: string; en: string; n: number; go: { name: 'training' | 'profile' | 'teamtrain'; sub?: string } }
 const list = (a: string[], lang: 'zh' | 'en') => a.join(lang === 'zh' ? '、' : ', ');
 export function pdTodos(i: TodoIn): TodoItem[] {
   const out: TodoItem[] = [];
+  /* REQ-100:管理案例题待打分、管理测评结果待填 —— 排在最前面;点了到那个人的成长档案并打开打分面板 / 结果那一步 */
+  for (const x of todos100(i.notice)) out.push({ key: x.key, n: x.n, zh: x.zh, en: x.en, go: { name: 'profile', sub: x.sub } });
   if (i.placing.length) out.push({ key: 'place', n: i.placing.length, zh: `等定级 ${i.placing.length} 人:${list(i.placing, 'zh')}`, en: `Waiting for placement (${i.placing.length}): ${list(i.placing, 'en')}`, go: { name: 'training', sub: 'place' } });
   if (i.quizEmpty > 0) out.push({ key: 'bank', n: i.quizEmpty,
     zh: i.quizEmpty >= i.quizAll ? `题库还是空的(${i.quizAll} 个测验都没有题)` : `${i.quizEmpty} 个测验还没有题`,

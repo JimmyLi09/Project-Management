@@ -169,7 +169,8 @@ test('月份:项目交付日的月份;没有就取业务交付日里最晚的;�
   const spans = L.monthSpans(zh.rows);
   assert.equal(spans.reduce((n, [, c]) => n + c, 0), zh.rows.length);
   for (const [i, n] of spans) for (let k = i; k < i + n; k++) assert.equal(zh.rows[k].monthKey, zh.rows[i].monthKey);
-  assert.ok(spans.some(([i, n]) => n === 2 && new Set([zh.rows[i].pid, zh.rows[i + 1].pid]).has(E.id)), 'E、F 同一个交付日 → 合并成一格');
+  /* E、F 同一个交付日 → 在同一格里、而且挨着。(原来写的是「这一格正好 2 行」:D 的交付日是 -35 天,月底跑测试时会和 E、F(-60 天)落在同一个月,那一格是 3 行) */
+  assert.ok(spans.some(([i, n]) => { const ids = zh.rows.slice(i, i + n).map((r) => r.pid); const e = ids.indexOf(E.id), f = ids.indexOf(F.id); return e >= 0 && f >= 0 && Math.abs(e - f) === 1; }), 'E、F 同一个交付日 → 合并成一格');
   /* 同一个月按交付日 */
   for (const [i, n] of spans) for (let k = i + 1; k < i + n; k++) assert.ok(zh.rows[k - 1].day <= zh.rows[k].day);
 });
