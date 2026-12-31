@@ -46,7 +46,6 @@ export function PersonStages({ b, person, onData }: { b: Bundle; person: PersonV
     </div>
   )) : null);
   if (person.line === 'eng') {
-    const mods = (person.exit?.mods || []).filter((m) => m.on);
     /* REQ-108:关 E0 里 PD 勾选多出来的那两步(kind = 'eng');PD 另外勾选的 PM 内容(PM 的关在里面点开看、签核) */
     const e0 = (b.place?.rows || []).find((x) => x.kind === 'eng' && x.user === person.user) || null;
     return (
@@ -58,7 +57,8 @@ export function PersonStages({ b, person, onData }: { b: Bundle; person: PersonV
           renderStage={(s) => <><StageDetail v={person} s={s} b={b} readOnly onData={onData} />{signRows(s)}</>}
           exit={person.exit && person.picks?.rows.some((r) => r.kind === 'exit') ? <ExitPanel v={person} b={b} mentor run={run} onData={onData} picked /> : undefined} />
         <ExtraBlock b={b} user={person.user} onData={onData} />
-        {mods.length > 0 && <PersonMods user={person.user} mods={person.exit?.mods || []} tasks={person.exit?.modules || []} b={b} mentor run={run} />}
+        {/* 一项模块都没勾的时候也留着:要给某一个工程师单独加,在这里「开模块」(文档 2.1) */}
+        <PersonMods user={person.user} mods={person.exit?.mods || []} tasks={person.exit?.modules || []} b={b} mentor run={run} eng />
       </>
     );
   }

@@ -129,7 +129,7 @@ function ctx095(d: Database.Database, me: Me, cfg: TrainConfig, now: number, vie
     me, cfg, canReview: (w) => canReview(me, w),
     roster: () => live().map((u) => {
       const v = vw(u.name);
-      return { name: u.name, level: !!u.pmLevel, novice: v.exit?.status === 'novice', at32: v.stages.some((st) => st.sid === 's4' && st.status !== 'locked') || (behavPick && engAll.has(u.name)), mentor: u.mentor || '', eng: eng105.has(u.name) };
+      return { name: u.name, level: !!u.pmLevel, novice: v.exit?.status === 'novice', at32: v.stages.some((st) => st.sid === 's4' && st.status !== 'locked') || (behavPick && engAll.has(u.name)), mentor: u.mentor || '', eng: eng105.has(u.name), engLine: engAll.has(u.name) };
     }),
     inRoster: (w) => live().some((u) => u.name === w),
     isEng: (w) => eng105.has(w),

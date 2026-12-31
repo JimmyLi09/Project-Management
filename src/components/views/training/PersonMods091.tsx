@@ -61,8 +61,9 @@ export function CheckForm({ onSubmit, onCancel }: { onSubmit: (result: 'pass' | 
   );
 }
 
-export function PersonMods({ user, mods, tasks, b, mentor, run, title }: {
-  user: string; mods: ModView[]; tasks: ExitView['modules']; b: Bundle; mentor?: boolean; run: Run; title?: string;
+/* eng = 工程师线上的人(REQ-108):模块是 PD 勾选开给所有工程师的、或者单独开给他的;PM 的「出关考核前提」那一套不适用 */
+export function PersonMods({ user, mods, tasks, b, mentor, run, title, eng }: {
+  user: string; mods: ModView[]; tasks: ExitView['modules']; b: Bundle; mentor?: boolean; run: Run; title?: string; eng?: boolean;
 }) {
   const { lang, t } = useLang();
   const [checking, setChecking] = useState<string | null>(null);
@@ -81,8 +82,11 @@ export function PersonMods({ user, mods, tasks, b, mentor, run, title }: {
       <div className="panel-head" style={{ flexWrap: 'wrap', gap: 8, justifyContent: 'flex-start' }}>
         <span className="panel-title">{title || t('管理模块', 'Management modules')}</span>
         <span style={{ fontSize: 11.5, color: 'var(--text2)' }}>
-          {t('每个模块做出一样东西,带教人或 PD / BD 对照「过关标准」做过关检查(要写依据);带实操任务的(M3、M5、M7)还要评分通过。M0、M3、M5、M7 是出关考核的前提,别的模块不卡任何关卡。',
-            'Each module produces one deliverable; the mentor or PD / BD checks it against the pass standard (with evidence). Modules with a practical task (M3, M5, M7) also need a passing score. M0, M3, M5 and M7 are exit-assessment prerequisites; the other modules gate nothing.')}
+          {eng
+            ? t('每个模块做出一样东西,带教人或 PD / BD 对照「过关标准」做过关检查(要写依据);带实操任务的(M3、M5、M7)还要评分通过 —— 和 PM 做的时候一样。这些模块不挡工程师自己的关卡和转正。',
+              'Each module produces one deliverable; the mentor or PD / BD checks it against the pass standard (with evidence). Modules with a practical task (M3, M5, M7) also need a passing score — the same as for PMs. These modules never block the engineer’s own stages or confirmation.')
+            : t('每个模块做出一样东西,带教人或 PD / BD 对照「过关标准」做过关检查(要写依据);带实操任务的(M3、M5、M7)还要评分通过。M0、M3、M5、M7 是出关考核的前提,别的模块不卡任何关卡。',
+              'Each module produces one deliverable; the mentor or PD / BD checks it against the pass standard (with evidence). Modules with a practical task (M3, M5, M7) also need a passing score. M0, M3, M5 and M7 are exit-assessment prerequisites; the other modules gate nothing.')}
         </span>
       </div>
       {!on.length && <div style={{ padding: '12px 18px', fontSize: 12.5, color: 'var(--text2)', borderTop: '1px solid var(--row-line)' }} data-testid="person-mods-empty">{t('还没有给这个人开管理模块。', 'No management module has been opened for this person yet.')}</div>}
@@ -90,7 +94,7 @@ export function PersonMods({ user, mods, tasks, b, mentor, run, title }: {
         const def = defOf(m.id);
         const [txt, color, bg] = modLabel(m, t);
         /* 不在新人期、也没人给他开:只是升级前的实操任务记录,不要求补做 */
-        const legacy = !m.required && !m.opened && !m.history.length;
+        const legacy = !m.required && !m.opened && !m.history.length && !m.picked;
         const task = m.task ? tasks.find((x) => x.id === m.task) : undefined;
         const tdef = m.task ? b.config.modules.find((x) => x.id === m.task) : undefined;
         const key = tdef ? L(tdef.keyZh, tdef.keyEn) : '';
@@ -101,7 +105,7 @@ export function PersonMods({ user, mods, tasks, b, mentor, run, title }: {
             <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
               <span className="badge tnum" style={{ background: 'var(--navy900)', color: '#fff', fontWeight: 700 }}>{m.id}</span>
               <b style={{ fontSize: 13.5, color: 'var(--navy900)' }}>{L(m.zh, m.en)}</b>
-              {m.core && <span className="badge" style={{ background: '#e6eef8', color: '#2F6FB0' }} data-testid="mod-core">{t('出关考核前提', 'Exit prerequisite')}</span>}
+              {m.core && !eng && <span className="badge" style={{ background: '#e6eef8', color: '#2F6FB0' }} data-testid="mod-core">{t('出关考核前提', 'Exit prerequisite')}</span>}
               {m.off && <span className="badge" style={{ background: '#f1efea', color: GREY }}>{t('已停用', 'Switched off')}</span>}
               <div style={{ flex: 1 }} />
               <span className="badge" data-testid="mod-state" style={{ background: bg, color, fontWeight: 700 }}>{m.state === 'passed' ? '✓ ' : ''}{txt}</span>
@@ -117,6 +121,7 @@ export function PersonMods({ user, mods, tasks, b, mentor, run, title }: {
               </div>
             )}
             {legacy && <div style={{ fontSize: 11.5, color: 'var(--text2)', marginTop: 2 }} data-testid="mod-legacy">{t('这是升级前的实操任务记录(原来的必修模块)。不在新人期,不要求补做过关检查。', 'This is a practical-task record from before the upgrade (a former compulsory module). Past the induction, no check is required.')}</div>}
+            {m.picked && !m.opened && <div style={{ fontSize: 11.5, color: 'var(--text2)', marginTop: 2 }} data-testid="mod-picked">{t('PD / BD 在勾选表里开给每个工程师的。', 'Opened for every engineer by PD / BD in the pick table.')}</div>}
             {m.opened && !m.required && <div style={{ fontSize: 11.5, color: 'var(--text2)', marginTop: 2 }} data-testid="mod-opened">{t(`${m.opened.by} 在 ${fmtDay(m.opened.at)} 开的`, `Opened by ${m.opened.by} on ${fmtDay(m.opened.at)}`)}</div>}
 
             {/* 两样:过关检查、实操任务 */}

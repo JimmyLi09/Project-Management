@@ -72,6 +72,29 @@ export function PickTable108({ b, onData }: { b: Bundle; onData: (b: Bundle) => 
           <button className="btn-line sm" onClick={() => setAsk(false)}>{t('取消', 'Cancel')}</button>
         </div>
       )}
+      {log && (
+        <div style={{ borderTop: '1px solid var(--row-line)' }} data-testid="pick-log" data-n={p.log.length}>
+          {p.log.length === 0
+            ? <div style={{ padding: '12px 18px', ...hint }}>{t('还没有改过。', 'No changes yet.')}</div>
+            : (
+              <div style={{ overflowX: 'auto' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                  <thead><tr><th style={th}>{t('哪天', 'Date')}</th><th style={th}>{t('谁', 'Who')}</th><th style={th}>{t('哪一项', 'Item')}</th><th style={th}>{t('开还是关', 'On / off')}</th></tr></thead>
+                  <tbody>
+                    {p.log.map((x) => (
+                      <tr key={x.id} data-testid="pick-log-row" data-key={x.key} data-on={x.on ? '1' : '0'}>
+                        <td style={{ ...td, whiteSpace: 'nowrap' }}>{fmtDay(x.at)}</td>
+                        <td style={{ ...td, whiteSpace: 'nowrap' }}>{x.by}</td>
+                        <td style={td}>{L(x.zh, x.en)}</td>
+                        <td style={{ ...td, color: x.on ? '#0f6a48' : '#98342b', fontWeight: 600, whiteSpace: 'nowrap' }}>{x.on ? t('开', 'On') : t('关', 'Off')}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+        </div>
+      )}
       {PICK_GROUPS.map((g) => {
         const items = p.items.filter((x) => x.group === g.key);
         if (!items.length) return null;
@@ -95,29 +118,6 @@ export function PickTable108({ b, onData }: { b: Bundle; onData: (b: Bundle) => 
           </div>
         );
       })}
-      {log && (
-        <div style={{ borderTop: '1px solid var(--row-line)' }} data-testid="pick-log" data-n={p.log.length}>
-          {p.log.length === 0
-            ? <div style={{ padding: '12px 18px', ...hint }}>{t('还没有改过。', 'No changes yet.')}</div>
-            : (
-              <div style={{ overflowX: 'auto' }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-                  <thead><tr><th style={th}>{t('哪天', 'Date')}</th><th style={th}>{t('谁', 'Who')}</th><th style={th}>{t('哪一项', 'Item')}</th><th style={th}>{t('开还是关', 'On / off')}</th></tr></thead>
-                  <tbody>
-                    {p.log.map((x) => (
-                      <tr key={x.id} data-testid="pick-log-row" data-key={x.key} data-on={x.on ? '1' : '0'}>
-                        <td style={{ ...td, whiteSpace: 'nowrap' }}>{fmtDay(x.at)}</td>
-                        <td style={td}>{x.by}</td>
-                        <td style={td}>{L(x.zh, x.en)}</td>
-                        <td style={{ ...td, color: x.on ? '#0f6a48' : '#98342b', fontWeight: 600, whiteSpace: 'nowrap' }}>{x.on ? t('开', 'On') : t('关', 'Off')}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-        </div>
-      )}
     </div>
   );
 }

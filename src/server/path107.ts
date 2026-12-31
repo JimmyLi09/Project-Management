@@ -117,8 +117,9 @@ export function shape107(d: Db, v: PersonView, now: number, pk?: Picked108): Per
   const e0 = pk ? pk.e0(!eng || !eng.live || !!eng.place) : null;
   const picks = (xv: PersonView['exit']) => (pk && e0 ? { picks: { rows: pickRows(pk.items, on, { stages, exit: xv }, e0), e0 } } : {});
   if (!x) return { ...v, line: 'eng', stages, tracks: [], rotation: [], eng, ...picks(undefined) };
+  /* 没勾、也没有单独开给他(REQ-091「开模块」)的模块:不显示、不要求 —— 做过的记录不删,在成长档案的「评估记录」里(文档 2.3) */
   const mods = x.mods.map((m) => (on.has(pickMod(m.id)) && !m.off ? { ...m, required: false, on: true, picked: true }
-    : m.required && !m.opened && !m.history.length ? { ...m, required: false, on: false } : { ...m, required: false }));
+    : !m.opened ? { ...m, required: false, on: false } : { ...m, required: false }));
   const tasks = new Set(mods.filter((m) => m.on && m.task).map((m) => m.task));
   let { weeks, due, overdueDays } = x;
   if (!x.byPlan && eng?.place && v.noviceStart != null) {

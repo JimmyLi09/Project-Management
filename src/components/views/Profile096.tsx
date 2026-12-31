@@ -65,7 +65,7 @@ function EngAssessList({ list }: { list: EngAssess[] }) {
                     <td style={cell}>
                       <span className="badge" style={{ background: SRC[x.src][2], color: SRC[x.src][3], marginRight: 6 }}>{lang === 'zh' ? SRC[x.src][0] : SRC[x.src][1]}</span>
                       {lang === 'zh' ? x.zh : x.en || x.zh}
-                      {x.off && <span className="badge" style={{ background: '#f1efea', color: '#5b564c', marginLeft: 6 }} data-testid="pf-eng-assess-off">{t('已取消勾选', 'No longer ticked')}</span>}
+                      {x.off && <span className="badge" style={{ background: '#f1efea', color: '#5b564c', marginLeft: 6 }} data-testid="pf-eng-assess-off">{t('现在没勾选', 'Not ticked now')}</span>}
                       {x.note && <div style={{ fontSize: 12, color: 'var(--text2)', marginTop: 2 }}>{x.note}</div>}
                     </td>
                     <td style={{ ...cell, color: TONE[x.tone], fontWeight: 600 }}>{lang === 'zh' ? x.resZh : x.resEn || x.resZh}</td>
@@ -302,7 +302,7 @@ export default function ProfileView() {
   const engSide = L.side === 'eng';
   const picked = engSide && person?.line === 'eng' ? person.picks?.rows || [] : [];
   const showTeam = !engSide || !!p.engPicks?.team || p.team.todo.length > 0 || p.team.done.length > 0;
-  /* 管理行为:关着的时候这一段不显示(已打的分在「评估记录」的表里,标「已取消勾选」);补训是另一回事 —— 有补训就照样显示 */
+  /* 管理行为:关着的时候这一段不显示(已打的分在「评估记录」的表里,标「现在没勾选」);补训是另一回事 —— 有补训就照样显示 */
   const fixSeen = self ? !!b.fix && b.fix.mine.length > 0 : !!b.fix && (b.fix.people[user] || []).length > 0;
   const showBehav = !engSide || !!p.engPicks?.behav || fixSeen;
   const blocks = PROFILE_BLOCKS.filter((x) => (x.id !== 'kpi' || p.kpi) && (x.id !== 'place' || hasPlace) && (x.id !== 'team' || showTeam))

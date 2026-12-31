@@ -205,7 +205,7 @@ export function ackFix(d: Db, me: string, id: number | null, now: number) {
 }
 
 /* ── 页面数据 ── */
-export interface RosterRow { name: string; level: boolean; novice: boolean; at32: boolean; mentor: string; eng?: boolean }   // eng:REQ-105 职位级别在工程师线上
+export interface RosterRow { name: string; level: boolean; novice: boolean; at32: boolean; mentor: string; eng?: boolean; engLine?: boolean }   // eng:REQ-105 职位级别在工程师线上、不进打分名单;engLine:REQ-108 在工程师线上(勾了「管理行为」时照常进名单,名单里标出来)
 export interface Ctx095 {
   me: { name: string; admin: boolean; mentees: string[] };
   cfg: TrainConfig;
@@ -238,7 +238,7 @@ export function bundle095(d: Db, c: Ctx095, o: { reviewable: string[]; now: numb
       scorers: c.me.admin ? cfg.scorers : [],
       can: mayScore.map((p) => p.name),
       /* 本季度还没打的人:有职位级别、在培训名单里;新人到了关 3-2 才开始 */
-      due: mayScore.filter((p) => p.level && (!p.novice || p.at32) && !(scores[p.name] || []).some((x) => x.quarter === q)).map((p) => ({ user: p.name, mentor: p.mentor, novice: p.novice })),
+      due: mayScore.filter((p) => p.level && (!p.novice || p.at32) && !(scores[p.name] || []).some((x) => x.quarter === q)).map((p) => ({ user: p.name, mentor: p.mentor, novice: p.novice, ...(p.engLine ? { eng: true } : {}) })),
       mine: scores[me] || [],
       people: Object.fromEntries(seen.map((n) => [n, scores[n] || []]).filter(([, v]) => (v as BehavScore[]).length)),
     },

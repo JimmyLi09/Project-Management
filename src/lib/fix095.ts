@@ -242,7 +242,7 @@ export interface FixBundle {
     rubric: BehavRubric;
     scorers: string[];                // 评分人名单(只给 PD / BD)
     can: string[];                    // 我能给谁打管理行为分
-    due: { user: string; mentor: string; novice: boolean }[];   // 本季度还没打的人(我能打的)
+    due: { user: string; mentor: string; novice: boolean; eng?: boolean }[];   // 本季度还没打的人(我能打的);eng:REQ-108 工程师线上的人(PD 勾了「管理行为五项评分」才会在这里)
     mine: BehavScore[];               // 我自己的(按季度倒序)
     people: Record<string, BehavScore[]>;   // 我能评估 / 能打分的人的
   };

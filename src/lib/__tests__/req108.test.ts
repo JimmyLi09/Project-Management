@@ -235,6 +235,15 @@ test('验收 ③ · 勾「M6 供应商与交付」→ 每个工程师都多了 M
   const m6 = view('Eric').exit!.mods.find((m) => m.id === 'M6')!;
   assert.deepEqual([m6.state, m6.history.length, m6.picked], ['passed', 2, undefined], '通过的记录一条没少');
   assert.equal(count('tr_mod_check', "WHERE user = 'Eric' AND mod = 'M6'"), 2);
+  /* 「消失」:通过过的也不再列在他的管理模块里(on = false),只留在评估记录里;待我评估里也不会再有 */
+  assert.equal(m6.on, false, '去掉以后不再显示');
+  assert.deepEqual(bun(ERIC).myMods.map((m) => m.id), ['M0']);
+  /* 只想给某一个人加:REQ-091 的「开模块」—— 只有他有,不是勾选表开的;还没开始做可以取消 */
+  ok(PD, { op: 'modOpen', user: 'Kevin', mod: 'M3' });
+  assert.deepEqual(bun(KEVIN).myMods.map((m) => [m.id, !!m.picked, !!m.opened]), [['M0', true, false], ['M3', false, true]]);
+  assert.equal(view('Eric').exit!.mods.find((m) => m.id === 'M3')!.on, false, '别的工程师没有');
+  ok(PD, { op: 'modClose', user: 'Kevin', mod: 'M3' });
+  assert.deepEqual(bun(KEVIN).myMods.map((m) => m.id), ['M0']);
   set('mod.M6', true);
   assert.deepEqual(rows('Eric')[2], ['mod.M6', 'passed'], '再勾上:之前做过的算数');
   set('mod.M6', false);
@@ -294,6 +303,8 @@ test('验收 ④ · 勾「管理行为五项评分」→ 工程师进「本季�
   set('behav', true);
   assert.deepEqual(due().filter((n) => ['Eric', 'Kevin'].includes(n)), ['Eric', 'Kevin'], '新人期里的工程师也算(不用等 PM 的关 3-2)');
   assert.ok(bun(PD).fix.behav.can.includes('Eric'));
+  /* 名单里工程师标「工程师线」(不写 PM 的「新人 · 关 3-2」);PM 线的人没有这个标记 */
+  assert.deepEqual(bun(PD).fix.behav.due.filter((x) => x.eng).map((x) => x.user).sort(), ['Eric', 'Kevin']);
   assert.equal(profileFor(d, PD as never, 'Eric', clock).engPicks!.behav, true, '档案里多了「管理行为」这一块');
   ok(PD, { op: 'behavScore', user: 'Eric', scores: [4, 4, 4, 4, 4], comment: '汇报清楚' });
   assert.deepEqual(due().filter((n) => ['Eric', 'Kevin'].includes(n)), ['Kevin']);
@@ -354,7 +365,12 @@ test('验收 ⑤ · 勾「管理案例题」「SOP 基础摸底测验」→ 之�
   /* 去掉勾:做过的记录还在 */
   set('place.case', false); set('place.probe', false);
   assert.deepEqual([count('tr_probe', "WHERE user = 'Kevin'"), count('tr_case_ans', "WHERE user = 'Kevin'")], [1, 1]);
+  /* 去掉:记录一条不删,但关 E0 里不再显示这两步(评估记录里看得到);重新勾上,以前做过的直接算数 */
+  assert.deepEqual(view('Kevin').picks!.e0, { probe: null, case: null });
+  assert.equal((bun(PD).place?.rows || []).some((x) => x.kind === 'eng' && x.user === 'Kevin'), false);
+  set('place.case', true); set('place.probe', true);
   assert.deepEqual(view('Kevin').picks!.e0, { probe: 'done', case: 'done' });
+  set('place.case', false); set('place.probe', false);
   assert.equal(pmPerson('Alice') === aliceBefore, true, 'PM 线的人不变');
 });
 
@@ -488,7 +504,7 @@ test('成长档案 · 工程师版的「评估记录」:工程师关卡的签核
   assert.deepEqual(a.map((x) => x.at), [...a.map((x) => x.at)].sort((m, n) => n - m), '新的在前');
   assert.ok(a.some((x) => x.src === 'pm' && x.zh.startsWith('关 1 · SOP 基础认知') && x.tone === 'ok' && !x.off), '关 1 的评估在');
   assert.ok(a.some((x) => x.src === 'place' || x.src === 'eng'), '工程师自己的关卡(定级 / 签核 / 测验)在');
-  /* 取消勾选关 1:记录保留(标「已取消勾选」);重新勾上:标记没了 */
+  /* 取消勾选关 1:记录保留(标「现在没勾选」);重新勾上:标记没了 */
   set('s1', false);
   const a2 = profileFor(d, PD as never, 'Eric', clock).engAssess!;
   assert.ok(a2.some((x) => x.src === 'pm' && x.zh.startsWith('关 1 · SOP 基础认知') && x.off === true), '取消勾选:记录保留');

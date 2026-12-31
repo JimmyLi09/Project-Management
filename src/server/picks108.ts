@@ -41,16 +41,18 @@ export type PickFlag = 'behav' | 'exit' | 'skill' | 'coach' | 'team' | 'place.pr
 export const pickFlag = (d: Db, key: PickFlag): boolean => hasTable(d, 'tr_config') && parse<Record<string, unknown>>(cfgRow(d), {})?.[key] === true;
 
 /* 关 E0 里 PM 的那两步(SOP 基础摸底测验、管理案例题)这个人有没有、做到哪了。记录就是 REQ-093 那几张表里的(同一份题、同一套打分)。
-   有这一步 = 做过 / 被跳过(换到工程师线以前做的也算),或者这一项勾着、他还没定级。已经定完级的人不受后来勾上的影响(null = 没有这一步) */
+   有这一步 = 这一项勾着,而且他做过 / 被跳过(换到工程师线以前做的也算)、或者还没定级。已经定完级的人不受后来勾上的影响(null = 没有这一步) */
 export function engE0(d: Db, user: string, on: Set<string>, placed: boolean): PickPlace {
   if (!hasTable(d, 'tr_probe') || !hasTable(d, 'tr_case_ans') || !hasTable(d, 'tr_place_skip')) return { probe: null, case: null };
   const skip = new Set((d.prepare('SELECT step FROM tr_place_skip WHERE user = ?').all(user) as { step: string }[]).map((r) => r.step));
   const probed = !!d.prepare('SELECT 1 FROM tr_probe WHERE user = ?').get(user);
   const ans = d.prepare("SELECT submitted_at, scores FROM tr_case_ans WHERE user = ? AND kind = 'entry' ORDER BY id DESC LIMIT 1").get(user) as { submitted_at: number | null; scores: string | null } | undefined;
   const sent = !!ans && ans.submitted_at != null;
+  /* 没勾的那一步不显示(做过 / 跳过的记录不删,在成长档案的「评估记录」里;重新勾上直接算数,文档 2.3)。
+     勾着的:做过 / 跳过 → 照样显示;没做 → 还没定级的要做,已经定完级的不再加 */
   return {
-    probe: probed ? 'done' : skip.has('probe') ? 'skipped' : on.has(PICK_PROBE) && !placed ? 'todo' : null,
-    case: sent && ans!.scores ? 'done' : sent ? 'doing' : skip.has('case') ? 'skipped' : ans ? 'doing' : on.has(PICK_CASE) && !placed ? 'todo' : null,
+    probe: !on.has(PICK_PROBE) ? null : probed ? 'done' : skip.has('probe') ? 'skipped' : !placed ? 'todo' : null,
+    case: !on.has(PICK_CASE) ? null : sent && ans!.scores ? 'done' : sent ? 'doing' : skip.has('case') ? 'skipped' : ans ? 'doing' : !placed ? 'todo' : null,
   };
 }
 
