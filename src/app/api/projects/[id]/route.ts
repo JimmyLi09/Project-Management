@@ -5,7 +5,7 @@ import { deleteProjectUploads } from '@/server/avupload';
 import { appendAudit, commitWorkflowAction, deleteProject, getDb, getEffectiveTemplate, getProject, saveProject, saveProjectCAS } from '@/server/db';
 import { currentUser } from '@/server/session';
 import { canDelete, canSeeProject, identityOf, isFull } from '@/lib/permissions';
-import { applyAction, PermissionError, ValidationError, type ProjectAction } from '@/server/actions';
+import { applyAction, logAddedSince, PermissionError, ValidationError, type ProjectAction } from '@/server/actions';
 import { redactProject } from '@/lib/permRedact';
 import { gateCtx, withCapGaps } from '@/server/assignGate';
 import { currentKpiRules } from '@/server/kpiRules';
@@ -67,7 +67,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
   }
 
   const wfVersionForKey = p.workflowVersion || 1; // capture before the action may bump it (§10 rollback)
-  const logLenBefore = (p.log || []).length;
+  const logTop = p.log?.[0];
   /* REQ-062:派项目限制 + 只提醒的话;REQ-063:修改记录按今天生效的 KPI 规则里的轮次规则算收费 */
   const ctx = {
     tplForSvc: getEffectiveTemplate, gate: gateCtx, warns: [] as string[],
@@ -82,7 +82,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     if (e instanceof ValidationError) return NextResponse.json({ error: e.message }, { status: 400 });
     throw e;
   }
-  const newEntries = (p.log || []).slice(0, Math.max(0, (p.log || []).length - logLenBefore));
+  const newEntries = logAddedSince(p, logTop);
 
   /* Workflow submissions go through the transactional idempotency + CAS commit
      (§4.4/§4.5). Everything else keeps the existing save (which still bumps
