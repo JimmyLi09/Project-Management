@@ -191,9 +191,9 @@ export const biSplit = (text: string): Bi => { const i = text.indexOf(' | '); re
 export const biJoin = (zh: string, en: string) => (!en || en === zh ? zh : `${zh} | ${en}`);
 
 /* 第 N 周还没出关:提醒 PD / BD */
-export interface ProbAlert { user: string; mentor: string; start: number; due: number; days: number; week: number; weeks: number; byPlan: boolean; extendedTo: number | null; checks: ExitCheck[] }   // weeks / byPlan:REQ-092 这个人自己的学习期
+export interface ProbAlert { user: string; mentor: string; start: number; due: number; days: number; week: number; weeks: number; byPlan: boolean; extendedTo: number | null; checks: ExitCheck[]; line?: 'eng' }   // weeks / byPlan:REQ-092 这个人自己的学习期
 export function probAlerts(views: PersonView[]): ProbAlert[] {
   return views.filter((v) => v.exit && v.exit.status === 'novice' && v.exit.overdueDays > 0 && v.noviceStart != null && v.exit.due != null)
-    .map((v) => ({ user: v.user, mentor: v.mentor, start: v.noviceStart as number, due: v.exit!.due as number, days: v.exit!.overdueDays, week: v.exit!.week, weeks: v.exit!.weeks, byPlan: !!v.exit!.byPlan, extendedTo: v.exit!.extendedTo, checks: v.exit!.checks }))
+    .map((v) => ({ user: v.user, mentor: v.mentor, start: v.noviceStart as number, due: v.exit!.due as number, days: v.exit!.overdueDays, week: v.exit!.week, weeks: v.exit!.weeks, byPlan: !!v.exit!.byPlan, extendedTo: v.exit!.extendedTo, checks: v.exit!.checks, ...(v.line === 'eng' ? { line: 'eng' as const } : {}) }))   // REQ-107:工程师(页面上写「还没转正」)
     .sort((a, b) => b.days - a.days);
 }

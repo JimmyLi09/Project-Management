@@ -9,7 +9,8 @@
    带教人 = 能力矩阵里这个人的「带教人」(users.mentor);没有带教人、由 PD / BD 手动加进来的人,提醒发给加他的人。
    权限:看 —— PD / BD、带教人、本人;改 —— PD / BD、带教人;本人只读;其他人接口 403。 */
 import type Database from 'better-sqlite3';
-import { getConfig, getProbation, trainUsers, viewOf, type TUser } from './trainStore';
+import { getConfig, getPositions, getProbation, trainUsers, viewOf, type TUser } from './trainStore';
+import { isEngLevel } from '@/lib/pos085';
 import { readSide } from './ladder094';
 import { asksFor, sideOf, type AskLine } from '@/lib/ladder094';
 import { TrainError, bad, deny } from './trainErr';
@@ -90,6 +91,7 @@ const members = (d: Db) => d.prepare('SELECT user, mode, by, at FROM coach_membe
 const inNovice = (d: Db, u: TUser) => { if (u.noviceStart == null) return false; const p = getProbation(d, u.name); return p?.status !== 'confirmed' && p?.status !== 'ended'; };
 export function coachees(d: Db, users = trainUsers(d)): Coachee[] {
   const ms = new Map(members(d).map((m) => [m.user, m]));
+  const positions = getPositions(d);
   const out: Coachee[] = [];
   for (const u of users) {
     if (u.deleted || u.disabled) continue;
@@ -97,6 +99,8 @@ export function coachees(d: Db, users = trainUsers(d)): Coachee[] {
     const novice = inNovice(d, u);
     if (m?.mode === 'remove') continue;
     if (!novice && m?.mode !== 'add') continue;
+    /* REQ-107:每周带教记录和情境卡是给 PM 的 —— 工程师线上的新人默认不进名单(PD / BD 手动加进来的照旧;以前写的记录都留着) */
+    if (m?.mode !== 'add' && isEngLevel(positions, u.pmLevel)) continue;
     /* 提醒发给谁:带教人;没有带教人的(PD / BD 手动加的),发给加他的人 */
     out.push({ name: u.name, mentor: u.mentor, position: u.position, pmLevel: u.pmLevel, noviceStart: u.noviceStart, novice, manual: !novice, coach: u.mentor || (m?.mode === 'add' ? m.by : '') });
   }

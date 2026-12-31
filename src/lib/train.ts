@@ -3,6 +3,7 @@
    服务端(server/trainStore.ts)把库里的数据读成 TrainData 交给这里算,算好的结果发给页面 ——
    页面不自己判,免得两边口径不一样。单元测试直接测这里。
    REQ-036 的老路径(lib/training.ts)不动,页面上放在「其他培训」。 */
+import type { EngView } from './path107';
 import { KB_BIZ, bizOfSvc, type KbBiz } from './bizMap';
 import { DEFAULT_ASSESSORS, DEFAULT_EXIT, DEFAULT_MODULES, ROTATION_DUE_DAY, SITE_TASKS, type Assessors, type ExitCfg, type TModule } from './train068cfg';
 import { DEFAULT_MODS, type MMod } from './mods091';
@@ -339,6 +340,8 @@ export interface PersonView {
   levels: Record<string, number>;
   stages: StageView[];
   noviceDone: boolean; assistCount: number; independentCount: number;
+  line?: 'eng';           // REQ-107:职位级别在工程师线上 —— PM 的关卡、出关考核不显示(stages 是空的),走 eng 这条路径
+  eng?: EngView | null;   // REQ-107:工程师的成长路径(在工程师线上、有新人期的人才有)
 }
 
 export const stageKeyOf = (track: string, sid: StageId) => (track === 'main' ? sid : `${track}.${sid}`);

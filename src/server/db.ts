@@ -26,6 +26,7 @@ import { ensure076, rename076 } from './weekly076';
 import { ensure080, rename080 } from './coach080';
 import { ensure081, rename081 } from './skill081';
 import { ensure106, rename106 } from './eng106';
+import { ensure107, migrate107, rename107 } from './path107';
 import { ensure082, rename082 } from './card082';
 import { ensure087, rename087 } from './extra087';
 import { migrate090 } from './req090';
@@ -164,6 +165,8 @@ function setupDb(db: Database.Database): Database.Database {
      给工程师线加出厂的晋级条件。放在 setup062 之后(那时培训配置的 promo 才预置好)。不改任何人的职位级别。
      只跑一次,原值留在 meta,报告写到 data/migrations;不加表、不加字段 */
   try { migrate105(db, DATA_DIR, Date.now()); } catch (e) { console.warn('[REQ-105] 职位分两条线的升级没做成(下次启动再试):', e); }
+  /* REQ-107:不改数据,只写一份报告(谁从这次起走工程师路径)。要在 REQ-105 的升级后面:那时才有工程师线 */
+  try { migrate107(db, DATA_DIR, Date.now()); } catch (e) { console.warn('[REQ-107] 工程师路径的升级报告没写成(不影响使用):', e); }
   /* REQ-102:已经交接过、完成包还没批准、Job Record 有内容的项目,把现在的 Job Record 当作「交接时」锁一份(标「上线时补锁」)。
      放在所有项目迁移之后(那时 Job Record 的行才是最终的样子)。只加一个字段、只跑一次,报告写到 data/migrations */
   try { migrate102(db, DATA_DIR, Date.now()); } catch (e) { console.warn('[REQ-102] 交接数量补锁没做成(下次启动再试):', e); }
@@ -1116,6 +1119,7 @@ function migrateSchema(d: Database.Database) {
   /* REQ-081: 能力矩阵的 8 个动作明细 —— 只加 3 张表(动作等级、改动记录、带教人的升级申请);skill_levels / skill_log 不动 */
   ensure081(d);
   ensure106(d);   // REQ-106:工程师能力矩阵的 5 张表(只加表)
+  ensure107(d);   // REQ-107:工程师成长路径的 3 张表(只加表)
   /* REQ-082:情境卡(卡片库 coach_cards、抽题记录 coach_draws;出厂 10 张卡只导一次)。只加表 */
   ensure082(d);
   /* REQ-084:题库用 Excel 上传 —— 只加一张备份表 tr_quiz_bak(每份题库被上传 / 恢复改动之前的题) */
@@ -1829,6 +1833,7 @@ function propagateRename(oldName: string, newName: string) {
     rename080(d, oldName, newName);   // REQ-080:每周带教的记录、随手记、名单、知道了
     rename081(d, oldName, newName);   // REQ-081:动作明细、改动记录、升级申请
     rename106(d, oldName, newName);   // REQ-106:工程师能力矩阵的级别、记录、动作明细、申请
+    rename107(d, oldName, newName);   // REQ-107:工程师成长路径的定级、方向、每一步的记录
     rename082(d, oldName, newName);   // REQ-082:抽题记录、情境卡的修改人
     rename087(d, oldName, newName);   // REQ-087:额外培训内容的本人、谁加的、谁完成的、每次打分的人
     rename091(d, oldName, newName);   // REQ-091:开模块、过关检查、算满足的记录

@@ -28,6 +28,7 @@ import { set100 } from '../Notice100';
 import { MyFix, PersonFix } from './training/Fix095';
 import { AddPersonModal } from './training/Positions085';
 import { EngRow } from './training/EngMatrix106';
+import { pmStepState, type PmHist } from '@/lib/path107';
 import { LvBadge, fmtDay, trainAct, type Bundle } from './training/shared';
 
 const GREEN = '#0f6a48', RED = '#98342b', AMBER = '#a8690b', GREY = '#8A8478';
@@ -44,6 +45,59 @@ function Block({ id, title, hint, children }: { id: string; title: string; hint?
       </div>
       {children}
     </section>
+  );
+}
+
+/* REQ-107 ·「PM 路径上的历史记录」:默认收起;展开 = 每一关每一步当时的状态、最后一条记录(只读) */
+function PmHistBlock({ h }: { h: PmHist }) {
+  const { lang, t } = useLang();
+  const [open, setOpen] = useState(false);
+  const L = (zh: string, en: string) => (lang === 'zh' ? zh : en || zh);
+  const total = h.n.marks + h.n.assess + h.n.passes + h.n.tracks + (h.place ? 1 : 0);
+  return (
+    <div className="panel clip" data-testid="pf-pmhist" data-open={open ? '1' : '0'} data-n={total}>
+      <div className="panel-head" style={{ flexWrap: 'wrap', gap: 8, justifyContent: 'flex-start', padding: '12px 16px' }}>
+        <button type="button" className="btn-line sm" onClick={() => setOpen(!open)} data-testid="pf-pmhist-toggle">{open ? '▾' : '▸'} {open ? t('收起', 'Hide') : t('展开', 'Show')}</button>
+        <span style={{ fontSize: 12.5, color: 'var(--text2)' }} data-testid="pf-pmhist-sum">
+          {t(`学习步骤 ${h.n.marks} 条 · 评估 ${h.n.assess} 条 · 过关 ${h.n.passes} 条 · 业务路径 ${h.n.tracks} 条${h.place ? ' · 入职定级 1 条' : ''}`,
+            `${h.n.marks} step record(s) · ${h.n.assess} assessment(s) · ${h.n.passes} stage pass(es) · ${h.n.tracks} service track(s)${h.place ? ' · 1 placement' : ''}`)}
+        </span>
+      </div>
+      {open && (
+        <div data-testid="pf-pmhist-body">
+          {h.place && (
+            <div style={{ padding: '8px 16px', fontSize: 12.5, borderTop: '1px solid var(--row-line)' }} data-testid="pf-pmhist-place">
+              <b>{t('PM 的入职定级', 'PM placement')}</b> · {h.place.by} · {fmtDay(h.place.at)} · {h.place.bizs.map((k) => bizLabel(k, lang)).join('、') || '—'}{h.place.comment ? ` · ${h.place.comment}` : ''}
+            </div>
+          )}
+          {h.stages.map((s) => (
+            <div key={s.key} style={{ borderTop: '1px solid var(--row-line)' }} data-testid="pf-pmhist-stage" data-key={s.key} data-status={s.status}>
+              <div style={{ padding: '8px 16px', background: '#faf9f6', display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'baseline', fontSize: 12.5 }}>
+                <b style={{ color: 'var(--navy900)' }}>{t(`关 ${s.no}`, `Stage ${s.no}`)} · {L(s.zh, s.en)}</b>
+                <span style={{ color: 'var(--text2)' }}>{pmStepState(s.status, lang)}{s.at ? ` · ${fmtDay(s.at)}` : ''}</span>
+              </div>
+              {s.steps.map((st, i) => (
+                <div key={i} style={{ padding: '6px 16px 6px 28px', fontSize: 12.5, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'baseline', overflowWrap: 'anywhere' }} data-testid="pf-pmhist-step" data-state={st.state}>
+                  <span style={{ flex: '1 1 200px', minWidth: 0 }}>{L(st.zh, st.en)}</span>
+                  <span style={{ color: 'var(--text2)' }}>{pmStepState(st.state, lang)}{st.last ? ` · ${st.last.by} · ${fmtDay(st.last.at)}${st.last.score != null ? ` · ${st.last.score}` : ''}${st.last.comment ? ` · ${st.last.comment}` : ''}` : ''}{st.n > 1 ? t(`(共 ${st.n} 条)`, ` (${st.n} records)`) : ''}</span>
+                </div>
+              ))}
+            </div>
+          ))}
+          {h.mods.length > 0 && (
+            <div style={{ padding: '8px 16px', fontSize: 12.5, borderTop: '1px solid var(--row-line)' }} data-testid="pf-pmhist-mods">
+              <b>{t('管理模块', 'Management modules')}</b>: {h.mods.map((m) => `${m.id} ${L(m.zh, m.en)}(${pmStepState(m.state, lang)})`).join(' · ')}
+            </div>
+          )}
+          {h.exit && (
+            <div style={{ padding: '8px 16px', fontSize: 12.5, borderTop: '1px solid var(--row-line)' }} data-testid="pf-pmhist-exit">
+              <b>{t('出关考核', 'Exit assessment')}</b>: {t('综合笔试', 'Written exam')} {pmStepState(h.exit.exam, lang)} · {t('综合案例演练', 'Case exercise')} {pmStepState(h.exit.caseItem, lang)} · {t('首个项目复盘', 'First-project review')} {pmStepState(h.exit.retro, lang)}
+            </div>
+          )}
+          {!h.place && h.stages.length === 0 && h.mods.length === 0 && !h.exit && <div style={{ padding: '10px 16px', fontSize: 12.5, color: 'var(--text2)' }}>{t('记录都在库里,但没有可以按关列出来的内容。', 'The records are kept, but there is nothing to list per stage.')}</div>}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -195,7 +249,9 @@ export default function ProfileView() {
   const blocks = PROFILE_BLOCKS.filter((x) => (x.id !== 'kpi' || p.kpi) && (x.id !== 'place' || hasPlace))
     .map((x) => (x.id === 'place' ? { ...x, zh: placeTitle[0], en: placeTitle[1] } : x))
     /* REQ-097:「提醒」块(要重读的知识库文档)—— 有才显示 */
-    .concat(p.reread.length ? [{ id: 'remind', zh: '提醒', en: 'Reminders' }] : []);
+    .concat(p.reread.length ? [{ id: 'remind', zh: '提醒', en: 'Reminders' }] : [])
+    /* REQ-107:换到工程师线以前在 PM 路径上留下的记录 —— 有才显示,默认收起,只读 */
+    .concat(p.pmHistory ? [{ id: 'pmhist', zh: 'PM 路径上的历史记录', en: 'History on the PM path' }] : []);
   const modName = (id: string) => { const m = b.config.mods?.find((x) => x.id === id); return m ? `${id} ${lang === 'zh' ? m.zh : m.en || m.zh}` : id; };
   const k = p.kpi;
   /* REQ-098:没有计划、但有改进项或「待补训」的模块时,也画计划那一块(改进项显示在它顶上) */
@@ -371,7 +427,7 @@ export default function ProfileView() {
       </Block>}
 
       {/* ── 关卡(原来的「我的培训」;带教人、PD / BD 看一个人 = 原来「待我评估」里点名字后的那一段) ── */}
-      <Block id="stages" title={t('关卡', 'Stages')} hint={self ? t('原来的「我的培训」', 'The former “My training”') : t('进度只读;签核、打分、开路径、加额外内容照旧', 'Progress is read-only; sign-off, scoring, opening tracks and extra items work as before')}>
+      <Block id="stages" title={t('关卡', 'Stages')} hint={person?.line === 'eng' || (self && b.eng?.mine) ? t('工程师路径:关 E0 – E3、转正', 'Engineer path: Stages E0 – E3 and confirmation') : self ? t('原来的「我的培训」', 'The former “My training”') : t('进度只读;签核、打分、开路径、加额外内容照旧', 'Progress is read-only; sign-off, scoring, opening tracks and extra items work as before')}>
         {self
           ? <MyTraining b={b} onData={onData} legacy={<LegacyTraining only="mine" />} inProfile />
           : person
@@ -488,6 +544,12 @@ export default function ProfileView() {
       {p.reread.length > 0 && (
         <Block id="remind" title={t('提醒', 'Reminders')}>
           <RereadBlock list={p.reread} self={self} name={user} />
+        </Block>
+      )}
+      {/* ── PM 路径上的历史记录(REQ-107:工程师线上的人;一条不删,默认收起,只读) ── */}
+      {p.pmHistory && (
+        <Block id="pmhist" title={t('PM 路径上的历史记录', 'History on the PM path')} hint={t('换到工程师线以前留下的;只读,一条没删。改回 PM 线的职位,PM 路径从这里接着走', 'Left from before the move to the engineer line; read-only, nothing deleted. Back on a PM-line position, the PM path resumes from here')}>
+          <PmHistBlock h={p.pmHistory} />
         </Block>
       )}
       {addModal}

@@ -4,6 +4,7 @@
    · KPI 这一块:PD / BD 都看得到;本人(PM)和他的带教人要「PM 看自己的」开关开着(REQ-070 原有的开关,同一个)。
      季度评估结果仍然只给 PD / BD(REQ-070 原有的规则,这一条没有放宽)。
    · 晋级条件:用平台现有的晋级条件核对(lib/train.ts 的 Promo),每一条后面写「现在怎么样」。 */
+import type { PmHist } from './path107';
 import { todos100, type N100 } from './notice100';
 import type { Reread } from './kb097';
 import type { Improve, KpiSug } from './kpi098';
@@ -142,6 +143,8 @@ export interface ProfileData {
   teamOpen: number | null;
   /* REQ-097:这个人还没重读的知识库文档(改版时勾了「提醒大家重读」的;打开过新版后自动消失) */
   reread: Reread[];
+  /* REQ-107:工程师线上的人在 PM 路径上留下的记录(默认收起、只读)。没有记录 / 不在工程师线上 = null */
+  pmHistory?: PmHist | null;
 }
 
 /* ── PD 要处理的(只有 PD / BD 看到;没有的不显示) ── */

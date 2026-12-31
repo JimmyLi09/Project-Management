@@ -16,7 +16,7 @@ import { CoachPeek } from '../../Coach080';
 import { stageLabel, trainAct, type Bundle } from './shared';
 import { BizModal } from './Biz086';
 import { ExtraBlock } from './Extra087';
-
+import { EngPath107 } from './EngPath107';
 const ADD_BIZ = '__add__';   // REQ-086:「选业务」下拉里的「+ 添加业务…」
 
 export function PersonStages({ b, person, onData }: { b: Bundle; person: PersonView; onData: (b: Bundle) => void }) {
@@ -33,6 +33,20 @@ export function PersonStages({ b, person, onData }: { b: Bundle; person: PersonV
     return true;
   };
   const cur = person.stages.find((s) => s.key === sel) || person.stages.find((s) => s.status === 'open') || person.stages[0] || null;
+  /* REQ-107:职位级别在工程师线上的人 —— 工程师的关 E0 – E3、转正(签核、定级、加开方向都在这一块里);
+     PM 的关卡、开业务路径、每周带教的趋势图不出现(每周带教是给 PM 的,文档 2.8)。额外培训内容照旧;开给他的管理模块(有才显示)照旧。 */
+  if (person.line === 'eng') {
+    const mods = (person.exit?.mods || []).filter((m) => m.on);
+    return (
+      <>
+        {person.eng
+          ? <EngPath107 v={person.eng} b={b} onData={onData} />
+          : <div className="panel" style={{ padding: '14px 18px', fontSize: 13, color: 'var(--text2)' }} data-testid="pf-no-stages">{t(`${person.user} 现在不在新人期。工程师的成长路径(关 E0 – E3、转正)在新人期开始以后出现。`, `${person.user} is not in the induction. The engineer path (Stages E0 – E3 and confirmation) appears once the induction starts.`)}</div>}
+        <ExtraBlock b={b} user={person.user} onData={onData} />
+        {mods.length > 0 && <PersonMods user={person.user} mods={person.exit?.mods || []} tasks={person.exit?.modules || []} b={b} mentor run={run} />}
+      </>
+    );
+  }
   return (
     <>
       {person.stages.length > 0

@@ -58,7 +58,9 @@ async function xlsx(rows: (string | number)[][], head: string[] = [...X.X_HEADS]
   return Buffer.from(await wb.xlsx.writeBuffer());
 }
 const file = (buf: Buffer, name = '题库_1209.xlsx') => ({ name, buf });
-const list = () => X.bankList(getConfig(d));
+/* REQ-107:工程师题库(技术摸底、每个技术方向的产品基础、转正笔试)也用这个上传,排在 PM 的测验后面 */
+const { engBankRefs } = await import('../../server/path107.ts');
+const list = () => [...X.bankList(getConfig(d)), ...engBankRefs(d).map((b) => ({ key: b.key, zh: b.zh, en: b.en, ...(b.alias ? { alias: b.alias } : {}) }))];
 const zhOf = (key: string) => list().find((b) => b.key === key)!.zh;
 const PERSP = 'persp.s2.quiz', ANIM = 'anim.s2.quiz', MODEL = 'model.s2.quiz', SOP = 's1.quiz';
 
@@ -78,7 +80,7 @@ test('准备 · 已经有题的题库、改过的及格线、已经通过的测�
 const passedPersp = () => viewOf(d, 'Alice', NOW).stages.flatMap((s) => [...s.steps, ...s.gate]).find((x) => x.key === PERSP)?.state === 'passed';
 
 test('题库清单:通用规则 + 路径里每一个测验步骤,名字和页面上一样;按当前配置现算', () => {
-  const l = list();
+  const l = X.bankList(getConfig(d));   // 这一条只看 PM 路径里的测验(纯函数);工程师题库在 req107.test.ts
   assert.deepEqual(l.map((b) => b.key), [G_BANK_KEY, SOP, ...BANK_SETS.filter((s: string) => s !== 'G').map((s: string) => bankKeyOf(s))]);
   assert.equal(l[0].zh, '通用规则(只用于综合笔试)');
   assert.equal(l[1].zh, 'SOP 基础测验');

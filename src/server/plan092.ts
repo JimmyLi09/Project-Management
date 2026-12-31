@@ -16,6 +16,8 @@
    从计划里去掉一项不会反过来关模块、移出名单。
 
    操作(POST /api/train):planCreate / planAuto / planAdd / planMove / planDel / planSet / planFinal / planEnd / planAck。其他人 403。 */
+import { E_EXIT_NAME, engSrcStages } from '@/lib/path107';
+import { readDirs } from './eng106';
 import type Database from 'better-sqlite3';
 import { fromTags098 } from './kpi098store';
 import { teamFor } from './teamTrain';
@@ -109,7 +111,9 @@ export function planSrc(d: Db, cfg: TrainConfig, v: PersonView, extras: SrcExtra
   return {
     novice: v.exit?.status === 'novice',
     exitDone: v.exit?.status === 'confirmed',
-    stages: v.stages.map((st) => ({ key: st.key, track: st.track, sid: st.sid, status: st.status, zh: lab(st.sid, st.def.zh, st.def.en, st.track, 'zh'), en: lab(st.sid, st.def.zh, st.def.en, st.track, 'en') })),
+    /* REQ-107:工程师线上的人 —— 可以排的「关」是工程师的关(v.stages 对他们是空的);最后一格叫「转正」 */
+    stages: v.eng ? engSrcStages(v.eng, readDirs(d)) : v.stages.map((st) => ({ key: st.key, track: st.track, sid: st.sid, status: st.status, zh: lab(st.sid, st.def.zh, st.def.en, st.track, 'zh'), en: lab(st.sid, st.def.zh, st.def.en, st.track, 'en') })),
+    ...(v.line === 'eng' ? { exitName: E_EXIT_NAME } : {}),
     mods: (v.exit?.mods || []).map((m) => ({ id: m.id, zh: m.zh, en: m.en, on: m.on, required: m.required, passed: m.state === 'passed', off: m.off })),
     skills: skillStates(d, cfg, v.user, v.levels),
     extras,

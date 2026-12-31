@@ -58,6 +58,8 @@ import { CASE_KEY, RETRO_KEY, caseReviewers, probAlerts, redactKeys, retroReview
 import { G_BANK_KEY } from '@/lib/train068cfg';
 import { bankCounts, kbTitles, listPanel } from './trainStore';
 import { engPromoLevels, readDirs } from './eng106';
+import { OPS_107, act107, bundle107, engBankRefs, engQuizFor, onEngLine, readEngPath } from './path107';
+import { ENG_BANK_EXAM, ENG_BANK_PLACE, isEngBank } from '@/lib/path107';
 export { TrainError };
 
 export interface Me { name: string; role: string; pmLevel: string; admin: boolean; eligible: boolean; mentees: string[] }
@@ -225,7 +227,8 @@ export function bundle(user: Pick<User, 'name' | 'role'>, now = Date.now()) {
   /* REQ-068:出关考核里已约、等我打分的综合案例演练 / 实战复盘(评审不一定是带教人,所以单独查) */
   const rvUsers = reviewerUsers(d);
   const booked = (d.prepare("SELECT * FROM tr_assess WHERE key IN ('exit.case', 'exit.retro') AND status = 'booked' ORDER BY at, id").all() as Record<string, unknown>[]).map(rowToAssess)
-    .filter((a) => !gone.has(a.user));   // REQ-088: 账号已删除的人约过的考核不再等人打分(记录还在)
+    .filter((a) => !gone.has(a.user))   // REQ-088: 账号已删除的人约过的考核不再等人打分(记录还在)
+    .filter((a) => !onEngLine(d, a.user));   // REQ-107:换到工程师线的人,以前约的 PM 出关考核不再等人打分(记录还在;改回 PM 线就回来)
   const panels = listPanel(d, booked.filter((a) => a.key === CASE_KEY).map((a) => a.id));
   const exitQ: { user: string; id: number; kind: string; scored: string[]; need: number; mode: string; names: string[] }[] = [];
   for (const a of booked) {
@@ -385,6 +388,7 @@ export function bundle(user: Pick<User, 'name' | 'role'>, now = Date.now()) {
     planable: me.admin ? people.filter((u) => u.name !== me.name && !learners.some((x) => x.name === u.name)).map((u) => u.name) : [],
     planNote: planNote(d, me.name),     // REQ-092:我的计划定稿了 / 被改动了,还没点「知道了」
     profile: profile096,   // REQ-096 成长档案(上面算好了)
+    eng: bundle107(d, me, myView, reviewable),   // REQ-107:工程师的成长路径(我自己的、「待我评估」里工程师的事、关卡文字、题库几题)
     exitQueue: exitQ.filter((x) => me.admin || x.names.includes(me.name) || x.user === me.name),
     quizInfo: me.admin ? qi : {},
     warn,
@@ -828,6 +832,13 @@ export function act(user: Pick<User, 'name' | 'role'>, b: Body, now = Date.now()
         result = act095(d, ctx095(d, me, cfg, now), op, b, now);
         break;
       }
+      if (OPS_107.has(op)) {   // REQ-107:工程师的成长路径(自评、提交、签核、测验、定级、转正、路径设置)。不 reconcile:不碰 PM 的过关和级别
+        result = act107(d, {
+          me, canReview: (w) => canReview(me, w),
+          draft: (w, weeks) => draftFor(w, { mods: [], skills: [], weeks }, { zh: '工程师入职定级', en: 'From the engineer placement' }),
+        }, op, b, now);
+        break;
+      }
       if (!OPS_068.has(op)) throw bad('不认识的操作', 'Unknown action');
       result = act068(d, me, cfg, op, b, now, touched);   // REQ-068:必修模块、出关考核、试用期
   }
@@ -845,6 +856,7 @@ function quizStep(cfg: TrainConfig, key: string) {
 }
 export function quizForLearner(user: Pick<User, 'name' | 'role'>, key: string, now = Date.now()) {
   const d = getDb();
+  if (isEngBank(key)) return engQuizFor(d, user.name, key);   // REQ-107:工程师题库(技术摸底、产品基础、转正笔试)
   const v = viewOf(d, user.name, now);
   /* REQ-093:入职定级第 2 步的摸底测验 —— 用关 1 的同一份题库,关 1 没解锁也能考(只考一次、不设通过线) */
   if (key === PROBE_KEY) { const cfg = getConfig(d); return { ...probeQuestions(d, cfg, readCases(d), v), passScore: null }; }
@@ -864,6 +876,13 @@ export function quizForMaintainer(user: Pick<User, 'name' | 'role'>, key: string
   if (myView.exit?.status === 'novice') throw deny('你还在新人期,要考综合笔试,不能看题库的答案', 'You are still in the induction and will sit the written exam, so you cannot see the answers');
   if (key === G_BANK_KEY) {   // 通用规则题库:只用于出关考核的综合笔试
     return { key, step: { id: 'G', kind: 'quiz' as const, zh: '通用规则题库(综合笔试用)', en: 'General rules bank (written exam)' }, ...getQuiz(d, key), defaultPass: cfg.exit.exam.pass };
+  }
+  /* REQ-107:工程师题库 —— 技术摸底一份、每个技术方向一份产品基础、转正笔试一份(方向现算:REQ-106 加一个方向,这里就多一份空的) */
+  if (isEngBank(key)) {
+    const bk = engBankRefs(d).find((x) => x.key === key);
+    if (!bk) throw bad('没有这份测验', 'No such quiz');
+    const ep = readEngPath(d).pass;
+    return { key, step: { id: key, kind: 'quiz' as const, zh: bk.zh, en: bk.en }, ...getQuiz(d, key), defaultPass: key === ENG_BANK_EXAM ? ep.exam : key === ENG_BANK_PLACE ? null : ep.quiz };
   }
   const st = quizStep(cfg, key);
   if (!st) throw bad('没有这份测验', 'No such quiz');

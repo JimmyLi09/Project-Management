@@ -4,16 +4,16 @@
    上面:关 0、关 1 两个框;下面每个所选业务一行、关 2 – 4 三个框(已过关 / 定级免修 / 进行中 / 未解锁)。
    点一个框看这一关的学习步骤和过关评估。未解锁的关只能看,不能提交;学习步骤做完才能约评估 / 开始测验。
    带教人 / PD / BD 看学员时也用这一套(readOnly,操作在「待我评估」里)。 */
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useLang } from '@/lib/i18n';
 import { useStore } from '../../store';
 import { INDEPENDENT, TRAIN_BIZ, bizColor, bizLabel, isTrainBiz, stageNo, type Course, type PersonView, type StageView, type StepView } from '@/lib/train';
-import { biSplit } from '@/lib/train068';
 import { NoviceBoard } from './Exit068';
 import { MyCoach } from '../../Coach080';
 import { MyActs } from '../../Skill081';
-import type { QuizQuestion } from '@/lib/training';
 import { DocPeek } from './DocPeek';
+import { QuizModal } from './QuizModal';
+import { EngPath107 } from './EngPath107';
 import { MyExtras } from './Extra087';
 import { PlanBlock, PlanNotice } from './Plan092';
 import { FixTag, MyFix } from './Fix095';
@@ -55,60 +55,6 @@ export function StageGrid({ v, sel, onSel }: { v: PersonView; sel: string | null
           </div>
         );
       })}
-    </div>
-  );
-}
-
-function QuizModal({ stepKey, onClose, onDone }: { stepKey: string; onClose: () => void; onDone: (b: Bundle) => void }) {
-  const { t } = useLang();
-  const [qs, setQs] = useState<QuizQuestion[] | null>(null);
-  const [pass, setPass] = useState(80);
-  const [err, setErr] = useState('');
-  const [ans, setAns] = useState<Record<string, string[]>>({});
-  const [res, setRes] = useState<{ score: number; right: number; total: number; passed: boolean; passScore: number } | null>(null);
-  useEffect(() => {
-    fetch(`/api/train/quiz?key=${encodeURIComponent(stepKey)}`).then(async (r) => {
-      const j = await r.json().catch(() => ({}));
-      if (!r.ok) { setErr(j.error || 'error'); return; }
-      setQs(j.questions); setPass(j.passScore);
-    });
-  }, [stepKey]);
-  const pick = (q: QuizQuestion, k: string) => setAns((a) => {
-    const cur = a[q.id] || [];
-    return { ...a, [q.id]: q.kind === 'multi' ? (cur.includes(k) ? cur.filter((x) => x !== k) : [...cur, k]) : [k] };
-  });
-  async function submit() {
-    const r = await trainAct({ op: 'quiz', key: stepKey, answers: ans });
-    if (!r.ok) { setErr(r.error); return; }
-    setRes(r.data.result as never);
-    onDone(r.data);
-  }
-  return (
-    <div className="overlay" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="modal" style={{ maxWidth: 680, maxHeight: '86vh', overflow: 'auto' }} data-testid="quiz-modal">
-        <h2>{t('测验', 'Quiz')} <span style={{ fontSize: 12, color: 'var(--text2)', fontWeight: 400 }}>{t(`及格 ${pass} 分`, `pass mark ${pass}`)}</span></h2>
-        {err && <div className="login-err">{err}</div>}
-        {res ? (
-          <div data-testid="quiz-result" data-passed={res.passed ? '1' : '0'} style={{ padding: 16, fontSize: 15, fontWeight: 700, color: res.passed ? '#0f6a48' : '#98342b' }}>
-            {res.passed ? '✓ ' : '✗ '}{t(`${res.score} 分(答对 ${res.right} / ${res.total})`, `${res.score} (${res.right} / ${res.total} right)`)} · {res.passed ? t('通过', 'Passed') : t('没通过,可以再考', 'Not passed — you can retake it')}
-          </div>
-        ) : qs && qs.map((q, i) => (
-          <div key={q.id} style={{ padding: '10px 0', borderTop: '1px solid var(--row-line)' }}>
-            <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>{i + 1}. {biSplit(q.q).zh} {q.kind === 'multi' && <span style={{ fontSize: 11.5, color: 'var(--text2)' }}>{t('(多选)', '(multiple)')}</span>}
-              {biSplit(q.q).en && <div style={{ fontWeight: 400, color: 'var(--text2)' }}>{biSplit(q.q).en}</div>}</div>
-            {q.options.map((o) => (
-              <label key={o.key} style={{ display: 'flex', gap: 8, fontSize: 13, padding: '3px 0', cursor: 'pointer' }}>
-                <input type={q.kind === 'multi' ? 'checkbox' : 'radio'} name={q.id} checked={(ans[q.id] || []).includes(o.key)} onChange={() => pick(q, o.key)} data-testid="quiz-opt" data-q={i} data-k={o.key} />
-                <span>{biSplit(o.text).zh}{biSplit(o.text).en && <span style={{ color: 'var(--text2)' }}> · {biSplit(o.text).en}</span>}</span>
-              </label>
-            ))}
-          </div>
-        ))}
-        <div className="modal-actions">
-          <button className="btn-line" onClick={onClose}>{res ? t('关闭', 'Close') : t('取消', 'Cancel')}</button>
-          {!res && qs && <button className="btn-navy" onClick={submit} data-testid="quiz-submit">{t('交卷', 'Submit')}</button>}
-        </div>
-      </div>
     </div>
   );
 }
@@ -398,7 +344,8 @@ export default function MyTraining({ b, onData, legacy, inProfile }: { b: Bundle
       {/* REQ-093:PD / BD 给我发起的管理测评(在职的人;只有一道案例题) */}
       {!inProfile && <MyReviews b={b} onData={onData} />}
       {/* 不在新人期的人:各业务的级别(成长档案的「关卡」里也留着 —— 没有关卡的人在这一块看到的就是它) */}
-      {b.myLevels && !v?.novice && <MyLevels levels={b.myLevels} />}
+      {/* REQ-107:走工程师路径的人看的是技术方向的级别(路径里每个方向都写着),PM 的业务级别不在这里重复 */}
+      {b.myLevels && !v?.novice && !b.eng?.mine && <MyLevels levels={b.myLevels} />}
       {/* REQ-095:我的管理行为评分和评语、已经加了的补训(只读;都没有就不显示) */}
       {!inProfile && <MyFix b={b} />}
       {/* REQ-087:带教人 / PD / BD 只给我加的额外培训内容(没有就不显示;不影响过关) */}
@@ -422,6 +369,9 @@ export default function MyTraining({ b, onData, legacy, inProfile }: { b: Bundle
                 {cur && <StageDetail v={v} s={cur} b={b} onData={onData} />}
               </>}
         </>
+      ) : b.eng?.mine ? (
+        /* REQ-107:职位级别在工程师线上的人 —— 这里是工程师的关 E0 – E3、转正,不是 PM 的关 0 – 关 4 */
+        <EngPath107 v={b.eng.mine} b={b} onData={onData} />
       ) : (
         <div className="panel" style={{ padding: 26, textAlign: 'center', color: 'var(--text2)', fontSize: 13 }} data-testid="no-novice">
           {t('你现在不在新人期,也没有加开的业务路径。PD / BD 开始新人期、或带教人开下一级路径后,这里会出现你的关卡。', 'You are not in the induction and have no extra service tracks. Your stages appear here once PD / BD start your induction or your mentor opens a track.')}
