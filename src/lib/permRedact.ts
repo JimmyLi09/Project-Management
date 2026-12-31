@@ -55,6 +55,10 @@ export function redactProject<T extends Project>(u: Identity, p: T): T {
     });
     q.jobRecord = [];   // REQ-049:Job Record 4 栏表
     delete q.jobRecordLegacy053;   // REQ-053:迁移删掉的那些行(回退用)
+    /* REQ-102:交接时锁的那份、PM 核对的结果 —— 都是 Job Record 的内容,看不到 Job Record 的人不下发 */
+    delete q.qtyLock;
+    delete q.qtyDone;
+    delete q.qtyDoneLog;
   }
   if (hide.contacts) {
     q.contacts = [];

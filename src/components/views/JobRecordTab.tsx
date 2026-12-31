@@ -21,6 +21,9 @@ import JobRecordExport from './JobRecordExport';
 import KbLinks from '../KbLinks';
 import { fieldGroupTerm } from '@/lib/terms';
 import { MakerChip } from '../Maker077';
+import { goneHome, goneRows, lockQty, pkgAfterLock, qtyCmp, qtyTotals, recDiffs, sumText } from '@/lib/qty102';
+import { DiffTag, GoneTag, HO_BG, QtyCompare, QtyLockNote, SumDiff } from './Qty102';
+import type { QtyLock, QtyLockRow } from '@/lib/types';
 
 /* ===== REQ-049 · Job Record = 一张 4 栏表 / REQ-053 · 硬件回到登记表 =====
    软件业务(效果图、动画、沙盘、无人机…):4 栏表 Service Item / Detail / Quantity / Special Notes,和 Sales 报价表一致,
@@ -36,7 +39,15 @@ export default function JobRecordTab({ p }: { p: Project }) {
   const [pasteOpen, setPasteOpen] = useState(false);
   const [legacyOpen, setLegacyOpen] = useState(false);
   const hwPkgs = p.packages.map((pk, i) => ({ pk, i })).filter(({ pk }) => isHw(pk.svc, jobFormats));
-  const swGroups = useMemo(() => jobGroups(p, { hw: false, ov: jobFormats }), [p, jobFormats]);
+  /* REQ-102:交接后整个删掉的业务(行也一起删了)—— 交接时的那几行还要列得出来,给它留一组 */
+  const swGroups = useMemo(() => {
+    const gs = jobGroups(p, { hw: false, ov: jobFormats });
+    for (const r of goneRows(p)) {
+      if ('pk' in goneHome(p, r, jobFormats)) continue;   // 硬件的额外项目行:列在它那张登记表卡下面
+      if (!gs.some((g) => g.svc === r.svc)) gs.push({ svc: r.svc, count: 0, inProject: p.packages.some((x) => x.svc === r.svc), rows: [] });
+    }
+    return gs;
+  }, [p, jobFormats]);
 
   /* 旧字段:软件业务里登记表还有值的才列出来(硬件的就在上面的登记表卡上) */
   const legacy = p.packages.map((pk, i) => ({ pk, i })).filter(({ pk }) => !isHw(pk.svc, jobFormats) &&
@@ -60,6 +71,9 @@ export default function JobRecordTab({ p }: { p: Project }) {
           <Icon name="download" size={13} />{t('下载', 'Download')}
         </button>
       </div>
+
+      {/* REQ-102:数量对比(PM 提交完成包时核对过才有),折叠块 */}
+      <QtyCompare p={p} fold testid="qty-compare-job" />
 
       {/* REQ-032: 同步自项目创建的信息 —— 表格化、始终只读,它跟着项目走 */}
       <div className="panel clip">
@@ -91,6 +105,9 @@ export default function JobRecordTab({ p }: { p: Project }) {
           </tbody>
         </table>
       </div>
+
+      {/* REQ-102:「交接时」那一栏是什么时候锁的 */}
+      <QtyLockNote p={p} />
 
       {swGroups.length > 0 && (
         <>
@@ -150,14 +167,19 @@ function SectionHead({ kind }: { kind: 'sw' | 'hw' }) {
 
 /* ---------- 4 栏表 ---------- */
 const COL_W = ['20%', '34%', '12%', 'auto'];
+const COL_W_LOCK = ['17%', '26%', '10%', '12%', '13%', 'auto'];   // REQ-102:多了「交接时」「和交接时比」两栏
 const FIELDS: JobField[] = ['item', 'detail', 'qty', 'note'];
 
 function JobTable({ p, canEd, groups }: { p: Project; canEd: boolean; groups: ReturnType<typeof jobGroups> }) {
-  const { dispatch, setToast, me } = useStore();
+  const { dispatch, setToast, me, jobFormats } = useStore();
   const { lang, t } = useLang();
   const [rmIdx, setRmIdx] = useState<number | null>(null);   // REQ-079:最后一行的 × → 删除业务确认框
   const head = JOB_HEAD_EN;
   const svcsInProject = groups.filter((g) => g.inProject).map((g) => g.svc);
+  /* REQ-102:交接时锁过 → Quantity 左边「交接时」(灰、只读)、右边「和交接时比」;交接后删掉的行灰色列在那个业务的最后;每个业务一行合计 */
+  const lock = p.qtyLock;
+  const gone = lock ? goneRows(p).filter((r) => !('pk' in goneHome(p, r, jobFormats))) : [];
+  const span = (canEd ? 5 : 4) + (lock ? 2 : 0);
 
   /* 在表上粘贴 Excel 复制的几栏(带 Tab):整段按行追加,不填进某一格 */
   async function onPaste(e: React.ClipboardEvent) {
@@ -187,17 +209,28 @@ function JobTable({ p, canEd, groups }: { p: Project; canEd: boolean; groups: Re
   const th: React.CSSProperties = { padding: '9px 10px', fontSize: 11, fontWeight: 700, letterSpacing: '.04em', textTransform: 'uppercase', color: 'var(--text2)', background: 'var(--hover-bg)', textAlign: 'left' };
   const td: React.CSSProperties = { padding: '5px 6px', borderTop: '1px solid var(--row-line)', verticalAlign: 'top', fontSize: 13 };
   return (
-    <div className="panel clip" onPaste={onPaste} data-testid="job-table">
-      <table style={{ width: '100%', borderCollapse: 'collapse', tableLayout: 'fixed' }}>
-        <colgroup>{COL_W.map((w, i) => <col key={i} style={{ width: w }} />)}{canEd && <col style={{ width: 34 }} />}</colgroup>
+    <div className="panel clip" onPaste={onPaste} data-testid="job-table" data-lock={lock ? '1' : '0'}>
+      {/* 多了两栏以后手机上放不下:表在自己这一块里横向滚,页面不撑宽 */}
+      <div style={lock ? { overflowX: 'auto' } : undefined}>
+      <table style={{ width: '100%', borderCollapse: 'collapse', tableLayout: 'fixed', ...(lock ? { minWidth: 760 } : {}) }}>
+        <colgroup>{(lock ? COL_W_LOCK : COL_W).map((w, i) => <col key={i} style={{ width: w }} />)}{canEd && <col style={{ width: 34 }} />}</colgroup>
         <thead>
-          <tr>{head.map((h, i) => <th key={i} style={th}>{h}{lang === 'zh' && <span style={{ fontWeight: 500, marginLeft: 4, textTransform: 'none' }}>{JOB_HEAD_ZH[i]}</span>}</th>)}{canEd && <th style={th} />}</tr>
+          <tr>
+            {head.map((h, i) => (
+              <React.Fragment key={i}>
+                {lock && i === 2 && <th style={th} data-testid="qty-ho-head">{t('交接时', 'At handover')} 🔒</th>}
+                <th style={th}>{h}{lang === 'zh' && <span style={{ fontWeight: 500, marginLeft: 4, textTransform: 'none' }}>{JOB_HEAD_ZH[i]}</span>}</th>
+                {lock && i === 2 && <th style={th} data-testid="qty-cmp-head">{t('和交接时比', 'vs handover')}</th>}
+              </React.Fragment>
+            ))}
+            {canEd && <th style={th} />}
+          </tr>
         </thead>
         <tbody>
           {groups.map((g) => (
             <React.Fragment key={g.svc || '_'}>
               <tr data-testid={`job-group-${g.svc || 'none'}`}>
-                <td colSpan={canEd ? 5 : 4} style={{ padding: '7px 10px', background: '#faf8f4', borderTop: '1px solid var(--row-line)' }}>
+                <td colSpan={span} style={{ padding: '7px 10px', background: '#faf8f4', borderTop: '1px solid var(--row-line)' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 700, color: 'var(--navy900)', flex: 1, flexWrap: 'wrap' }}>
                     <span style={{ width: 10, height: 10, borderRadius: 3, background: g.svc ? svcColor(g.svc) : '#aaa' }} />
@@ -221,7 +254,9 @@ function JobTable({ p, canEd, groups }: { p: Project; canEd: boolean; groups: Re
               {g.rows.map((r) => (
                 <tr key={r.id} data-testid="job-row" data-svc={g.svc}>
                   {FIELDS.map((f) => (
-                    <td key={f} style={td}>
+                    <React.Fragment key={f}>
+                    {lock && f === 'qty' && <HoCell lock={lock} id={r.id} style={td} />}
+                    <td style={td}>
                       {canEd
                         ? <Cell row={r} field={f} p={p} />
                         : <div style={{ padding: '4px 4px', whiteSpace: 'pre-wrap', wordBreak: 'break-word', color: r[f] ? 'var(--text)' : '#b6bfc9' }}>{r[f] || '—'}</div>}
@@ -233,6 +268,8 @@ function JobTable({ p, canEd, groups }: { p: Project; canEd: boolean; groups: Re
                         </select>
                       )}
                     </td>
+                    {lock && f === 'qty' && <td style={{ ...td, paddingTop: 9 }} data-testid="qty-cmp"><DiffTag c={qtyCmp(lockQty(lock, r.id), r.qty)} /></td>}
+                    </React.Fragment>
                   ))}
                   {canEd && (
                     <td style={{ ...td, textAlign: 'center' }}>
@@ -242,10 +279,16 @@ function JobTable({ p, canEd, groups }: { p: Project; canEd: boolean; groups: Re
                   )}
                 </tr>
               ))}
+              {lock && gone.filter((r) => r.svc === g.svc).map((r) => <GoneRow key={r.id} r={r} style={td} canEd={canEd} />)}
+              {lock && (g.rows.length > 0 || gone.some((r) => r.svc === g.svc)) && (
+                <TotalRow svc={g.svc} style={td} canEd={canEd}
+                  pairs={[...g.rows.map((r) => ({ ho: lockQty(lock, r.id), now: r.qty as string | null })), ...gone.filter((r) => r.svc === g.svc).map((r) => ({ ho: r.qty as string | null, now: null }))]} />
+              )}
             </React.Fragment>
           ))}
         </tbody>
       </table>
+      </div>
       {rmIdx !== null && p.packages[rmIdx] && <RemovePkgModal p={p} pkgIdx={rmIdx} onClose={() => setRmIdx(null)} />}
       <div style={{ padding: '8px 12px', fontSize: 11.5, color: 'var(--text2)', borderTop: '1px solid var(--row-line)' }}>
         {t('Quantity 是文字，可以写「2」「180s」「1 set」「5 spots」。从 Excel 复制报价单的几栏，直接在表上 Ctrl+V 就按行追加。',
@@ -278,14 +321,74 @@ function Cell({ row, field, p }: { row: JobRow; field: JobField; p: Project }) {
     : <input key={k} {...common} onBlur={(e) => save(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }} />;
 }
 
+/* ===== REQ-102 · 4 栏表 / 额外项目表里多出来的格子 ===== */
+/* 「交接时」:灰底、只读(没有输入框,也没有改它的接口) */
+function HoCell({ lock, id, style }: { lock: QtyLock; id: string; style: React.CSSProperties }) {
+  const { t } = useLang();
+  const v = lockQty(lock, id);
+  return (
+    <td style={{ ...style, background: HO_BG, color: '#6b6558', paddingTop: 9, paddingLeft: 9, wordBreak: 'break-word' }} data-testid="qty-ho"
+      title={v === null ? t('交接时还没有这一行', 'This row did not exist at handover') : t('交接时锁定的数量，不能改', 'Locked at handover — cannot be changed')}>
+      {v === null ? '—' : v === '' ? <span style={{ color: '#b6bfc9' }}>{t('（空）', '(blank)')}</span> : v}
+    </td>
+  );
+}
+/* 交接时有、后来删掉的行:灰色,只读 */
+function GoneRow({ r, style, canEd }: { r: QtyLockRow; style: React.CSSProperties; canEd: boolean }) {
+  const grey: React.CSSProperties = { ...style, color: '#8d877b', background: '#fbfaf8', paddingTop: 9, paddingBottom: 8, paddingLeft: 9, wordBreak: 'break-word' };
+  return (
+    <tr data-testid="qty-gone-row" data-svc={r.svc}>
+      <td style={grey}>{r.item || '—'}</td>
+      <td style={{ ...grey, whiteSpace: 'pre-wrap' }}>{r.detail || '—'}</td>
+      <td style={{ ...grey, background: HO_BG }} data-testid="qty-ho">{r.qty || '—'}</td>
+      <td style={grey}>—</td>
+      <td style={grey}><GoneTag /></td>
+      <td style={grey} />
+      {canEd && <td style={grey} />}
+    </tr>
+  );
+}
+/* 每个业务一行合计(只合计能算成数字的格子) */
+function TotalRow({ pairs, style, canEd, svc }: { pairs: { ho: string | null; now: string | null }[]; style: React.CSSProperties; canEd: boolean; svc: string }) {
+  const { t } = useLang();
+  const x = qtyTotals(pairs);
+  const b: React.CSSProperties = { ...style, fontWeight: 700, paddingTop: 8, paddingBottom: 8, paddingLeft: 9 };
+  return (
+    <tr data-testid="qty-total" data-svc={svc} data-ho={x.ho} data-now={x.now}>
+      <td colSpan={2} style={b}>{t('合计', 'Total')} <span style={{ fontWeight: 400, fontSize: 11.5, color: 'var(--text2)' }}>{t('（只合计数字）', '(numbers only)')}</span></td>
+      <td style={{ ...b, background: HO_BG }} className="tnum">{sumText(x.ho, x.hoN)}</td>
+      <td style={b} className="tnum">{sumText(x.now, x.nowN)}</td>
+      <td style={b}><SumDiff d={x.d} /></td>
+      <td style={b} />
+      {canEd && <td style={b} />}
+    </tr>
+  );
+}
+/* 硬件登记表:这个字段和交接时不一样 —— 鼠标停一下 / 点一下看交接时的值 */
+function RecDiffChip({ f, ho, open, onToggle }: { f: FieldDef; ho: string; open: boolean; onToggle: () => void }) {
+  const { lang, t } = useLang();
+  const v = ho ? optionLabel(f, ho, lang) : t('（空）', '(blank)');
+  const tip = t(`交接时：${v}`, `At handover: ${v}`);
+  return (
+    <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', marginTop: 3 }}>
+      <button type="button" data-testid="qty-rec-diff" data-key={f.key} title={tip} onClick={onToggle}
+        style={{ padding: '1px 7px', borderRadius: 999, fontSize: 11, fontWeight: 600, background: '#fdf1e6', color: '#8a4b12', border: 0, cursor: 'pointer', whiteSpace: 'nowrap' }}>
+        {t('和交接时不一样', 'Differs from handover')}
+      </button>
+      {open && <span data-testid="qty-rec-ho" style={{ fontSize: 11.5, color: '#6b6558' }}>{tip}</span>}
+    </span>
+  );
+}
+
 /* ===== REQ-053 · 硬件登记表卡 =====
    和上线前项目里的「资料」卡一样的字段和分组,但直接在卡上改:文本 / 数字失焦保存,下拉 / 日期选了就存;
    公式字段跟着输入实时重算(ƒ)。状态在卡头选。LED 多一个尺寸自检。下面是可选的 4 栏「额外项目」。 */
 function HwCard({ p, pk, pkgIdx, canEd }: { p: Project; pk: ServicePackage; pkgIdx: number; canEd: boolean }) {
-  const { dispatch, me, recordFields, avDerived, setToast } = useStore();
+  const { dispatch, me, recordFields, avDerived, setToast, jobFormats } = useStore();
   const { lang, t } = useLang();
   const [fieldEdit, setFieldEdit] = useState(false);
   const [draft, setDraft] = useState<Record<string, string>>({});
+  const [hoOpen, setHoOpen] = useState<string | null>(null);   // REQ-102:点开了哪个字段的「交接时」
   const base = baseDefOf(pk.svc);
   const fields = useMemo(() => fieldsOf(base, recordFields), [base, recordFields]);
   const def: RegisterDef = { ...base, fields };
@@ -298,6 +401,12 @@ function HwCard({ p, pk, pkgIdx, canEd }: { p: Project; pk: ServicePackage; pkgI
   const updated = rec?.updatedAt ? new Date(rec.updatedAt as number) : null;
   const shown = (f: FieldDef) => (f.key in draft ? draft[f.key] : fieldVal(f, rec, p, derived));
   const extras = extraRowsOf(p, pk);
+  /* REQ-102:这份登记表里和交接时不一样的字段;这张卡下面交接后删掉的额外项目行 */
+  const lock = p.qtyLock;
+  const recDiff = lock ? recDiffs(p, jobFormats).filter((x) => x.pk === (pk.id || `#${pkgIdx}`)) : [];
+  const diffOf = (key: string) => recDiff.find((x) => x.key === key);
+  const hiddenDiff = recDiff.filter((x) => !fields.some((f) => f.key === x.key));
+  const goneHere = lock ? goneRows(p).filter((r) => { const h = goneHome(p, r, jobFormats); return 'pk' in h && h.pk === pk; }) : [];
 
   async function save(key: string, v: string, fix?: { key: string; from: string; to: string } | 'ignore') {
     const f = fields.find((x) => x.key === key);
@@ -333,6 +442,7 @@ function HwCard({ p, pk, pkgIdx, canEd }: { p: Project; pk: ServicePackage; pkgI
           {pkgSuffix(p, pkgIdx) && <span style={{ color: 'var(--bronze)', marginLeft: 6 }}>{pkgSuffix(p, pkgIdx)}</span>}
           <span style={{ color: 'var(--text2)', fontWeight: 400 }}> · {t('资料', 'Record')}</span>
         </span>
+        {pkgAfterLock(p, pk) && <DiffTag c={{ kind: 'new' }} testid="qty-pkg-new" />}
         <MakerChip p={p} pkgIdx={pkgIdx} />
         {incomplete && <span className="badge" style={{ background: '#fef3c7', color: '#92600a', fontSize: 10.5 }}><Icon name="alert" size={11} />{t('资料不完整', 'incomplete')}</span>}
         <div style={{ flex: 1 }} />
@@ -386,6 +496,7 @@ function HwCard({ p, pk, pkgIdx, canEd }: { p: Project; pk: ServicePackage; pkgI
                               onDraft={(v) => setDraft((d) => ({ ...d, [f.key]: v }))} onCommit={(v) => save(f.key, v)} />
                           : val ? <FieldValue f={f} val={String(val)} lang={lang} /> : <span style={{ color: '#b6bfc9' }}>—</span>}
                         <DerivedMark fkey={f.key} rec={rec} d={derived} />
+                        {diffOf(f.key) && <RecDiffChip f={f} ho={diffOf(f.key)!.ho} open={hoOpen === f.key} onToggle={() => setHoOpen(hoOpen === f.key ? null : f.key)} />}
                       </span>
                     </div>
                   );
@@ -393,6 +504,14 @@ function HwCard({ p, pk, pkgIdx, canEd }: { p: Project; pk: ServicePackage; pkgI
               </div>
             </div>
           ))}
+        </div>
+      )}
+
+      {/* REQ-102:不在这张卡上显示的字段(PD / BD 后来去掉了)也和交接时不一样 —— 列一行,免得漏看 */}
+      {hiddenDiff.length > 0 && (
+        <div data-testid="qty-rec-hidden" style={{ margin: '4px 18px 6px', fontSize: 11.5, color: '#8a4b12' }}>
+          {t('卡上没列出的字段里，和交接时不一样的：', 'Fields not shown on this card that differ from the handover: ')}
+          {hiddenDiff.map((x) => (lang === 'zh' ? `${x.key}（${x.ho || '空'} → ${x.now || '空'}）` : `${x.key} (${x.ho || 'blank'} → ${x.now || 'blank'})`)).join(lang === 'zh' ? '、' : ', ')}
         </div>
       )}
 
@@ -420,18 +539,34 @@ function HwCard({ p, pk, pkgIdx, canEd }: { p: Project; pk: ServicePackage; pkgI
           <span style={{ fontSize: 11.5, color: 'var(--text2)', flex: 1 }}>{t('4 栏 · 可选 · 记报价单上登记表没有的项目（安装、运输、保养…）；也可以从 Excel 复制 4 栏在这里 Ctrl+V', '4 columns · optional · items on the quotation the register does not cover (installation, transport, maintenance…); you can also paste 4 columns from Excel here')}</span>
           {canEd && <button className="btn-line sm" style={{ whiteSpace: 'nowrap' }} data-testid="hw-extra-add" onClick={() => dispatch(p.id, { type: 'addJobRow', svc: pk.svc, pk: pk.id })}>＋ {t('加一行', 'Add row')}</button>}
         </div>
-        {extras.length > 0 ? (
-          <table style={{ width: '100%', borderCollapse: 'collapse', tableLayout: 'fixed', marginTop: 6 }}>
-            <colgroup>{COL_W.map((w, i) => <col key={i} style={{ width: w }} />)}{canEd && <col style={{ width: 34 }} />}</colgroup>
-            <thead><tr>{JOB_HEAD_EN.map((h, i) => <th key={i} style={th}>{h}</th>)}{canEd && <th style={th} />}</tr></thead>
+        {extras.length > 0 || goneHere.length > 0 ? (
+          <div style={lock ? { overflowX: 'auto' } : undefined}>
+          <table style={{ width: '100%', borderCollapse: 'collapse', tableLayout: 'fixed', marginTop: 6, ...(lock ? { minWidth: 720 } : {}) }} data-testid="hw-extra-table" data-lock={lock ? '1' : '0'}>
+            <colgroup>{(lock ? COL_W_LOCK : COL_W).map((w, i) => <col key={i} style={{ width: w }} />)}{canEd && <col style={{ width: 34 }} />}</colgroup>
+            <thead>
+              <tr>
+                {JOB_HEAD_EN.map((h, i) => (
+                  <React.Fragment key={i}>
+                    {lock && i === 2 && <th style={th} data-testid="qty-ho-head">{t('交接时', 'At handover')} 🔒</th>}
+                    <th style={th}>{h}</th>
+                    {lock && i === 2 && <th style={th} data-testid="qty-cmp-head">{t('和交接时比', 'vs handover')}</th>}
+                  </React.Fragment>
+                ))}
+                {canEd && <th style={th} />}
+              </tr>
+            </thead>
             <tbody>
               {extras.map((r) => (
                 <tr key={r.id} data-testid="hw-extra-row">
                   {FIELDS.map((f) => (
-                    <td key={f} style={td}>
+                    <React.Fragment key={f}>
+                    {lock && f === 'qty' && <HoCell lock={lock} id={r.id} style={td} />}
+                    <td style={td}>
                       {canEd ? <Cell row={r} field={f} p={p} />
                         : <div style={{ padding: '4px 4px', whiteSpace: 'pre-wrap', wordBreak: 'break-word', color: r[f] ? 'var(--text)' : '#b6bfc9' }}>{r[f] || '—'}</div>}
                     </td>
+                    {lock && f === 'qty' && <td style={{ ...td, paddingTop: 9 }} data-testid="qty-cmp"><DiffTag c={qtyCmp(lockQty(lock, r.id), r.qty)} /></td>}
+                    </React.Fragment>
                   ))}
                   {canEd && (
                     <td style={{ ...td, textAlign: 'center' }}>
@@ -441,8 +576,14 @@ function HwCard({ p, pk, pkgIdx, canEd }: { p: Project; pk: ServicePackage; pkgI
                   )}
                 </tr>
               ))}
+              {lock && goneHere.map((r) => <GoneRow key={r.id} r={r} style={td} canEd={canEd} />)}
+              {lock && (
+                <TotalRow svc={pk.svc} style={td} canEd={canEd}
+                  pairs={[...extras.map((r) => ({ ho: lockQty(lock, r.id), now: r.qty as string | null })), ...goneHere.map((r) => ({ ho: r.qty as string | null, now: null }))]} />
+              )}
             </tbody>
           </table>
+          </div>
         ) : (
           <div style={{ fontSize: 12, color: 'var(--text2)', marginTop: 4 }}>{t('没有额外项目。硬件可以一行都没有。', 'No extra items. A hardware service can have none.')}</div>
         )}

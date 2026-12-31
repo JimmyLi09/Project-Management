@@ -393,6 +393,18 @@ export interface ServiceRecord {
   [k: string]: string | number | undefined;
 }
 
+/* ===== REQ-102 · 交接数量 ↔ 完成数量 =====
+   QtyLock:交接时的那一份。rows = 4 栏行(软件的行和硬件的额外项目行),recs = 每份服务包的登记表(整份)。
+   frozenAt = PM 接单的时间:有了它,这一份谁也改不了。backfill = 上线时补锁(升级前已经交接的项目)。 */
+export interface QtyLockRow { id: string; svc: string; item: string; detail: string; qty: string; pk?: string }
+export interface QtyLockRec { pk: string; svc: string; label?: string; rec: Record<string, string> }
+export interface QtyLock { at: number; by: string; rows: QtyLockRow[]; recs: QtyLockRec[]; frozenAt?: number; backfill?: boolean }
+/* QtyDone:PM 提交完成包时核对的结果。ho = 交接时(null = 交接后新增的行),fin = 实际完成,why = 原因;gone = 交接后删掉的行。
+   recs = 提交那一刻硬件登记表里和交接时不一样的字段 */
+export interface QtyDoneRow { id: string; svc: string; item: string; detail: string; ho: string | null; fin: string; why: string; pk?: string; gone?: boolean }
+export interface QtyRecDiff { pk: string; svc: string; label?: string; key: string; ho: string; now: string }
+export interface QtyDone { at: number; by: string; rows: QtyDoneRow[]; recs: QtyRecDiff[] }
+
 export type DecisionStatus = 'pending' | 'approved' | 'rejected' | 'needinfo';
 
 export interface DirectorUpdate {
@@ -541,6 +553,11 @@ export interface Project {
   /* REQ-054:售前接洽(AV 立项询价建的)—— 有这个字段、且没转成正式项目的,就是售前记录:没有编号、
      不进正式项目的列表和统计(lib/approach.ts) */
   approach?: Approach;
+  /* REQ-102:交接时的数量(Sales 提交交接时锁一份,PM 接单后永远不变)和 PM 提交完成包时逐行填的「实际完成」。
+     qtyDone = 最近一次提交的那份;以前提交的留在 qtyDoneLog 里。三样都只加不改 Job Record(lib/qty102.ts) */
+  qtyLock?: QtyLock;
+  qtyDone?: QtyDone;
+  qtyDoneLog?: QtyDone[];
   /* ===== v2.2 Version 1A post-sales workflow ===== */
   version?: number; // server-injected optimistic-lock counter (CAS)
   workflowVersion?: number; // schema version of the workflow blocks below (1)

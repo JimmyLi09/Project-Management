@@ -34,6 +34,8 @@ import { ensure093, rename093 } from './place093';
 import { ensure095, rename095 } from './fix095';
 import { ensure100, rename100 } from './notice100';
 import { migrate101, rename101 } from './scope101';
+import { migrate102 } from './qty102';
+import { syncLock102 } from '@/lib/qty102';
 import { ensure097, rename097 } from './kb097store';
 import { ensure098, rename098 } from './kpi098store';
 import { DEFAULT_MODULES } from '@/lib/train068cfg';
@@ -155,6 +157,9 @@ function setupDb(db: Database.Database): Database.Database {
   setup065(db);
   setup070(db);
   setup077(db);
+  /* REQ-102:已经交接过、完成包还没批准、Job Record 有内容的项目,把现在的 Job Record 当作「交接时」锁一份(标「上线时补锁」)。
+     放在所有项目迁移之后(那时 Job Record 的行才是最终的样子)。只加一个字段、只跑一次,报告写到 data/migrations */
+  try { migrate102(db, DATA_DIR, Date.now()); } catch (e) { console.warn('[REQ-102] 交接数量补锁没做成(下次启动再试):', e); }
   scheduleBackups(db);
   scheduleUsagePrune(db);
   return db;
@@ -1604,6 +1609,7 @@ export function importRegisterRecords(
       p.log = [...entries, ...((p.log as { at: number; by: string; text: string }[]) || [])].slice(0, 200);
       /* REQ-049:新加的业务也要有 Job Record 那 1 行 —— 不存的话每次读都补一行新 id 的,改 / 删都对不上 */
       ensureJobRows(p);
+      syncLock102(p, now);   // REQ-102:PM 还没接单的,交接时的那份跟着重新锁;接了单的不变
       const { updatedAt: _u, version: _v, ...pdata } = p;
       upd.run(JSON.stringify(pdata), now, hit.id);
       updated++;
@@ -1675,6 +1681,7 @@ export function importJobRows(
       const lp = { n, svc: [...svcs].join(', ') } as LogParams;
       const entry = { at: now, by: actor, text: logZh('job.import', lp), k: 'job.import', p: lp };
       p.log = [entry, ...((p.log as { at: number; by: string; text: string }[]) || [])].slice(0, 200);
+      syncLock102(p, now);   // REQ-102:同上
       const { updatedAt: _u, version: _v, ...pdata } = p;
       upd.run(JSON.stringify(pdata), now, id);
       appendAudit(id, [entry]);
