@@ -9,7 +9,7 @@ import { projCode } from '@/lib/project';
 import type { Project, ProjectContact } from '@/lib/types';
 import { LINES } from '@/av/core/lines';
 import type { BusinessLine } from '@/av/core/types';
-import { applyAction, PermissionError, ValidationError } from './actions';
+import { applyAction, logAddedSince, PermissionError, ValidationError } from './actions';
 import { appendAudit, getDb, getEffectiveTemplate, getProject, nextProjectSerial, saveProjectCAS } from './db';
 import { getInquiry } from './avdb';
 
@@ -39,7 +39,7 @@ export function convertApproach(u: Identity, id: string, opts: { quotationNo?: s
     const p = loadApproach(u, id);
     if (!isOpenApproach(p)) throw new ValidationError('只有还开着的售前记录能转为正式项目');
     const expected = p.version || 0;
-    const logBefore = (p.log || []).length;
+    const logTop = p.log?.[0];
     p.serial = nextProjectSerial();
     p.approach = { ...p.approach!, status: 'converted', convertedAt: Date.now(), convertedBy: u.name };
     const no = String(p.serial).padStart(3, '0');
@@ -53,7 +53,7 @@ export function convertApproach(u: Identity, id: string, opts: { quotationNo?: s
       applyAction(u, p, { type: 'addOwner', name: pm });
     }
     saveOrStale(p, expected);
-    appendAudit(p.id, (p.log || []).slice(0, (p.log || []).length - logBefore));
+    appendAudit(p.id, logAddedSince(p, logTop));
     return p;
   })();
 }
@@ -169,7 +169,7 @@ export function mergeApproach(u: Identity, id: string, targetId: string): { appr
     const plan = mergePlan(ap, t);
     if (!plan.ok) throw new ValidationError(plan.reason);
     const expAp = ap.version || 0, expT = t.version || 0;
-    const tLog0 = (t.log || []).length, apLog0 = (ap.log || []).length;
+    const tTop = t.log?.[0], apTop = ap.log?.[0];
     /* 并入是一个整体动作,权限在入口校验过(Sales / PD / BD);里面给目标加服务包走现成的「加业务」,不再按目标项目的编辑权限拦 */
     const sys: Identity = { name: u.name, role: 'director' };
     for (const x of plan.svcs) {
@@ -231,8 +231,8 @@ export function mergeApproach(u: Identity, id: string, targetId: string): { appr
     logTo(ap, entry(u.name, 'approach.merged', { target: `${tNo ? tNo + ' · ' : ''}${t.name}` }));
     saveOrStale(t, expT);
     saveOrStale(ap, expAp);
-    appendAudit(t.id, (t.log || []).slice(0, (t.log || []).length - tLog0));
-    appendAudit(ap.id, (ap.log || []).slice(0, (ap.log || []).length - apLog0));
+    appendAudit(t.id, logAddedSince(t, tTop));
+    appendAudit(ap.id, logAddedSince(ap, apTop));
     return { approach: ap, target: t, plan };
   })();
 }

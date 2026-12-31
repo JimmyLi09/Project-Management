@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { currentUser } from '@/server/session';
 import { canSeeProject, identityOf } from '@/lib/permissions';
 import { appendAudit, getProject, saveProjectCAS } from '@/server/db';
-import { applyAction, PermissionError, ValidationError } from '@/server/actions';
+import { applyAction, logAddedSince, PermissionError, ValidationError } from '@/server/actions';
 import { redactProject } from '@/lib/permRedact';
 import { withCapGaps } from '@/server/assignGate';
 import { newId } from '@/lib/project';
@@ -33,7 +33,7 @@ export async function POST(req: NextRequest, { params }: Params) {
   const name = (file.name || 'file').replace(/[\\/\u0000-\u001f]/g, '_').slice(0, 160);
   const meta = { id: fid, name, size: file.size, by: user.name, at: now };
   const expected = p.version || 0;
-  const logLen = (p.log || []).length;
+  const logTop = p.log?.[0];
   try {
     applyAction(identityOf(user), p, { type: 'roundAttach', pkg, id: rev, src }, { file: meta });
   } catch (e) {
@@ -47,6 +47,6 @@ export async function POST(req: NextRequest, { params }: Params) {
     deleteRevFile(fid);
     return NextResponse.json({ error: '此项目刚被他人修改,请重新上传 / The project was just changed by someone else — upload again', stale: true }, { status: 409 });
   }
-  appendAudit(id, (p.log || []).slice(0, Math.max(0, (p.log || []).length - logLen)));
+  appendAudit(id, logAddedSince(p, logTop));
   return NextResponse.json({ project: redactProject(identityOf(user), withCapGaps([p])[0]), file: meta });
 }

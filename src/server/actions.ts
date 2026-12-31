@@ -44,7 +44,7 @@ import { tplNamesFrom } from '@/lib/checklistScope';
 import {
   ALL, clGroups, dropSvc, findClItem, inScope, instOf, mergeIntoProject, moveToRemoved, projectSvcs, replaceSection, restoreRemoved,
 } from '@/lib/sharedChecklist';
-import type { CalendarSchedule, CalendarStage, ChecklistItem, ChecklistStatus, DelayReason, DelayRec, MatChange, MatHow, Project, ReceiptRecord, ScheduleRow, ScheduleStatus } from '@/lib/types';
+import type { CalendarSchedule, CalendarStage, ChecklistItem, ChecklistStatus, DelayReason, DelayRec, LogEntry, MatChange, MatHow, Project, ReceiptRecord, ScheduleRow, ScheduleStatus } from '@/lib/types';
 import { cleanReceipt, sortReceipts, syncFromLatest, syncToLatest } from '@/lib/receipts';
 import { applyProjField, projSourceOf } from '@/lib/records';
 import { logZh, type LogParams } from '@/lib/logmsg';
@@ -276,6 +276,14 @@ function logIt(p: Project, by: string, k: string, params?: LogParams) {
   p.log = p.log || [];
   p.log.unshift({ at: Date.now(), by, text: logZh(k, params), k, p: params });
   if (p.log.length > 200) p.log.length = 200;
+}
+/* 这次动作新写进 p.log 的那几条(要写进永久审计 audit_log 的):动作前先记下最上面那条
+   (const logTop = p.log?.[0]),动作后取它上面的。不能按长度差算 —— 上面把日志截在 200 条,
+   满了以后长度前后都是 200、差是 0,永久审计就一条也写不进。 */
+export function logAddedSince(p: Project, top: LogEntry | undefined): LogEntry[] {
+  const log = p.log || [];
+  const i = top ? log.indexOf(top) : -1;
+  return i < 0 ? log.slice() : log.slice(0, i);
 }
 
 /* ===== REQ-045 开 Invoice 自动归档 =====
