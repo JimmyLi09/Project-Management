@@ -141,6 +141,9 @@ export function mergeItems(src: MergeSource[]): { item: ChecklistItem; conflicts
 
   const shots: string[] = [];
   src.forEach((s) => (s.item.shots || []).forEach((d) => { if (d && !shots.includes(d)) shots.push(d); }));
+  /* REQ-103:Latest Info 的图片同样合在一起(相同的只留一张) */
+  const infoShots: string[] = [];
+  src.forEach((s) => (s.item.infoShots || []).forEach((d) => { if (d && !infoShots.includes(d)) infoShots.push(d); }));
 
   const seen = new Set<string>();
   const receipts: ReceiptRecord[] = [];
@@ -173,6 +176,7 @@ export function mergeItems(src: MergeSource[]): { item: ChecklistItem; conflicts
   };
   if (!item.highlight) delete item.highlight;
   if (!item.updatedAt) delete item.updatedAt;
+  if (infoShots.length) item.infoShots = infoShots; else delete item.infoShots;
   return { item, conflicts };
 }
 

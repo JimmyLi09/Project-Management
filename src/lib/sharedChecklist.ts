@@ -113,6 +113,7 @@ function newFrom(src: ChecklistItem, svcs: string[], withContent?: boolean): Che
   return {
     ...src, id: newId(), svcs,
     shots: [...(src.shots || [])],
+    ...(src.infoShots ? { infoShots: [...src.infoShots] } : {}),   // REQ-103
     receipts: (src.receipts || []).map((r) => ({ ...r, id: 'rc' + newId() })),
   };
 }

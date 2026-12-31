@@ -145,6 +145,8 @@ export interface ChecklistItem {
   received?: string; // REQ-013/019: what was received (file name / note) — filling it auto-sets Received + today
   shot?: string; // legacy single dataURL thumbnail (migrated into shots)
   shots?: string[]; // multiple dataURL thumbnails per item
+  /* REQ-103:Latest Info 的图片(实际收到的东西、往来邮件的截图),和参考图 shots(要什么样的资料)分开存。没有图片时不存在 */
+  infoShots?: string[];
   owner?: string; // responsible person (name), shown with an avatar
   highlight?: boolean; // mark this item's remark as important (bright colour)
   updatedAt?: number; // last time this item changed (for "last update" column)
@@ -185,6 +187,7 @@ export interface ClCell {
   received?: string;
   owner?: string;
   shots?: string[];
+  infoShots?: string[];   // REQ-103:Latest Info 的图片
   receipts?: ReceiptRecord[];
   highlight?: boolean;
   updatedAt?: number;

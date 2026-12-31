@@ -9,6 +9,7 @@ import { STAGES, stageIdx, SVC, svcColor } from '@/lib/templates';
 import type { ChecklistItem, Project, ServicePackage } from '@/lib/types';
 import { cellLabel, pkgLabel, type ClFields } from '@/lib/clCells';
 import { clGroupHidden } from '@/lib/interior';
+import { cleanCols103, groupLine103, PREF_COLS_103, statusMeta103, tone103, TONE_BG_103, type Tone103 } from '@/lib/grid103';
 import type { XBook, XCover, XHead, XRow, XSection, XSheet, XStyle, XTable } from '@/lib/exportXlsx';
 import {
   dayMon, edgeOf, ganttLine, ganttPos, ganttWeeks, GANTT_STATUS, holidayOf, inMonth, keyDates, monthTitle, monthWeeks, monthsOf,
@@ -42,7 +43,8 @@ function resolveNotes(zhRaw: string | null, enRaw: string | null): { zh: string;
   return { zh, en };
 }
 
-type Cols = { owner: boolean; start: boolean; due: boolean; status: boolean; clOwner: boolean; clStatus: boolean; clDate: boolean; clRemark: boolean; clSvcs: boolean };
+/* REQ-103:清单的栏和页面上的表格一样 —— 多了 Latest Info(clInfo)、参考图(clRef);负责人 / 参考图默认跟页面「多显示」的选择走 */
+type Cols = { owner: boolean; start: boolean; due: boolean; status: boolean; clOwner: boolean; clStatus: boolean; clInfo: boolean; clDate: boolean; clRemark: boolean; clSvcs: boolean; clRef: boolean };
 export type ExportScope = 'all' | 'schedule' | 'checklist';
 type Order = 'byPkg' | 'schedFirst' | 'clFirst';
 /* REQ-018 的三种表格样式 + REQ-056 的月历 / 甘特(只用于预览和 PDF) */
@@ -60,7 +62,17 @@ export default function ExportOverlay({ p, onClose, scope = 'all', clScope = 'al
   const { me, setToast } = useStore();
   const [lang, setLang] = useState<'en' | 'zh'>(appLang);
   /* REQ-055:清单的「负责人」也有开关了 —— 默认和以前一样:有分类就出,无分类(REQ-014)不出 */
-  const [cols, setCols] = useState<Cols>({ owner: true, start: true, due: true, status: true, clOwner: !p.noCategories, clStatus: true, clDate: true, clRemark: true, clSvcs: true });
+  const [cols, setCols] = useState<Cols>({ owner: true, start: true, due: true, status: true, clOwner: false, clStatus: true, clInfo: true, clDate: true, clRemark: true, clSvcs: false, clRef: false });
+  /* REQ-103:页面上「多显示」打开的栏(负责人、参考图)一起导出 */
+  useEffect(() => {
+    let live = true;
+    fetch(`/api/prefs?k=${PREF_COLS_103}`).then((r) => (r.ok ? r.json() : null)).then((d) => {
+      if (!live || !d) return;
+      const c = cleanCols103(d.value);
+      setCols((x) => ({ ...x, clOwner: c.owner, clRef: c.ref }));
+    }).catch(() => undefined);
+    return () => { live = false; };
+  }, []);
   const [sec, setSec] = useState<ExportScope>(scope);
   const [order, setOrder] = useState<Order>('byPkg');
   const [orient, setOrient] = useState<'portrait' | 'landscape'>('portrait');
@@ -159,8 +171,14 @@ export default function ExportOverlay({ p, onClose, scope = 'all', clScope = 'al
     /* REQ-058:组内小标题行 */
     ? <tr key={row.key} className="ex-sec" data-testid="ex-cl-sec"><td colSpan={row.cells[0]?.span}>{row.cells[0]?.v}</td></tr>
     : (
-      <tr key={row.key} data-testid={testid}>
-        {row.cells.map((c, i) => <td key={i} colSpan={c.span} style={cssOf(c.st)}>{c.v}{c.sub && <div className="ex-sub">{c.sub}</div>}</td>)}
+      <tr key={row.key} data-testid={testid} data-fill={row.fill || ''} style={row.fill ? { background: row.fill } : undefined}>
+        {row.cells.map((c, i) => (
+          <td key={i} colSpan={c.span} style={cssOf(c.st)}>
+            {c.v}{c.sub && <div className="ex-sub">{c.sub}</div>}
+            {/* REQ-103:格子里的图片(Latest Info 的图、参考图) */}
+            {c.imgs && c.imgs.length > 0 && <div className="ex-imgs">{c.imgs.map((s, k) => <img key={k} src={s} alt="" data-testid="ex-cl-img" />)}</div>}
+          </td>
+        ))}
       </tr>
     ));
 
@@ -438,8 +456,17 @@ export default function ExportOverlay({ p, onClose, scope = 'all', clScope = 'al
   const selSvcs = [...new Set(selPkgs.map((x) => x.pkg.svc))];
   const selIds = new Set(selPkgs.map((x) => x.pkg.id).filter(Boolean) as string[]);
   const allSvcs = [...new Set(p.packages.map((x) => x.svc))];
-  type ClRow = { key: string; name: string; svcs: string; owner: string; status: string; pending: boolean; received: string; date: string; remark: string; sub: string; sec: string };
+  type ClRow = { key: string; name: string; svcs: string; owner: string; status: string; pending: boolean; received: string; date: string; remark: string; sub: string; sec: string;
+    no: string; stKey: string; tone: Tone103; info: string[]; ref: string[] };   // REQ-103:序号、状态的键、行色、两种图片
   function clRows(): { g: { group: string; groupEn: string }; rows: ClRow[] }[] {
+    const today = todayMid();
+    let seq = 0;
+    /* 序号:导出的这一份里连续编号;分格的项和页面一样是 3.1、3.2 */
+    const numbered = (rows: ClRow[]): ClRow[] => {
+      if (!rows.length) return rows;
+      seq += 1;
+      return rows.map((r, i) => ({ ...r, no: rows.length > 1 ? `${seq}.${i + 1}` : String(seq) }));
+    };
     /* REQ-013: blank items are exported too (kept Pending) unless the user
        unticks 「含空白项」. N/A rows are always dropped. */
     const keepC = (c: ClFields) => c.status !== 'na' && (blanks || !!(c.date || c.remark || c.received) || c.status !== 'pending');
@@ -450,6 +477,7 @@ export default function ExportOverlay({ p, onClose, scope = 'all', clScope = 'al
     const rowOf = (it: ChecklistItem, c: ClFields, key: string, nm: string, svcs: string): ClRow => ({
       key, name: nm, svcs, owner: c.owner || '', status: clStat[c.status] || c.status, pending: c.status === 'pending', received: c.received || '', date: c.date || '', remark: c.remark || '',
       sub: subOf(it), sec: secOf(it),
+      no: '', stKey: c.status, tone: tone103(c, today), info: c.infoShots || [], ref: c.shots || [],
     });
     const one = (it: ChecklistItem): ClRow[] => {
       if (!(it.svcs || allSvcs).some((sv) => selSvcs.includes(sv))) return [];
@@ -469,8 +497,8 @@ export default function ExportOverlay({ p, onClose, scope = 'all', clScope = 'al
     /* REQ-058:不包含室内部分时,「室内资料」那一组不导出 */
     const cl = (p.checklist || []).filter((g) => !clGroupHidden(p, g));
     return p.noCategories
-      ? [{ g: { group: '', groupEn: '' }, rows: cl.flatMap((g) => g.items).flatMap(one) }]
-      : cl.map((g) => ({ g, rows: g.items.flatMap(one) })).filter((x) => x.rows.length);
+      ? [{ g: { group: '', groupEn: '' }, rows: cl.flatMap((g) => g.items).flatMap((it) => numbered(one(it))) }]
+      : cl.map((g) => ({ g, rows: g.items.flatMap((it) => numbered(one(it))) })).filter((x) => x.rows.length);
   }
   /* 导出的文件名带上所选业务(171-50JHS_Checklist_CGI+Animation);打印成 PDF 时浏览器拿 document.title 当文件名 */
   const pickedNames = selPkgs.map(({ pkg }) => (p.packages.filter((x) => x.svc === pkg.svc).length > 1 ? pkgLabel(p, pkg, 'en') : (SVC[pkg.svc]?.en || pkg.svc)));
@@ -487,22 +515,38 @@ export default function ExportOverlay({ p, onClose, scope = 'all', clScope = 'al
     const flat = !!p.noCategories; // REQ-014: export follows the chosen mode
     const showOwner = cols.clOwner;
     const showSvcs = cols.clSvcs && (allSvcs.length > 1 || p.packages.length > 1);
+    /* REQ-103:和页面上的表格一样的栏 —— #、Description、Status、Latest Info、Latest Info Date、备注,打开的可选栏(负责人、参考图)跟在后面。
+       空的格子就是空的(不写「—」):导出的表改完可以原样复制粘贴回平台 */
     const heads: XHead[] = [
-      { v: T('信息项', 'Item'), xw: 58 },
-      ...(showSvcs ? [{ v: T('适用服务', 'Applies to'), w: '14%', xw: 18 }] : []),
-      ...(showOwner ? [{ v: T('负责人', 'Owner'), w: '12%', xw: 16 }] : []),
-      ...(cols.clStatus ? [{ v: T('状态 / 收到内容', 'Status / Received'), w: '22%', xw: 26 }] : []),
-      ...(cols.clDate ? [{ v: T('收到日期', 'Date received'), w: '12%', xw: 14 }] : []),
-      ...(cols.clRemark ? [{ v: T('备注', 'Remark'), w: '20%', xw: 30 }] : []),
+      { v: '#', w: '5%', xw: 6 },
+      { v: T('Description 信息项', 'Description'), xw: 44 },
+      ...(showSvcs ? [{ v: T('适用服务', 'Applies to'), w: '12%', xw: 16 }] : []),
+      ...(cols.clStatus ? [{ v: T('Status 状态', 'Status'), w: '10%', xw: 12 }] : []),
+      ...(cols.clInfo ? [{ v: T('Latest Info 最新情况', 'Latest Info'), w: '22%', xw: 34 }] : []),
+      ...(cols.clDate ? [{ v: 'Latest Info Date', w: '11%', xw: 15 }] : []),
+      ...(cols.clRemark ? [{ v: T('备注 / 下一步', 'Notes / next step'), w: '18%', xw: 28 }] : []),
+      ...(showOwner ? [{ v: T('负责人', 'Owner'), w: '9%', xw: 14 }] : []),
+      ...(cols.clRef ? [{ v: T('参考图', 'Reference'), w: '14%', xw: 26 }] : []),
     ];
-    const row = (r: ClRow): XRow => ({ key: r.key, cells: [
-      { v: r.name, ...(r.sub ? { sub: r.sub } : {}) },
-      ...(showSvcs ? [{ v: r.svcs }] : []),
-      ...(showOwner ? [{ v: r.owner || '—' }] : []),
-      ...(cols.clStatus ? [{ v: `${r.status}${r.received ? ` — ${r.received}` : ''}`, st: r.pending ? { fill: '#fffbeb' } : undefined }] : []),
-      ...(cols.clDate ? [{ v: r.date || '—' }] : []),
-      ...(cols.clRemark ? [{ v: r.remark || '—', st: { pre: true } }] : []),
-    ] });
+    const row = (r: ClRow): XRow => {
+      const m = statusMeta103(r.stKey);
+      return { key: r.key, ...(r.tone ? { fill: TONE_BG_103[r.tone] } : {}), cells: [
+        { v: r.no, st: { align: 'center', color: '#6b6558' } },
+        { v: r.name, ...(r.sub ? { sub: r.sub } : {}) },
+        ...(showSvcs ? [{ v: r.svcs }] : []),
+        ...(cols.clStatus ? [{ v: L === 'zh' ? m.zh : m.en, st: { fill: m.bg, color: m.fg, bold: true } }] : []),
+        ...(cols.clInfo ? [{ v: r.received, ...(r.info.length ? { imgs: r.info } : {}) }] : []),
+        ...(cols.clDate ? [{ v: r.date }] : []),
+        ...(cols.clRemark ? [{ v: r.remark, st: { pre: true } }] : []),
+        ...(showOwner ? [{ v: r.owner }] : []),
+        ...(cols.clRef ? [{ v: '', ...(r.ref.length ? { imgs: r.ref } : {}) }] : []),
+      ] };
+    };
+    /* 分组行和页面一样:组名、来源、几项、已确认几项、百分比(按导出的这些行算) */
+    const groupTitle = (g: { group: string; groupEn: string }, rows: ClRow[]) => {
+      const conf = rows.filter((r) => r.stKey === 'confirmed').length;
+      return groupLine103(g, { n: rows.length, conf, pct: rows.length ? Math.round((conf / rows.length) * 100) : 0 }, L);
+    };
     const groups = clRows();
     const empty = groups.length === 0 || groups.every((x) => !x.rows.length);
     /* REQ-058:组内小标题 —— 和上一行不同时先出一行(只有一格,横跨整行) */
@@ -512,7 +556,7 @@ export default function ExportOverlay({ p, onClose, scope = 'all', clScope = 'al
     ]);
     const tables: XTable[] = empty ? [] : flat
       ? [{ heads, rows: withSec(groups[0].rows) }]
-      : groups.map(({ g, rows }) => ({ group: (L === 'zh' ? g.group : g.groupEn || g.group) || '', heads, rows: withSec(rows) }));
+      : groups.map(({ g, rows }) => ({ group: groupTitle(g, rows), heads, rows: withSec(rows) }));
     const heading = `${T('信息清单', 'Information Checklist')}${partial ? ` — ${[...new Set(selPkgs.map(({ pkg }) => (p.packages.filter((x) => x.svc === pkg.svc).length > 1 ? pkgLabel(p, pkg, L) : svcLabel(pkg.svc))))].join(L === 'zh' ? '、' : ', ')}` : ''}`;
     return { heading, color: selSvcs.length === 1 ? svcColor(selSvcs[0]) : undefined, flat, heads, tables, empty };
   }
@@ -695,7 +739,7 @@ export default function ExportOverlay({ p, onClose, scope = 'all', clScope = 'al
         {T('栏位', 'Columns')}:
         {showSched && <span className="ex-grp">{T('排期', 'Schedule')} {colToggle('owner', '负责', 'Owner')}{colToggle('start', '开始', 'Start')}{colToggle('due', '到期', 'Due')}{colToggle('status', '状态', 'Status')}</span>}
         {showCl && (
-          <span className="ex-grp">{T('清单', 'Checklist')} {colToggle('clOwner', '负责人', 'Owner')}{colToggle('clStatus', '状态', 'Status')}{colToggle('clDate', '日期', 'Date')}{colToggle('clRemark', '备注', 'Remark')}{(p.packages.length > 1) && colToggle('clSvcs', '适用服务', 'Applies to')}
+          <span className="ex-grp">{T('清单', 'Checklist')} {colToggle('clStatus', 'Status 状态', 'Status')}{colToggle('clInfo', 'Latest Info', 'Latest Info')}{colToggle('clDate', '日期', 'Date')}{colToggle('clRemark', '备注', 'Notes')}{colToggle('clOwner', '负责人', 'Owner')}{colToggle('clRef', '参考图', 'Reference')}{(p.packages.length > 1) && colToggle('clSvcs', '适用服务', 'Applies to')}
             <label className="ex-col" title={T('未收到的空白项也一并导出(状态 Pending)', 'Export blank items too (kept Pending)')}>
               <input type="checkbox" checked={blanks} onChange={() => setBlanks(!blanks)} data-testid="ex-blanks" /> {T('含空白项', 'Include blanks')}
             </label>

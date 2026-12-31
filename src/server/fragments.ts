@@ -37,7 +37,7 @@ export function freshSchedule(rows: ScheduleRow[], withContent = false): Schedul
    等于把这份清单连同它的进度整份搬过去。 */
 export function freshChecklist(groups: ChecklistGroup[], withContent = false): ChecklistGroup[] {
   /* REQ-050: 分格的项每一格同样处理;修改记录不跟着走(那是原项目这一项的历史) */
-  const blank = { status: 'pending' as const, date: '', remark: '', received: '', shots: [] as string[], highlight: false, updatedAt: undefined, receipts: [] as never[] };
+  const blank = { status: 'pending' as const, date: '', remark: '', received: '', shots: [] as string[], infoShots: undefined, highlight: false, updatedAt: undefined, receipts: [] as never[] };
   const freshCells = (cells: ChecklistItem['cells']) => cells && Object.fromEntries(Object.entries(cells).map(([k, c]) => [k, withContent
     ? { ...c, receipts: (c.receipts || []).map((r) => ({ ...r, id: newId() })) }
     : { ...c, ...blank }]));
@@ -52,7 +52,7 @@ export function freshChecklist(groups: ChecklistGroup[], withContent = false): C
         ? { ...rest, id: newId(), receipts: (it.receipts || []).map((r) => ({ ...r, id: newId() })), ...(cells ? { cells } : {}) }
         : {
             ...rest, id: newId(), status: 'pending' as const, date: '', remark: '', received: '',
-            shot: undefined, shots: [], highlight: false, updatedAt: undefined,
+            shot: undefined, shots: [], infoShots: undefined, highlight: false, updatedAt: undefined,   // REQ-103:Latest Info 的图片也是内容,不带内容时一起清
             receipts: [],   // REQ-042: 不带内容时收料记录也一并清空
             ...(cells ? { cells } : {}),
           };
@@ -168,8 +168,8 @@ export function statFragment(frag: Fragment, kind: FragmentKind): FragmentStats 
   /* 「有内容」也要把收料记录算进去 —— 一个项只有收料记录、老字段还空着的
      情况是有的(记录是后加的),预览里说「0 项有内容」会骗人。 */
   /* REQ-050:分格的项每格各算(第二格以后的内容不在行上) */
-  const filled = (c: Pick<ChecklistItem, 'status' | 'date' | 'remark' | 'received' | 'shots' | 'receipts'>) =>
-    c.status !== 'pending' || c.date || c.remark || c.received || (c.shots || []).length || (c.receipts || []).length;
+  const filled = (c: Pick<ChecklistItem, 'status' | 'date' | 'remark' | 'received' | 'shots' | 'infoShots' | 'receipts'>) =>
+    c.status !== 'pending' || c.date || c.remark || c.received || (c.shots || []).length || (c.infoShots || []).length || (c.receipts || []).length;
   const withContent = groups.reduce((n, g) => n + (g.items || []).filter(
     (it) => (it.cells ? Object.values(it.cells).some(filled) : filled(it)),
   ).length, 0);
