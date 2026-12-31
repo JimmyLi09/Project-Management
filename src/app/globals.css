@@ -584,3 +584,76 @@ select.gx-st:focus { outline: none; border-color: var(--navy700); box-shadow: 0 
 /* REQ-103:导出预览 / PDF 里格子里的图片 */
 .ex-doc .ex-imgs { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 3px }
 .ex-doc .ex-imgs img { height: 60px; max-width: 100%; border: 1px solid #ddd; border-radius: 3px; display: block }
+
+/* ===== REQ-104:主页两个页签 + 项目看板 ===== */
+.home-tabs { border-top: 0; border-bottom: 1px solid var(--border); margin: -8px 0 20px }
+.home-tabs .detail-tab { display: inline-flex; align-items: center; gap: 8px; padding: 12px 16px; margin-bottom: -1px }
+.home-tab-n { height: 20px; padding: 0 7px; background: var(--danger); color: #fff; font-size: 11.5px }
+.kpi-grid.two { grid-template-columns: repeat(2, 1fr) }
+.hb-filter { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 18px; margin-bottom: 16px; font-size: 13px }
+.hb-sub { font-size: 12px; color: var(--text2) }
+.hb-f { display: inline-flex; align-items: center; gap: 7px }
+.hb-f select { height: 34px; padding: 4px 9px; max-width: 190px }
+.hb-cards { margin-bottom: 20px }
+.hb-card { cursor: pointer; transition: border-color .12s, box-shadow .12s }
+.hb-card:hover { border-color: #c9d2dc }
+.hb-card.on { border-color: var(--navy900); box-shadow: 0 0 0 1px var(--navy900), var(--shadow) }
+.hb-card-static, .hb-card-static:hover { cursor: default; border-color: var(--border) }
+.hb-card:focus-visible, .hb-seg-part:focus-visible, .hb-prog-row:focus-visible, .hb-bar-row:focus-visible, .hb-table tr:focus-visible { outline: 2px solid var(--navy700); outline-offset: 2px }
+.hb-card-lb { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; color: var(--text2); min-height: 22px }
+.hb-card-v { font-size: 32px }
+.hb-ico { display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; flex-shrink: 0 }
+.hb-meter { height: 8px; border-radius: 999px; background: #e7eefb; overflow: hidden; margin-top: 10px }
+.hb-meter i { display: block; height: 100%; border-radius: 999px; background: var(--info) }
+.hb-three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; margin-bottom: 20px; align-items: start }
+.hb-chart { padding: 16px 18px 18px }
+.hb-head { display: flex; align-items: flex-start; gap: 10px; margin-bottom: 14px; min-height: 30px }
+.hb-head-t { flex: 1; min-width: 0; display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 8px; padding-top: 4px }
+.hb-head > .btn-line { flex-shrink: 0 }
+.hb-head h3 { margin: 0; font-size: 15px; font-weight: 600; color: var(--navy900) }
+.btn-line.sm.hb-tv { height: 28px; padding: 0 10px; font-size: 12px }
+.hb-empty { padding: 26px 10px; text-align: center; color: var(--text2); font-size: 13px }
+/* 图 1:一条分成几段(高 28;段和段之间留 2px 的缝,每段自己的圆角;段上的字只在放得下时写) */
+.hb-seg { display: flex; gap: 2px; height: 28px }
+.hb-seg-part { min-width: 6px; border-radius: 4px; display: flex; align-items: center; padding-left: 8px; font-size: 12px; font-weight: 600; white-space: nowrap; cursor: default }
+.hb-seg-part:hover, .hb-seg-part:focus-visible { filter: brightness(1.08) }
+.hb-legend { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 12px; font-size: 12.5px }
+.hb-lg1 { display: inline-flex; align-items: center; gap: 6px }
+/* 图 2:每个项目一行 —— 图标 + 名字、细进度条、百分比 */
+.hb-prog { display: flex; flex-direction: column }
+.hb-prog-row { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(50px, 1fr) 42px; gap: 10px; align-items: center; padding: 7px 6px; border-radius: 6px; cursor: pointer; font-size: 13px }
+.hb-prog-nm { display: flex; align-items: center; gap: 7px; min-width: 0 }
+.hb-track { height: 8px; border-radius: 999px; background: #e7eefb; overflow: hidden }
+.hb-track i { display: block; height: 100%; border-radius: 999px; background: var(--info) }
+.hb-prog-pc { text-align: right; font-size: 12.5px; font-weight: 600; color: var(--text) }
+/* 图 3:横条从左边的基线长出来(左边直角、右边 4px 圆角),数写在条的末端 */
+.hb-bars { display: flex; flex-direction: column; gap: 4px }
+.hb-bar-row { display: grid; grid-template-columns: minmax(96px, 36%) 1fr; gap: 10px; align-items: center; padding: 6px; border-radius: 6px; font-size: 13px }
+.hb-bar-row:hover { background: var(--hover-bg) }
+.hb-bar-lb { display: flex; align-items: center; gap: 6px; color: var(--text) }
+.hb-bar-area { display: flex; align-items: center; gap: 8px; min-width: 0 }
+.hb-bar { display: block; height: 16px; min-width: 2px; border-radius: 0 4px 4px 0; background: var(--info); flex-shrink: 0 }
+.hb-bar.over { background: var(--danger) }
+.hb-bar-v { font-size: 12.5px; font-weight: 600; color: var(--text) }
+.hb-note { margin-top: 12px; font-size: 12px; color: var(--text2); line-height: 1.6 }
+/* 表格(展开的项目列表、每张图的「看表格」) */
+.hb-scroll { overflow-x: auto }
+.hb-table { width: 100%; border-collapse: collapse; font-size: 13px }
+.hb-table th { text-align: left; font-size: 11.5px; font-weight: 600; color: var(--text2); padding: 8px 8px; border-bottom: 1px solid var(--border); white-space: nowrap }
+.hb-table td { padding: 9px 8px; border-top: 1px solid var(--row-line); vertical-align: middle }
+.hb-table .num { text-align: right; white-space: nowrap }
+.hb-table.wide th, .hb-table.wide td { padding-left: 12px; padding-right: 12px }
+/* 悬停 / 键盘焦点的提示 */
+.hb-tip { position: fixed; z-index: 70; max-width: 260px; background: #10243D; color: #fff; border-radius: 8px; padding: 8px 11px; font-size: 12px; line-height: 1.5; box-shadow: var(--shadow-lg); pointer-events: none }
+.hb-tip b { display: block; font-size: 13px }
+.hb-tip span { opacity: .85 }
+@media (max-width: 1100px) { .hb-three { grid-template-columns: 1fr } }
+@media (max-width: 640px) {
+  .kpi-grid.six.hb-cards { grid-template-columns: repeat(2, 1fr); gap: 10px }
+  .hb-cards .kpi { padding: 14px }
+  .hb-card-v { font-size: 26px }
+  .hb-filter { padding: 10px 12px }
+  .hb-f select { max-width: 150px }
+  .hb-chart { padding: 14px 12px 16px }
+  .home-tabs { margin-top: -4px }
+}

@@ -1,34 +1,59 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
-import { useGone, useStore } from '../store';
-import { isGoneKey } from '@/lib/gone088';
-import {
-  fmtDate, isMyProject, overdueItems, pkgStart, pkgSuffix, planDates, projectHealth, projStage,
-  schedProgress, staleInfo, todayMid,
-} from '@/lib/project';
-import { teamLoads } from '@/lib/alloc';
+import { useStore } from '../store';
+import { fmtDate, isMyProject, overdueItems, pkgStart, planDates, projectHealth, projStage, schedProgress, todayMid } from '@/lib/project';
 import { isArchivedFor, isFull } from '@/lib/permissions';
 import { bizLabel } from '@/lib/train';
-import { svcColor, svcName } from '@/lib/templates';
 import { useLang } from '@/lib/i18n';
-import { Avatar, Ell, healthColor, HM, Icon, Pill, ProgressBar } from '../ui';
-import type { Project } from '@/lib/types';
+import { Ell, HM, Icon, Pill } from '../ui';
 import RevQuoteList from '../RevQuoteList';
 import { MatQuoteList, RiskBoard } from '../RiskBoard';
 import MonthNumbers from '../MonthNumbers';
-import { WaitingOnMe, WaitingOnOthers } from '../MyQueue';
-import { Panel100 } from '../Notice100';
+import { useMySteps, WaitingOnMe, WaitingOnOthers } from '../MyQueue';
+import { Panel100, useNotice100 } from '../Notice100';
+import HomeBoard from './HomeBoard';
+import { homeSub104, homeTab104, type Filter104, type HomeTab104 } from '@/lib/board104';
 import { OverduePanel } from '../Overdue075';
 import { staleOf, useWeekly } from '../Weekly076';
 import { stageCounts } from '@/lib/overdue075';
 
+/* REQ-104:主页分两个页签 ——「项目看板」(默认;数字卡 + 3 张图,HomeBoard.tsx)和「待处理」(原来主页上要人动手的块,原样搬过来)。
+   页签写在网址的 s 上:?v=overview = 项目看板,?v=overview&s=todo = 待处理 */
 export default function OverviewView() {
-  const { projects, users, me, setView, go, openProject, rulesFor } = useStore();
+  const { view, me, setView } = useStore();
+  const { t } = useLang();
+  const tab: HomeTab104 = homeTab104(view.name === 'overview' ? view.sub : undefined);
+  /* 「待处理」上的红色数字 = 等我处理的条数:「等我处理」那一块 + REQ-100「培训 · 等我处理」那一块(只读账号没有这两块) */
+  const steps = useMySteps();
+  const n100 = useNotice100();
+  const nTodo = me.role === 'viewer' ? 0 : steps.length + n100.score.length + n100.result.length;
+  /* 看板的筛选放在这一层:切到「待处理」再切回来还在 */
+  const [f, setF] = useState<Filter104>({});
+  const goTab = (k: HomeTab104) => { if (k !== tab) setView({ name: 'overview', ...(homeSub104(k) ? { sub: homeSub104(k) } : {}) }); };
+  return (
+    <>
+      <div className="detail-tabs home-tabs" role="tablist" data-testid="home-tabs" data-tab={tab}>
+        <button role="tab" aria-selected={tab === 'board'} className={`detail-tab ${tab === 'board' ? 'active' : ''}`} data-testid="home-tab-board" onClick={() => goTab('board')}>
+          {t('项目看板', 'Project board')}
+        </button>
+        <button role="tab" aria-selected={tab === 'todo'} className={`detail-tab ${tab === 'todo' ? 'active' : ''}`} data-testid="home-tab-todo" onClick={() => goTab('todo')}>
+          {t('待处理', 'Needs action')}
+          {nTodo > 0 && <span className="badge tnum home-tab-n" data-testid="home-todo-n" title={t(`等我处理 ${nTodo} 条`, `${nTodo} waiting on me`)}>{nTodo}</span>}
+        </button>
+      </div>
+      {tab === 'board' ? <HomeBoard f={f} setF={setF} /> : <HomeTodo />}
+    </>
+  );
+}
+
+/* 「待处理」页签:原来主页上的块,顺序、内容、权限都没变(少的只有搬去看板的「进行中项目」卡、总览看板、团队负载) */
+function HomeTodo() {
+  const { projects, me, setView, go, openProject } = useStore();
   const { lang, t } = useLang();
   const t0 = todayMid();
   /* REQ-011: which KPI is drilled open (null = none) */
-  const [drill, setDrill] = useState<null | 'active' | 'ontime'>(null);
+  const [drill, setDrill] = useState<null | 'ontime'>(null);
 
   /* Overview is personalised: PM/member see their own projects; PD/BD/Sales see all (A5) */
   const active = useMemo(
@@ -36,8 +61,6 @@ export default function OverviewView() {
     [projects, me],
   );
   const capGapProjects = useMemo(() => projects.filter((p) => !isArchivedFor(p, me) && (p.capGaps || []).length > 0), [projects, me]);
-  const monthStart = new Date(t0.getFullYear(), t0.getMonth(), 1).getTime();
-  const newThisMonth = projects.filter((p) => p.created >= monthStart).length;
 
   const healths = active.map((p) => projectHealth(p));
   const onTimeRate = active.length ? Math.round((healths.filter((h) => h === 'ok').length / active.length) * 100) : 100;
@@ -102,17 +125,10 @@ export default function OverviewView() {
     return items.slice(0, 5);
   }, [projects, me, lang, t, wk.byPid]);
 
-  /* REQ-088: 已删除的账号不进这张表(合并的那条只在「团队负载」页出) */
-  const { gone } = useGone();
-  const loads = useMemo(() => teamLoads(projects, users, rulesFor, gone).filter((l) => !isGoneKey(l.name)).slice(0, 5), [projects, users, rulesFor, gone]);
-  const boardList = [...active].sort((a, b) => b.created - a.created).slice(0, 6);
-
   return (
-    <>
-      <div className="kpi-grid">
-        <Kpi label={t('进行中项目', 'Active Projects')} value={String(active.length)} icon="layers" tint="#2E63B7" tintBg="#e7eefb"
-          delta={newThisMonth ? t(`本月新增 ${newThisMonth}`, `+${newThisMonth} this month`) : t('本月无新增', 'none new this month')} deltaColor="var(--text2)"
-          onClick={() => setDrill('active')} />
+    <div data-testid="home-todo">
+      {/* REQ-104:「进行中项目」那张卡的数搬到「项目看板」的「正式项目 · 进行中 n」;这里留两张 */}
+      <div className="kpi-grid two">
         {/* REQ-075:按期率的数字和算法不变;下面一行写清楚它算的是什么(JM 1203:不是交付准时率) */}
         <Kpi label={t('按期率', 'On-time Rate')} value={`${onTimeRate}%`} icon="target" tint="#16865B" tintBg="#e6f2ec" testid="kpi-ontime"
           delta={t(`没有逾期、受阻、临近冻结点的项目占比 · ${sc.withOver} 个项目有逾期阶段`, `Share with nothing overdue, blocked or near a freeze point · ${sc.withOver} project${sc.withOver === 1 ? ' has' : 's have'} overdue stages`)}
@@ -159,47 +175,9 @@ export default function OverviewView() {
         </div>
       )}
 
-      <div className="grid-2col" style={{ display: 'grid', gridTemplateColumns: '1.55fr 1fr', gap: 20, alignItems: 'start' }}>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 20, minWidth: 0 }}>
-          <div className="panel clip">
-            <div className="panel-head">
-              <span className="panel-title">{t('总览看板', 'Master Board')}</span>
-              <a className="panel-link" onClick={() => go('projects')}>{t('查看全部 →', 'View all →')}</a>
-            </div>
-            {boardList.length === 0 && (
-              <div style={{ padding: 30, textAlign: 'center', color: 'var(--text2)', fontSize: 13 }}>
-                {t('暂无进行中的项目 — 点右上角「新建项目」创建。', 'No active projects yet — use New Project to create one.')}
-              </div>
-            )}
-            {boardList.map((p) => <BoardRow key={p.id} p={p} onOpen={() => openProject(p.id)} />)}
-          </div>
-
-          <div className="panel">
-            <div className="panel-head">
-              <span className="panel-title"><Icon name="users" style={{ color: 'var(--navy700)' }} />{t('团队负载', 'Team Allocation')}</span>
-              <a className="panel-link" onClick={() => go('team')}>{t('管理 →', 'Manage →')}</a>
-            </div>
-            <div style={{ padding: '8px 22px 16px' }}>
-              {loads.length === 0 && <div style={{ padding: 18, color: 'var(--text2)', fontSize: 13 }}>{t('暂无 PM / 成员数据。', 'No PM / member data yet.')}</div>}
-              {loads.map((a) => (
-                <div key={a.name} style={{ display: 'grid', gridTemplateColumns: '150px 1fr 66px', gap: 14, alignItems: 'center', padding: '11px 0', borderBottom: '1px solid var(--row-line2)' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-                    <Avatar name={a.name} size={30} />
-                    <div style={{ minWidth: 0 }}>
-                      <Ell style={{ fontSize: 13, fontWeight: 600 }}>{a.name}</Ell>
-                      <div style={{ fontSize: 11, color: 'var(--text2)' }}>{a.isPM ? t('项目经理', 'Project Manager') : t('制作', 'Production')}</div>
-                    </div>
-                  </div>
-                  <ProgressBar pct={a.load} color={healthColor(a.load)} />
-                  <div className="tnum" style={{ fontSize: 12, color: 'var(--text2)', textAlign: 'right' }}>{a.activeProjects.length} {t('项目', 'proj')}</div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 20, minWidth: 0 }}>
-          <div className="panel clip">
+      {/* REQ-104:「总览看板」「团队负载」搬到「项目看板」页签;这里是「我的待办」「向上汇报」两块并排 */}
+      <div className="grid-2col" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20, alignItems: 'start' }}>
+          <div className="panel clip" data-testid="home-mytasks">
             <div className="panel-head">
               <span className="panel-title">{t('我的待办', 'My Tasks')}</span>
               <a className="panel-link" onClick={() => go('mytasks')}>{t('全部 →', 'All →')}</a>
@@ -219,7 +197,7 @@ export default function OverviewView() {
             ))}
           </div>
 
-          <div className="panel" style={{ padding: 22 }}>
+          <div className="panel" style={{ padding: 22 }} data-testid="home-dupdate">
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
               <span className="panel-title">{t('向上汇报', 'Director Update')}</span>
               <a className="panel-link" onClick={() => go('dupdate')}>{t('打开 →', 'Open →')}</a>
@@ -236,7 +214,6 @@ export default function OverviewView() {
               </div>
             ))}
           </div>
-        </div>
       </div>
 
       {/* REQ-011: KPI drill-down modal */}
@@ -244,9 +221,7 @@ export default function OverviewView() {
         <div className="overlay" onClick={(e) => { if (e.target === e.currentTarget) setDrill(null); }}>
           <div className="modal" style={{ maxWidth: 620 }}>
             <div style={{ display: 'flex', alignItems: 'center', marginBottom: 4 }}>
-              <h2 style={{ margin: 0 }}>
-                {drill === 'active' ? t('进行中项目', 'Active Projects') : t('按期情况', 'On-time detail')}
-              </h2>
+              <h2 style={{ margin: 0 }}>{t('按期情况', 'On-time detail')}</h2>
               <div style={{ flex: 1 }} />
               <button className="btn-line sm" onClick={() => setDrill(null)}>{t('关闭', 'Close')}</button>
             </div>
@@ -254,7 +229,7 @@ export default function OverviewView() {
 
             {(
               <>
-                {(drill === 'ontime' ? [...active].sort((a, b) => (projectHealth(a) === 'ok' ? 1 : 0) - (projectHealth(b) === 'ok' ? 1 : 0)) : active).map((p) => {
+                {[...active].sort((a, b) => (projectHealth(a) === 'ok' ? 1 : 0) - (projectHealth(b) === 'ok' ? 1 : 0)).map((p) => {
                   const h = projectHealth(p);
                   const sp = schedProgress(p);
                   return (
@@ -277,7 +252,7 @@ export default function OverviewView() {
           </div>
         </div>
       )}
-    </>
+    </div>
   );
 }
 
@@ -294,35 +269,6 @@ function Kpi({ label, value, icon, tint, tintBg, delta, deltaColor, onClick, tes
       </div>
       <div className="kpi-value tnum">{value}</div>
       <div className="kpi-delta" style={{ color: deltaColor }}>{delta}</div>
-    </div>
-  );
-}
-
-function BoardRow({ p, onOpen }: { p: Project; onOpen: () => void }) {
-  const { t } = useLang();
-  const sp = schedProgress(p);
-  const h = projectHealth(p);
-  const pm = (p.owners || [])[0];
-  const stage = projStage(p);
-  const stageLabel = {
-    presales: t('售前', 'Presales'), handover: t('交接', 'Handover'), progress: t('进行中', 'Production'),
-    complete: t('完成', 'Complete'), invoice: t('收尾', 'Invoice'),
-  }[stage];
-  return (
-    <div
-      className="row-hover"
-      onClick={onOpen}
-      style={{ display: 'grid', gridTemplateColumns: 'minmax(150px,1.7fr) 34px minmax(90px,1.1fr) 108px', gap: 16, alignItems: 'center', padding: '15px 22px', borderBottom: '1px solid var(--row-line)', cursor: 'pointer' }}
-    >
-      <div style={{ minWidth: 0 }}>
-        <Ell style={{ fontSize: 14.5, fontWeight: 600, color: 'var(--navy900)' }}>{p.name}</Ell>
-        <Ell style={{ fontSize: 12.5, color: 'var(--text2)' }}>
-          {p.client || '—'} · {stageLabel} · {t('交付', 'Del')} {p.delivery ? fmtDate(new Date(p.delivery + 'T00:00:00')).slice(0, 6) : '—'}
-        </Ell>
-      </div>
-      <div>{pm ? <Avatar name={pm} size={30} /> : <span style={{ color: 'var(--text2)', fontSize: 12 }}>—</span>}</div>
-      <ProgressBar pct={sp.pct} color={svcColor(p.services[0])} />
-      <div style={{ justifySelf: 'end' }}><Pill m={HM[h]} /></div>
     </div>
   );
 }
