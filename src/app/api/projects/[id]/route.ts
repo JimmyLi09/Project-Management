@@ -2,11 +2,12 @@ import { NextRequest, NextResponse } from 'next/server';
 import { deleteProjectDrawings } from '@/server/avdb';
 import { deleteProjectJudges } from '@/server/avjudge';
 import { deleteProjectUploads } from '@/server/avupload';
-import { appendAudit, commitWorkflowAction, deleteProject, getDb, getEffectiveTemplate, getProject, saveProject, saveProjectCAS } from '@/server/db';
+import { auditNew, commitWorkflowAction, deleteProject, getDb, getEffectiveTemplate, getProject, saveProject, saveProjectCAS } from '@/server/db';
 import { currentUser } from '@/server/session';
 import { canDelete, canSeeProject, identityOf, isFull } from '@/lib/permissions';
 import { applyAction, PermissionError, ValidationError, type ProjectAction } from '@/server/actions';
 import { redactProject } from '@/lib/permRedact';
+import { markLog } from '@/lib/logDiff';
 import { gateCtx, withCapGaps } from '@/server/assignGate';
 import { currentKpiRules } from '@/server/kpiRules';
 import { meetCtx } from '@/server/meetingRules';
@@ -67,7 +68,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
   }
 
   const wfVersionForKey = p.workflowVersion || 1; // capture before the action may bump it (§10 rollback)
-  const logLenBefore = (p.log || []).length;
+  const logMark = markLog(p.log);   // 动作之前动态里有哪些条目(之后新加的写进 audit_log;不比长度 —— 满 200 条后长度不变)
   /* REQ-062:派项目限制 + 只提醒的话;REQ-063:修改记录按今天生效的 KPI 规则里的轮次规则算收费 */
   const ctx = {
     tplForSvc: getEffectiveTemplate, gate: gateCtx, warns: [] as string[],
@@ -82,7 +83,6 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     if (e instanceof ValidationError) return NextResponse.json({ error: e.message }, { status: 400 });
     throw e;
   }
-  const newEntries = (p.log || []).slice(0, Math.max(0, (p.log || []).length - logLenBefore));
 
   /* Workflow submissions go through the transactional idempotency + CAS commit
      (§4.4/§4.5). Everything else keeps the existing save (which still bumps
@@ -92,7 +92,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     const r = commitWorkflowAction(p, wfType, user.name, expectedVersion, wfVersionForKey);
     if (r === 'duplicate') return NextResponse.json({ error: '该动作已提交,请勿重复提交。' }, { status: 409 });
     if (r === 'stale') return NextResponse.json({ error: '此项目刚被他人修改,请刷新后重新提交。', stale: true }, { status: 409 });
-    appendAudit(id, newEntries);
+    auditNew(id, p, logMark);
     return NextResponse.json({ project: redactProject(identityOf(user), withCapGaps([p])[0]), conflict: false, warns: ctx.warns });
   }
 
@@ -102,7 +102,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
   if (saved === null) {
     return NextResponse.json({ error: '此项目刚被他人修改,已为你刷新,请核对后重新操作。', stale: true }, { status: 409 });
   }
-  appendAudit(id, newEntries);
+  auditNew(id, p, logMark);
   return NextResponse.json({ project: redactProject(identityOf(user), withCapGaps([p])[0]), conflict: false, warns: ctx.warns });
 }
 

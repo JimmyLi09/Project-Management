@@ -8,6 +8,7 @@ import { migrate } from '@/lib/project';
 import { getBuiltinTemplate, SVC, svcName, type Template } from '@/lib/templates';
 import { applyProjField, projSourceOf } from '@/lib/records';
 import { logZh, type LogParams } from '@/lib/logmsg';
+import { newLogEntries, type LogMark } from '@/lib/logDiff';
 import { cleanSynonyms, DEFAULT_SYNONYMS, getSynonyms, migrationReport, setSynonyms, type ProjectMigration } from '@/lib/checklistMerge';
 import { defaultPermTable, permDiff, sanitizePermTable, setServerPermSource, type PermTable } from '@/lib/permTable';
 import { cleanJobFormats, formatOf, setServerJobFormatSource, type JobFormat, type JobFormatMap } from '@/lib/jobFormat';
@@ -1685,6 +1686,13 @@ export function appendAudit(projectId: string, entries: { at: number; by: string
   if (!entries.length) return;
   const ins = getDb().prepare('INSERT INTO audit_log (project_id, at, by, text, k, p) VALUES (?, ?, ?, ?, ?, ?)');
   for (const e of entries) ins.run(projectId, e.at, e.by, e.text, e.k ?? null, e.p ? JSON.stringify(e.p) : null);
+}
+/* 一次动作之后:把项目动态(p.log)里这次新加的条目写进 audit_log,返回写了几条。
+   mark = 动作之前 markLog(p.log) 记下的。不能用「动态变长了几条」来算 —— 满 200 条以后长度不再变,会一条都不记(lib/logDiff.ts)。 */
+export function auditNew(projectId: string, p: { log?: Project['log'] }, mark: LogMark): number {
+  const added = newLogEntries(p.log, mark as LogMark<NonNullable<Project['log']>[number]>);
+  appendAudit(projectId, added);
+  return added.length;
 }
 /* AV-016 · 自动保存的日志要合并:同一人、同一页(同一个 key + 参数)10 分钟内的连续草稿
    只记一条 —— 上一条就是它的话,把那条的时间挪到现在,不再新增一行 */
