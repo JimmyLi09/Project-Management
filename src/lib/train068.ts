@@ -97,6 +97,19 @@ export function retroReviewers(cfg: Pick<TrainConfig, 'assessors'>, users: Revie
 const itemOf = (history: Assess[], unlocked: boolean): ItemState =>
   history.some((a) => a.status === 'passed') ? 'passed' : !unlocked ? 'locked' : history[history.length - 1]?.status === 'booked' ? 'booked' : history[history.length - 1]?.status === 'failed' ? 'failed' : 'todo';
 
+/* REQ-108:工程师线上的人、PD 勾了「PM 的出关考核」—— 三项开出来给他做(不看 PM 的 4 条前置条件,那是 PM 的)。
+   只在新人期开;allPassed 由调用的地方保持 false:三项都过了也不会自动转正(不替代工程师自己的转正条件) */
+export function openExitItems(x: ExitView): Pick<ExitView, 'unlocked' | 'exam' | 'caseItem' | 'retro'> {
+  const unlocked = x.status === 'novice';
+  const examState: ItemState = x.exam.history.some((a) => a.status === 'passed') ? 'passed' : !unlocked ? 'locked' : x.exam.running ? 'running' : x.exam.history.length ? 'failed' : 'todo';
+  return {
+    unlocked,
+    exam: { ...x.exam, state: examState },
+    caseItem: { ...x.caseItem, state: itemOf(x.caseItem.history, unlocked) },
+    retro: { ...x.retro, state: itemOf(x.retro.history, unlocked) },
+  };
+}
+
 /* 前置条件 4 条。第 4 条 REQ-091 起 =「M0、M3、M5、M7 通过」(原来是「3 个必修模块通过」);id 还叫 modules。
    升级前已经通过原 3 个必修模块的人默认算满足(core.waived),PD / BD 可以改 */
 export function exitChecks(v: Pick<PersonView, 'levels' | 'selected'>, core: CoreCheck): ExitCheck[] {

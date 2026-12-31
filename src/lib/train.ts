@@ -4,6 +4,7 @@
    页面不自己判,免得两边口径不一样。单元测试直接测这里。
    REQ-036 的老路径(lib/training.ts)不动,页面上放在「其他培训」。 */
 import type { EngView } from './path107';
+import type { PickPlace, PickRow } from './picks108';
 import { KB_BIZ, bizOfSvc, type KbBiz } from './bizMap';
 import { DEFAULT_ASSESSORS, DEFAULT_EXIT, DEFAULT_MODULES, ROTATION_DUE_DAY, SITE_TASKS, type Assessors, type ExitCfg, type TModule } from './train068cfg';
 import { DEFAULT_MODS, type MMod } from './mods091';
@@ -342,6 +343,9 @@ export interface PersonView {
   noviceDone: boolean; assistCount: number; independentCount: number;
   line?: 'eng';           // REQ-107:职位级别在工程师线上 —— PM 的关卡、出关考核不显示(stages 是空的),走 eng 这条路径
   eng?: EngView | null;   // REQ-107:工程师的成长路径(在工程师线上、有新人期的人才有)
+  /* REQ-108:PD 另外勾选的 PM 内容(只有工程师线上的人有)。rows 勾了的每一项和这个人的状态;e0 关 E0 里多出来的那两步(摸底测验、管理案例题)。
+     勾了的 PM 的关(关 1、业务的「了解」)就在 stages 里 —— 和 PM 做的时候同一套步骤、同一份测验 */
+  picks?: { rows: PickRow[]; e0: PickPlace };
 }
 
 export const stageKeyOf = (track: string, sid: StageId) => (track === 'main' ? sid : `${track}.${sid}`);
@@ -393,6 +397,45 @@ function stepView(cfg: TrainConfig, d: TrainData, st: TStep, stageKey: string, t
   }
 }
 
+/* 一关在一个人那里的样子(原来是 personView 里的一段,原样挪出来;REQ-108 的 pickedStages 也用它)。
+   timed = 按「建议第 N 天」算建议完成日期(在新人期的人);unlocked = 前一关过了没有 */
+interface StageCtx { cfg: TrainConfig; d: TrainData; kb: KbIndex; quiz: QuizInfo; mapDocId: string | null; now: number; titles?: Record<string, string>; levels: Record<string, number>; timed: boolean }
+function stageView(c: StageCtx, track: string, def: TStage, unlocked: boolean): StageView {
+  const { cfg, d, kb, quiz, mapDocId, now, titles, levels } = c;
+  const key = stageKeyOf(track, def.id);
+  const steps = def.steps.map((s) => stepView(cfg, d, s, key, track, kb, quiz, mapDocId, titles));
+  const gate = def.gate.map((s) => stepView(cfg, d, s, key, track, kb, quiz, mapDocId, titles));
+  const learnDone = steps.every((s) => DONE_STEP.has(s.state));
+  const gateOpen = steps.every((s) => s.def.late || DONE_STEP.has(s.state));
+  const gateDone = gate.every((s) => s.state === 'passed');
+  const pass = d.passes[key];
+  const target = STAGE_TARGET[def.id];
+  const exempt = !pass && target != null && track !== 'main' && (levels[track] || 0) >= target;
+  const status: StageStatus = pass ? 'passed' : exempt ? 'exempt' : unlocked ? 'open' : 'locked';
+  const due = c.timed && d.noviceStart != null ? d.noviceStart + def.dueDay * DAY : null;
+  const overdueDays = status === 'open' && due != null && now > due ? Math.floor((now - due) / DAY) + 1 : 0;
+  const src = d.levels[track]?.source || '';
+  return { key, track, sid: def.id, def, status, steps, gate, learnDone, gateDone, gateOpen, due, overdueDays, passedAt: pass?.at ?? null,
+    exemptBy: exempt ? (src === 'placement' ? 'placement' : 'level') : '', unlocked };
+}
+/* REQ-108:工程师线的人被 PD 勾选的 PM 的关 —— 关 1(基础认知)、某个业务的「了解」那一段(关 2)。
+   和 PM 做的时候是同一套步骤、同一份测验、同一个过关规则;只是不看前一关(工程师不走 PM 的关 0),也没有「建议第 N 天」(不催、不挡工程师自己的关卡)。
+   keys:'s1' 或 '<业务>.s2';配置里没有的那一关直接略过 */
+export function pickedStages(cfg: TrainConfig, d: TrainData, kb: KbIndex, quiz: QuizInfo, mapDocId: string | null, now: number, titles: Record<string, string> | undefined, keys: string[]): StageView[] {
+  const bizKeys = allBizKeys(cfg);
+  const levels = Object.fromEntries(bizKeys.map((b) => [b, lvOf(d, b)])) as Record<string, number>;
+  const c: StageCtx = { cfg, d, kb, quiz, mapDocId, now, titles, levels, timed: false };
+  const out: StageView[] = [];
+  for (const k of keys) {
+    if (k === 's1') { const def = cfg.main.find((s) => s.id === 's1'); if (def) out.push(stageView(c, 'main', def, true)); continue; }
+    const [biz, sid] = k.split('.');
+    if (sid !== 's2' || !bizKeys.includes(biz)) continue;
+    const def = stagesFor(cfg, biz).find((s) => s.id === 's2');
+    if (def) out.push(stageView(c, biz, def, true));
+  }
+  return out;
+}
+
 /* titles:知识库文档的标题(REQ-086 的「读资料」几篇文档用;不传 = 不查,文档都算在) */
 export function personView(cfg: TrainConfig, d: TrainData, kb: KbIndex, quiz: QuizInfo, mapDocId: string | null, now: number, titles?: Record<string, string>): PersonView {
   const novice = d.noviceStart != null;
@@ -401,23 +444,7 @@ export function personView(cfg: TrainConfig, d: TrainData, kb: KbIndex, quiz: Qu
   const levels = Object.fromEntries(keys.map((b) => [b, lvOf(d, b)])) as Record<string, number>;
   const stages: StageView[] = [];
   const ok = (key: string) => { const s = stages.find((x) => x.key === key); return !!s && (s.status === 'passed' || (s.status === 'exempt' && s.unlocked)); };
-  const build = (track: string, def: TStage, unlocked: boolean) => {
-    const key = stageKeyOf(track, def.id);
-    const steps = def.steps.map((s) => stepView(cfg, d, s, key, track, kb, quiz, mapDocId, titles));
-    const gate = def.gate.map((s) => stepView(cfg, d, s, key, track, kb, quiz, mapDocId, titles));
-    const learnDone = steps.every((s) => DONE_STEP.has(s.state));
-    const gateOpen = steps.every((s) => s.def.late || DONE_STEP.has(s.state));
-    const gateDone = gate.every((s) => s.state === 'passed');
-    const pass = d.passes[key];
-    const target = STAGE_TARGET[def.id];
-    const exempt = !pass && target != null && track !== 'main' && (levels[track] || 0) >= target;
-    const status: StageStatus = pass ? 'passed' : exempt ? 'exempt' : unlocked ? 'open' : 'locked';
-    const due = novice && d.noviceStart != null ? d.noviceStart + def.dueDay * DAY : null;
-    const overdueDays = status === 'open' && due != null && now > due ? Math.floor((now - due) / DAY) + 1 : 0;
-    const src = d.levels[track]?.source || '';
-    stages.push({ key, track, sid: def.id, def, status, steps, gate, learnDone, gateDone, gateOpen, due, overdueDays, passedAt: pass?.at ?? null,
-      exemptBy: exempt ? (src === 'placement' ? 'placement' : 'level') : '', unlocked });
-  };
+  const build = (track: string, def: TStage, unlocked: boolean) => { stages.push(stageView({ cfg, d, kb, quiz, mapDocId, now, titles, levels, timed: novice }, track, def, unlocked)); };
   const [m0, m1] = [cfg.main.find((s) => s.id === 's0'), cfg.main.find((s) => s.id === 's1')];
   if (novice || d.passes.s0 || d.passes.s1) {
     if (m0) build('main', m0, novice);

@@ -20,6 +20,8 @@ import { isEngLevel, lineOf, posName } from '@/lib/pos085';
 import { DAY, bizLabel, stageNo, type PersonView } from '@/lib/train';
 import { activeDirs, dirLabel, type EngDir } from '@/lib/eng106';
 import { grade } from '@/lib/training';
+import { openExitItems } from '@/lib/train068';
+import { PICK_EXIT, pickMod, pickRows, type PickItem, type PickPlace } from '@/lib/picks108';
 import {
   DEFAULT_ENG_PATH, ENG_BANK_EXAM, ENG_BANK_PLACE, ENG_PATH_KEY, E_ASSIST, E_AWARE, E_DIRS, E_INDEP, E_PLACE_MAX, E_SELF_MAX, E_START_KEYS, E_TASKS, E_WEEKS,
   cleanEngPath, eDirUsed, eDone, eStageName, eStep, engBanks, engDirBank, engQueue, engView, isDefaultEngPath, isEngBank, normEngPath,
@@ -30,6 +32,8 @@ export { TrainError as PathError };
 
 type Db = Database.Database;
 type Body = Record<string, unknown>;
+/* REQ-108:viewOf 传进来的「PD 勾了哪些 PM 内容」—— 清单、开着的、勾了的 PM 的关(已经算好)、关 E0 里那两步现在的样子(给「定完级没有」就算得出) */
+export interface Picked108 { items: PickItem[]; on: Set<string>; stages: PersonView['stages']; e0: (closed: boolean) => PickPlace }
 export const TABLES_107 = ['ep_place', 'ep_dirs', 'ep_rec'] as const;
 export const MIG_107 = 'mig.req107';
 
@@ -101,12 +105,20 @@ export function engViewOf(d: Db, user: string, cfg: EngPathCfg = readEngPath(d),
 /* viewOf 的最后一步:工程师线上的人 —— PM 的关卡、业务路径、出关考核、新人必修的管理模块都不再显示、不再要求
    (PD / BD 单独给他开的管理模块、补训、额外内容照旧);学习期:有定稿的计划按计划,没有就按定级时选的周数。
    库里的 PM 记录一行不动,pmViewOf 还是算得出原来的进度(「PM 路径上的历史记录」用;改回 PM 线就是它)。 */
-export function shape107(d: Db, v: PersonView, now: number): PersonView {
+export function shape107(d: Db, v: PersonView, now: number, pk?: Picked108): PersonView {
   if (!onEngLine(d, v.user)) return v;
   const eng = engViewOf(d, v.user);
   const x = v.exit;
-  if (!x) return { ...v, line: 'eng', stages: [], tracks: [], rotation: [], eng };
-  const mods = x.mods.map((m) => (m.required && !m.opened && !m.history.length ? { ...m, required: false, on: false } : { ...m, required: false }));
+  /* REQ-108:PD 在勾选表里勾的 PM 内容 —— 勾了的 PM 的关放回 stages(不看 PM 的前一关、不催);勾了的管理模块算开给他;
+     勾了「PM 的出关考核」→ 新人期里三项开出来(不替代工程师自己的转正:allPassed 一直是 false)。没传 pk = 一项都没勾 */
+  const on = pk?.on || new Set<string>();
+  const stages = pk?.stages || [];
+  /* 关 E0 里那两步:不在新人期、或者定级结果已经填了 = 不再加新的(做过的照样显示) */
+  const e0 = pk ? pk.e0(!eng || !eng.live || !!eng.place) : null;
+  const picks = (xv: PersonView['exit']) => (pk && e0 ? { picks: { rows: pickRows(pk.items, on, { stages, exit: xv }, e0), e0 } } : {});
+  if (!x) return { ...v, line: 'eng', stages, tracks: [], rotation: [], eng, ...picks(undefined) };
+  const mods = x.mods.map((m) => (on.has(pickMod(m.id)) && !m.off ? { ...m, required: false, on: true, picked: true }
+    : m.required && !m.opened && !m.history.length ? { ...m, required: false, on: false } : { ...m, required: false }));
   const tasks = new Set(mods.filter((m) => m.on && m.task).map((m) => m.task));
   let { weeks, due, overdueDays } = x;
   if (!x.byPlan && eng?.place && v.noviceStart != null) {
@@ -114,16 +126,17 @@ export function shape107(d: Db, v: PersonView, now: number): PersonView {
     due = x.extendedTo ?? v.noviceStart + weeks * 7 * DAY;
     overdueDays = x.status === 'novice' && now > due ? Math.floor((now - due) / DAY) + 1 : 0;
   }
-  return {
-    ...v, line: 'eng', stages: [], tracks: [], rotation: [], eng,
-    exit: {
-      ...x, weeks, due, overdueDays, rotation: [], modules: x.modules.filter((m) => tasks.has(m.id)), mods, waive: null, checks: [], unlocked: false,
-      exam: { state: 'locked', history: [], attempts: [], running: null, short: [] },
-      caseItem: { state: 'locked', history: [], booked: null, scored: [] },
-      retro: { state: 'locked', history: [], booked: null },
-      allPassed: false,
-    },
+  const exit: NonNullable<PersonView['exit']> = {
+    ...x, weeks, due, overdueDays, rotation: [], modules: x.modules.filter((m) => tasks.has(m.id)), mods, waive: null, checks: [],
+    ...(on.has(PICK_EXIT) ? openExitItems(x) : {
+      unlocked: false,
+      exam: { state: 'locked' as const, history: [], attempts: [], running: null, short: [] },
+      caseItem: { state: 'locked' as const, history: [], booked: null, scored: [] },
+      retro: { state: 'locked' as const, history: [], booked: null },
+    }),
+    allPassed: false,
   };
+  return { ...v, line: 'eng', stages, tracks: [], rotation: [], eng, exit, ...picks(exit) };
 }
 
 /* ── 「PM 路径上的历史记录」:只读。PM 路径上一条记录都没有 = 不显示(null) ── */
@@ -181,6 +194,8 @@ export interface Ctx107 {
   me: { name: string; admin: boolean };
   canReview: (who: string) => boolean;
   draft: (who: string, weeks: number) => number | null;   // 排一份个人计划草稿(REQ-092);已经有没结束的计划 = null
+  /* REQ-108:PD 勾了「SOP 基础摸底测验」「管理案例题」时,关 E0 里多出来的这两步里还没完成(也没被跳过)的 */
+  e0Miss?: (who: string) => { zh: string; en: string }[];
 }
 export const startLevels = (d: Db) => {
   const list = getPositions(d).filter((p) => lineOf(getPositions(d), p.key) === 'eng');
@@ -361,6 +376,9 @@ export function act107(d: Db, c: Ctx107, op: string, b: Body, now: number): unkn
       if (test && miss.length === 1) throw locked('技术摸底还没做,也没有跳过(题库空或不需要时 PD / BD 可以「跳过这一步」)', 'The placement test has not been taken or skipped (PD / BD can skip it when the bank is empty or it is not needed)');
       throw locked('先完成自评、面谈和技术摸底(或由 PD / BD 跳过)', 'Finish the self-assessment, interview and placement test first (or have PD / BD skip the test)');
     }
+    /* REQ-108:勾选表里加给关 E0 的那两步(同 PM 的入职定级:做完、或由 PD / BD 写原因跳过,才能填定级结果) */
+    const more = c.e0Miss?.(who) || [];
+    if (more.length) throw locked(`还不能填定级结果：${more.map((x) => x.zh).join('、')}还没完成（PD / BD 可以写原因跳过这一步）`, `The placement cannot be recorded yet: ${more.map((x) => x.en).join(', ')} not finished (PD / BD can skip the step with a reason)`);
     const starts = startLevels(d);
     const level = s(b.level, 40);
     if (!starts.some((p) => p.key === level)) throw bad(`起步级别只能选:${starts.map((p) => p.name).join(' / ')}`, `The starting level must be one of: ${starts.map((p) => p.name).join(' / ')}`);

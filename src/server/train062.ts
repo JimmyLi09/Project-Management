@@ -59,6 +59,8 @@ import { G_BANK_KEY } from '@/lib/train068cfg';
 import { bankCounts, kbTitles, listPanel } from './trainStore';
 import { engPromoLevels, readDirs } from './eng106';
 import { OPS_107, act107, bundle107, engBankRefs, engQuizFor, onEngLine, readEngPath } from './path107';
+import { OPS_108, act108, pickFlag, table108 } from './picks108';
+import { E0_EXTRA } from '@/lib/picks108';
 import { ENG_BANK_EXAM, ENG_BANK_PLACE, isEngBank } from '@/lib/path107';
 export { TrainError };
 
@@ -119,12 +121,15 @@ function ctx095(d: Database.Database, me: Me, cfg: TrainConfig, now: number, vie
   const all = trainUsers(d);
   const vw = view || ((n: string) => viewOf(d, n, now, cfg));
   const live = () => matrixPeople(d, all).filter((u) => !u.disabled && !u.deleted);
-  const eng105 = engNames(d, all);   // REQ-105:职位级别在工程师线上的人
+  /* REQ-105:职位级别在工程师线上的人不进管理行为打分名单。REQ-108:PD 勾了「管理行为五项评分」= 工程师照常进名单(新人期里也从勾上那天起算,不用等 PM 的关 3-2) */
+  const behavPick = pickFlag(d, 'behav');
+  const engAll = engNames(d, all);
+  const eng105 = behavPick ? new Set<string>() : engAll;
   return {
     me, cfg, canReview: (w) => canReview(me, w),
     roster: () => live().map((u) => {
       const v = vw(u.name);
-      return { name: u.name, level: !!u.pmLevel, novice: v.exit?.status === 'novice', at32: v.stages.some((st) => st.sid === 's4' && st.status !== 'locked'), mentor: u.mentor || '', eng: eng105.has(u.name) };
+      return { name: u.name, level: !!u.pmLevel, novice: v.exit?.status === 'novice', at32: v.stages.some((st) => st.sid === 's4' && st.status !== 'locked') || (behavPick && engAll.has(u.name)), mentor: u.mentor || '', eng: eng105.has(u.name) };
     }),
     inRoster: (w) => live().some((u) => u.name === w),
     isEng: (w) => eng105.has(w),
@@ -166,7 +171,9 @@ export function bundle(user: Pick<User, 'name' | 'role'>, now = Date.now()) {
   const ptsFor = () => (ptsCache ||= pointRulesFor());
   const meRow = users.find((u) => u.name === me.name);
   const myView = view(me.name);
-  const mine = myView.stages.length ? myView : null;
+  /* REQ-108:工程师线上的人,stages 里是 PD 勾选的 PM 的关(关 1、业务的「了解」)—— 他们的页面走工程师路径(b.eng),不走 PM 的「我的培训」,所以 mine 还是空的;
+     自己的那一份在 profile.more 里(成长档案、我的成长都从那里拿) */
+  const mine = myView.stages.length && myView.line !== 'eng' ? myView : null;
   /* 带的人(PD / BD:所有在培训里的人) */
   /* REQ-092:有个人计划的人(现在的或历史的)也算 —— 已转正、没有带教人的 PM,PD / BD 给他建了计划以后就出现在这里 */
   const planned = plannedUsers(d);
@@ -201,7 +208,7 @@ export function bundle(user: Pick<User, 'name' | 'role'>, now = Date.now()) {
   }
   /* REQ-093:学员交了管理案例题、还没打分 → 进带教人 / PD / BD 的「待我评估」 */
   for (const pv of placeRows) {
-    if (pv.status === 'open' && pv.case.state === 'submitted') queue.push({ user: pv.user, kind: 'mcase', stage: pv.kind === 'entry' ? 's0' : '', key: pv.kind === 'entry' ? 's0.case' : `review.${pv.review}`, id: pv.case.id || 0, title: { zh: '管理案例题', en: 'Management case' }, at: pv.case.submittedAt || 0 });
+    if (pv.status === 'open' && pv.case.state === 'submitted') queue.push({ user: pv.user, kind: 'mcase', stage: pv.kind === 'entry' ? 's0' : '', key: pv.kind === 'entry' ? 's0.case' : pv.kind === 'eng' ? 'e0.case' : `review.${pv.review}`, id: pv.case.id || 0, title: { zh: '管理案例题', en: 'Management case' }, at: pv.case.submittedAt || 0 });
   }
   /* REQ-091:学员点了「做完了,请检查」的管理模块 → 进带教人 / PD / BD 的「待我评估」 */
   for (const v of reviewable) {
@@ -226,9 +233,10 @@ export function bundle(user: Pick<User, 'name' | 'role'>, now = Date.now()) {
   }
   /* REQ-068:出关考核里已约、等我打分的综合案例演练 / 实战复盘(评审不一定是带教人,所以单独查) */
   const rvUsers = reviewerUsers(d);
+  const exitPick = pickFlag(d, 'exit');
   const booked = (d.prepare("SELECT * FROM tr_assess WHERE key IN ('exit.case', 'exit.retro') AND status = 'booked' ORDER BY at, id").all() as Record<string, unknown>[]).map(rowToAssess)
     .filter((a) => !gone.has(a.user))   // REQ-088: 账号已删除的人约过的考核不再等人打分(记录还在)
-    .filter((a) => !onEngLine(d, a.user));   // REQ-107:换到工程师线的人,以前约的 PM 出关考核不再等人打分(记录还在;改回 PM 线就回来)
+    .filter((a) => exitPick || !onEngLine(d, a.user));   // REQ-107:换到工程师线的人,以前约的 PM 出关考核不再等人打分(记录还在;改回 PM 线就回来)。REQ-108:PD 勾了「PM 的出关考核」= 照常等人打分
   const panels = listPanel(d, booked.filter((a) => a.key === CASE_KEY).map((a) => a.id));
   const exitQ: { user: string; id: number; kind: string; scored: string[]; need: number; mode: string; names: string[] }[] = [];
   for (const a of booked) {
@@ -324,7 +332,7 @@ export function bundle(user: Pick<User, 'name' | 'role'>, now = Date.now()) {
      自己和带的人正在走的路径(打分时按步骤找评分表)、自己参加的课程;晋级条件、带教人名单、别人的课程名单不给。
      答案和评分要点照 REQ-068 原来的规则(seeKeys / redactKeys),一个字没改。 */
   const keyed = seeKeys ? cfg : redactKeys(cfg, !(myView.exit?.status === 'novice' && !myView.exit.unlocked));
-  const tracks = new Set([...(mine ? mine.stages : []), ...views.flatMap((v) => v.stages)].map((st) => st.track));
+  const tracks = new Set([...myView.stages, ...views.flatMap((v) => v.stages)].map((st) => st.track));   // REQ-108:工程师自己被勾选的 PM 的关也算(mine 对他们是空的)
   /* REQ-094:每关并排的那三样。业务范围:PD / BD 全部;别人只有自己和带的人在走的业务 */
   const sideBiz = allBizKeys(cfg).filter((k) => me.admin || tracks.has(k));
   const sideFull = sideAll(readSide(d), sideBiz, cfg.mods.map((m) => m.id));
@@ -389,6 +397,7 @@ export function bundle(user: Pick<User, 'name' | 'role'>, now = Date.now()) {
     planNote: planNote(d, me.name),     // REQ-092:我的计划定稿了 / 被改动了,还没点「知道了」
     profile: profile096,   // REQ-096 成长档案(上面算好了)
     eng: bundle107(d, me, myView, reviewable),   // REQ-107:工程师的成长路径(我自己的、「待我评估」里工程师的事、关卡文字、题库几题)
+    picks: table108(d, me, cfg),   // REQ-108:「PM 的内容,工程师要不要做」勾选表和改动记录 —— 只给 PD / BD(别人是 null)
     exitQueue: exitQ.filter((x) => me.admin || x.names.includes(me.name) || x.user === me.name),
     quizInfo: me.admin ? qi : {},
     warn,
@@ -836,7 +845,15 @@ export function act(user: Pick<User, 'name' | 'role'>, b: Body, now = Date.now()
         result = act107(d, {
           me, canReview: (w) => canReview(me, w),
           draft: (w, weeks) => draftFor(w, { mods: [], skills: [], weeks }, { zh: '工程师入职定级', en: 'From the engineer placement' }),
+          e0Miss: (w) => {
+            const pv = placeViews(d, cfg, readCases(d, cfg.mods.map((m) => m.id)), viewOf(d, w, now, cfg), false).find((x) => x.kind === 'eng');
+            return pv && pv.status === 'open' ? pv.missing.filter((k) => k === 'probe' || k === 'case').map((k) => E0_EXTRA[k as 'probe' | 'case']) : [];
+          },
         }, op, b, now);
+        break;
+      }
+      if (OPS_108.has(op)) {   // REQ-108:勾选表(只有 PD / BD)。不 reconcile:只改「工程师要不要做」,不碰任何人的过关和级别
+        result = act108(d, me, cfg, op, b, now);
         break;
       }
       if (!OPS_068.has(op)) throw bad('不认识的操作', 'Unknown action');

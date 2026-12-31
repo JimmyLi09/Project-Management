@@ -335,7 +335,7 @@ function TrainingReminder() {
   const { lang, t } = useLang();
   /* REQ-093:我自己还没做的入职定级步骤(摸底测验、管理案例题)/ PD / BD 给我发起的管理测评 */
   const n100 = useNotice100();   // REQ-100:管理案例题等我打分 / 等我填结果 / 我自己的已打分(一人一行)
-  const [r, setR] = React.useState<{ late: { zh: string; en: string; days: number }[]; queue: number; prob: { user: string; weeks: number; eng?: boolean }[]; place: { kind: 'entry' | 'review'; steps: ('probe' | 'case')[] }[]; fix: number; behav: number; quarter: string } | null>(null);
+  const [r, setR] = React.useState<{ late: { zh: string; en: string; days: number }[]; queue: number; prob: { user: string; weeks: number; eng?: boolean }[]; place: { kind: 'entry' | 'review' | 'eng'; steps: ('probe' | 'case')[] }[]; fix: number; behav: number; quarter: string } | null>(null);
   React.useEffect(() => {
     let alive = true;
     fetch('/api/train').then((x) => (x.ok ? x.json() : null)).then((b) => {
@@ -363,8 +363,9 @@ function TrainingReminder() {
       {r.late.length > 0 && <span style={{ fontSize: 12.5, color: '#98342b' }}>{t('超过建议时间:', 'Past the suggested date: ')}{r.late.map((x) => `${lang === 'zh' ? x.zh : x.en}(${t(`${x.days} 天`, `${x.days}d`)})`).join(' · ')}</span>}
       {r.place.map((x) => (
         <span key={x.kind} style={{ fontSize: 12.5, color: '#8a5a08' }} data-testid="training-place" data-kind={x.kind}>
-          {x.kind === 'entry' ? t('入职定级还没做:', 'Placement — still to do: ') : t('管理测评还没做:', 'Management review — still to do: ')}
-          {x.steps.map((k) => (k === 'probe' ? t('业务摸底测验', 'baseline quiz') : t('管理案例题', 'management case'))).join(t('、', ', '))}
+          {/* REQ-108:工程师的关 E0 里 PD 勾选多出来的那两步 */}
+          {x.kind === 'entry' ? t('入职定级还没做:', 'Placement — still to do: ') : x.kind === 'eng' ? t('关 E0 还没做:', 'Stage E0 — still to do: ') : t('管理测评还没做:', 'Management review — still to do: ')}
+          {x.steps.map((k) => (k === 'probe' ? (x.kind === 'eng' ? t('SOP 基础摸底测验', 'SOP baseline quiz') : t('业务摸底测验', 'baseline quiz')) : t('管理案例题', 'management case'))).join(t('、', ', '))}
         </span>
       ))}
       <Lines100 n={n100} />

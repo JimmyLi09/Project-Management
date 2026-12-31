@@ -45,7 +45,7 @@ export function facts100(d: Db, now: number, listed: ReadonlySet<string>, cfg: T
       if (pv.status !== 'open' || !c.id || (c.state !== 'submitted' && c.state !== 'scored')) continue;
       out.push({
         user: name, mentor: u.mentor && active.has(u.mentor) ? u.mentor : '',
-        entry: pv.kind === 'entry', review: pv.review, ans: c.id, open: true,
+        entry: pv.kind !== 'review', review: pv.review, ans: c.id, open: true,   // REQ-108:工程师关 E0 里的案例题(kind = eng)和入职定级一样,打完分就没有「结果待填」
         state: c.state, submittedAt: c.submittedAt || 0, scoredBy: c.scoredBy, scoredAt: c.scoredAt, total: c.total,
       });
     }

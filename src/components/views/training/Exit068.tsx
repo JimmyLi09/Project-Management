@@ -330,7 +330,8 @@ const itemText = (s: ItemState, t: (zh: string, en: string) => string): [string,
   running: [t('⏳ 正在答题', '⏳ In progress'), AMBER], passed: [t('✓ 通过', '✓ Passed'), GREEN], failed: [t('✗ 没通过,可以再约', '✗ Not passed — book again'), RED],
 } as Record<ItemState, [string, string]>)[s];
 
-export function ExitPanel({ v, b, mentor, run, onData }: { v: PersonView; b: Bundle; mentor?: boolean; run: (b: Record<string, unknown>) => Promise<boolean>; onData: (b: Bundle) => void }) {
+/* picked(REQ-108):工程师那里「PM 的出关考核」是 PD 在勾选表里加的 —— 只有三项本身,没有 PM 的前置条件和「三项通过 → 已转正」那一套 */
+export function ExitPanel({ v, b, mentor, run, onData, picked }: { v: PersonView; b: Bundle; mentor?: boolean; run: (b: Record<string, unknown>) => Promise<boolean>; onData: (b: Bundle) => void; picked?: boolean }) {
   const { lang, t } = useLang();
   const { gone } = useGone();
   const x = v.exit as ExitView;
@@ -365,15 +366,21 @@ export function ExitPanel({ v, b, mentor, run, onData }: { v: PersonView; b: Bun
     </div>
   );
   return (
-    <div className="panel clip" data-testid="exit-panel" data-unlocked={x.unlocked ? '1' : '0'} data-status={x.status}>
+    <div className="panel clip" data-testid="exit-panel" data-unlocked={x.unlocked ? '1' : '0'} data-status={x.status} data-picked={picked ? '1' : '0'}>
       <div className="panel-head" style={{ flexWrap: 'wrap', gap: 8, justifyContent: 'flex-start' }}>
+        {picked ? <>
+          <span className="panel-title">{t('PM 的出关考核(PD 勾选)', 'PM exit assessment (added by PD)')}</span>
+          <span style={{ fontSize: 11.5, color: 'var(--text2)' }}>{t('转正前多这三项,评分方式和 PM 一样;不替代、也不挡工程师自己的转正条件(过了不会改职位级别和转正状态)。', 'Three extra items before confirmation, scored the same way as for PMs. They neither replace nor block the engineer’s own confirmation requirements (passing them changes neither the position level nor the confirmation status).')}</span>
+        </> : <>
         <span className="panel-title">{t('出关考核', 'Exit assessment')}</span><NEW />
         {x.status === 'confirmed' ? <span className="badge" style={tag('#e6f2ec', GREEN)} data-testid="exit-badge">🎓 {t('三项都通过 · 已转正', 'All three passed · confirmed')}</span>
           : x.status === 'ended' ? <span className="badge" style={tag('#f1efea', GREY)} data-testid="exit-badge">{t('试用已结束', 'Probation ended')}</span>
           : x.unlocked ? <span className="badge" style={tag('#fbf0dc', AMBER)} data-testid="exit-badge">{t('已解锁', 'Unlocked')}</span>
           : <span className="badge" style={tag('#f1efea', GREY)} data-testid="exit-badge">🔒 {t('未解锁', 'Locked')}</span>}
         <span style={{ fontSize: 11.5, color: 'var(--text2)' }}>{t('三项都通过:试用期状态改为「已转正」,级别定为 Project Coordinator。入职定级免修的关照旧免修,出关考核不免。', 'When all three are passed the probation status becomes “Confirmed” and the level is set to Project Coordinator. Placement exemptions still apply to stages, but never to the exit assessment.')}</span>
+        </>}
       </div>
+      {!picked && <>
       <div style={{ padding: '10px 18px', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '4px 16px', borderTop: '1px solid var(--row-line)' }} data-testid="exit-checks">
         {x.checks.map((c) => (
           <div key={c.id} data-testid="exit-check" data-id={c.id} data-met={c.met ? '1' : '0'} style={{ fontSize: 12.5, color: c.met ? GREEN : 'var(--text)' }}>
@@ -383,6 +390,7 @@ export function ExitPanel({ v, b, mentor, run, onData }: { v: PersonView; b: Bun
       </div>
       {/* REQ-091:「管理模块」这一条是不是被 PD / BD 定成算满足(只有 PD / BD 能改) */}
       <WaiveLine user={v.user} waive={x.waive} met={x.checks.find((c) => c.id === 'modules')?.met ?? false} b={b} run={run} />
+      </>}
       {/* 1 综合笔试 */}
       <div style={{ padding: '12px 18px', borderTop: '1px solid var(--row-line)' }} data-testid="exit-item" data-item="exam">
         {head(1, t('综合笔试', 'Written exam'), t('系统', 'System'), x.exam.state, 'exam')}

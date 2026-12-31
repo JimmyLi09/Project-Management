@@ -94,6 +94,7 @@ export interface ModView {
   check: 'none' | CheckResult;       // 最近一次过关检查
   task: string; taskState: TaskState;
   history: ModCheck[];               // 每一次都留着(时间正序)
+  picked?: boolean;                  // REQ-108:PD / BD 在勾选表里开给所有工程师的(不是单独开给他的)
 }
 
 /* 一个模块在一个人那里的状态。最近一次「过关 / 没过」说了算(点错了可以再记一次,每次都留记录);实操任务沿用原来的规则(通过过一次就是通过)。

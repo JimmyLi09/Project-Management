@@ -239,7 +239,8 @@ test('验收 ① · Eric 的路径是工程师的关 E0,步骤 = 附录 D;新人
   assert.deepEqual(v.stages.map((s) => s.steps.map((x) => x.zh)), DEFAULT_ENG_PATH.stages.map((s) => s.steps.map((x) => x.zh)), '每一关的步骤文字 = 附录 D');
   assert.equal(v.noviceStart, new Date('2026-12-24T00:00:00').getTime(), '新人期开始日期还是 2026-12-24');
   const pv = viewOf(d, 'Eric', NOW);
-  assert.deepEqual([pv.line, pv.stages.length, pv.tracks.length, pv.exit?.status, pv.exit?.checks.length, pv.exit?.exam.state, pv.exit?.allPassed], ['eng', 0, 0, 'novice', 0, 'locked', false]);
+  /* REQ-108:stages 里只有 PD 在勾选表里勾的 PM 的关(出厂:关 1 · SOP 基础认知);PM 的关 0、关 2 – 关 4 都没有 */
+  assert.deepEqual([pv.line, pv.stages.map((s) => s.key), pv.tracks.length, pv.exit?.status, pv.exit?.checks.length, pv.exit?.exam.state, pv.exit?.allPassed], ['eng', ['s1'], 0, 'novice', 0, 'locked', false]);
   assert.ok(pmViewOf(d, 'Eric', NOW).stages.some((s) => s.key === 's0'), 'PM 路径原来的算法还在(改回 PM 线用)');
   /* PD(带教人)那边:待我评估里没有 PM 的「入职定级」,有工程师的 */
   const p = bun(PD);
@@ -324,7 +325,8 @@ test('验收 ③ · 定级(Junior Engineer、LED + 中控、8 周)→ 职位级�
   /* 个人计划草稿:工程师的关 */
   const pl = bun(PD).plans.Eric.cur!;
   assert.deepEqual([pl.id, pl.status, pl.weeks], [planId, 'draft', 8]);
-  assert.deepEqual(pl.cells.map((c) => [c.kind, c.ref, c.zh, c.week]), [['stage', 'eng.e1', '关 E1 · 基础', 2], ['stage', 'eng.e2.led', '关 E2 · LED', 3], ['stage', 'eng.e2.ctrl', '关 E2 · 中控', 5], ['stage', 'eng.e3', '关 E3 · 独立出方案', 7], ['exit', '', '转正', 8]]);
+  /* REQ-108:勾选表出厂开着 M0 → 这个模块算开给每个工程师,自动排的草稿里第 1 周多这一格(和 PM 的排法一样;可以在草稿里拿掉) */
+  assert.deepEqual(pl.cells.map((c) => [c.kind, c.ref, c.zh, c.week]), [['mod', 'M0', 'M0 五问汇报 + 四问授权', 1], ['stage', 'eng.e1', '关 E1 · 基础', 2], ['stage', 'eng.e2.led', '关 E2 · LED', 3], ['stage', 'eng.e2.ctrl', '关 E2 · 中控', 5], ['stage', 'eng.e3', '关 E3 · 独立出方案', 7], ['exit', '', '转正', 8]]);
   assert.match(pl.log[0].zh, /工程师入职定级/);
   /* 定稿前:学习期按定级时选的 8 周、从入职那天算;定稿后:按计划 */
   const x0 = viewOf(d, 'Eric', clock).exit!;
@@ -333,7 +335,7 @@ test('验收 ③ · 定级(Junior Engineer、LED + 中控、8 周)→ 职位级�
   assert.equal(status(() => run(PD, { op: 'planFinal', plan: planId })), 200);
   const x1 = viewOf(d, 'Eric', clock).exit!;
   assert.deepEqual([x1.weeks, x1.byPlan, x1.status], [8, true, 'novice'], 'PD 定稿后学习期按 8 周算');
-  assert.equal(bun(ERIC).myPlan.cur?.cells.length, 5);
+  assert.equal(bun(ERIC).myPlan.cur?.cells.length, 6, '5 格工程师的关 + 转正,加 REQ-108 出厂勾着的 M0');
   /* Kevin(带教人 JM,不是 PD / BD):走到可以定级,由 JM 填 —— 定成 Engineer、3 个方向、12 周 */
   assert.equal(status(() => run(KEVIN, { op: 'engSelf', levels: { led: 0, prj: 0, tv: 0, ctrl: 0 } })), 200);
   assert.equal(status(() => run(JM, { op: 'engSign', user: 'Kevin', key: 'e0.talk' })), 200);
@@ -675,7 +677,7 @@ test('回退 · 路径上有记录、题库里有题时停下并列出;--force �
   assert.ok(files.some((f) => /^107-engineer-path-rollback-.*\.md$/.test(f)));
   const c = new Database(copy, { readonly: true });
   const names = (c.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[]).map((r) => r.name);
-  assert.equal(names.some((n) => n.startsWith('ep_')), false);
+  assert.equal(names.some((n) => n.startsWith('ep_') && n !== 'ep_pick_log'), false, '工程师路径的 3 张表删了(ep_pick_log 是 REQ-108 的,由它自己的回退脚本管)');
   assert.equal((c.prepare("SELECT COUNT(*) AS n FROM tr_quiz WHERE key LIKE 'eng.%'").get() as { n: number }).n, 0);
   assert.equal((c.prepare('SELECT pm_level FROM users WHERE name = ?').get('Eric') as { pm_level: string }).pm_level, 'jr_engineer', '定级时设的职位级别不动');
   assert.equal((c.prepare('SELECT status FROM tr_probation WHERE user = ?').get('Eric') as { status: string }).status, 'confirmed', '转正状态不动');

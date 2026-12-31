@@ -388,7 +388,8 @@ function DirBlock({ dv, c, t }: { dv: EDirView; c: Ctx; t: T }) {
   );
 }
 
-export function EngPath107({ v, b, onData }: { v: EngView; b: Bundle; onData: (b: Bundle) => void }) {
+/* e0Extra(REQ-108):关 E0 里 PD 勾选多出来的那几步(由调用的页面传进来;没有就不画) */
+export function EngPath107({ v, b, onData, e0Extra }: { v: EngView; b: Bundle; onData: (b: Bundle) => void; e0Extra?: React.ReactNode }) {
   const { lang, t } = useLang();
   const { setToast } = useStore();
   const [sel, setSel] = useState<EStageId | null>(null);
@@ -486,6 +487,7 @@ export function EngPath107({ v, b, onData }: { v: EngView; b: Bundle; onData: (b
         )}
         {cur.status === 'locked' && cur.id !== 'ex' && <div style={{ padding: '0 16px 10px', ...hint }}>{t('关 E0 的定级结果填了以后解锁;关 E1、关 E2 可以同时进行。', 'Unlocks once the Stage E0 placement is recorded; Stages E1 and E2 can run in parallel.')}</div>}
         {cur.list.map((st) => <StepRow key={st.key} st={st} c={c} t={t} />)}
+        {cur.id === 'e0' && e0Extra}
         {cur.dirs.map((dv) => <DirBlock key={dv.dir} dv={dv} c={c} t={t} />)}
         {cur.id !== 'e0' && cur.id !== 'ex' && cur.dirs.length === 0 && <div style={{ padding: '10px 16px', ...hint }}>{t('定级时选了方向以后,这里按方向列出每一步。', 'Once directions are picked at placement, each step is listed here per direction.')}</div>}
       </div>

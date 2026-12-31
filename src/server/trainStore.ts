@@ -18,6 +18,7 @@ import {
   personView, pmLevelFromPosition, readyToPass, rotStage, setBizNames,
   type Assess, type Course, type KbIndex, type Lv, type PersonView, type Placement, type Promo, type PromoEng, type QuizInfo, type StageId, type StepKind,
   type TStage, type TStep, type TrainConfig, type TrainData,
+  pickedStages,
 } from '@/lib/train';
 import { BANK_SETS, bankKeyOf, exitView, type ExamAttempt, type ExitData, type PanelScore, type ProbStatus, type Probation } from '@/lib/train068';
 import { DEFAULT_ASSESSORS, DEFAULT_EXIT, DEFAULT_MODULES, type Assessors, type Bi, type ExitCfg, type RubricX, type TModule } from '@/lib/train068cfg';
@@ -25,7 +26,8 @@ import type { QuizQuestion } from '@/lib/training';
 import { ENGINEER, defaultPositions, isEngLevel, normPositions, posName, posNext, type Position } from '@/lib/pos085';
 import { loadMods, readMods } from './mods091';
 import { activePlan, autoEndPlan, planSrc } from './plan092';
-import { shape107 } from './path107';
+import { onEngLine, shape107 } from './path107';
+import { engE0, picksOf } from './picks108';
 import { stageDues } from '@/lib/plan092';
 import { BIZX_CFG_KEY, customStages, isBizxKey, type XBizRow } from '@/lib/biz086';
 
@@ -504,7 +506,17 @@ const usesDocIds = (cfg: TrainConfig) => Object.values(cfg.biz).some((ss) => ss.
 export const kbTitles = (d: Db): Record<string, string> => Object.fromEntries((d.prepare('SELECT id, title FROM kb_docs').all() as { id: string; title: string }[]).map((r) => [r.id, r.title]));
 /* REQ-107:工程师线上的人不走 PM 的关卡和出关考核 —— viewOf 给的是去掉 PM 那一段、挂上工程师路径(eng)的样子;
    pmViewOf 是原来的算法,一个字没动(PM 线的人两个结果一样;「PM 路径上的历史记录」、改回 PM 线以后用的就是它)。 */
-export const viewOf = (d: Db, user: string, now: number, cfg = getConfig(d)): PersonView => shape107(d, pmViewOf(d, user, now, cfg), now);
+export function viewOf(d: Db, user: string, now: number, cfg = getConfig(d)): PersonView {
+  const pm = pmViewOf(d, user, now, cfg);
+  if (!onEngLine(d, user)) return pm;
+  /* REQ-108:PD 在勾选表里勾的 PM 内容。勾了的 PM 的关(关 1、业务的「了解」)用 PM 的同一套算法现算,只是不看 PM 的前一关、没有「建议第 N 天」 */
+  const p = picksOf(d, cfg);
+  const stages = pickedStagesOf(d, user, p.items.filter((it) => it.kind === 'stage' && p.on.has(it.key)).map((it) => it.ref), now, cfg);
+  return shape107(d, pm, now, { items: p.items, on: p.on, stages, e0: (placed) => engE0(d, user, p.on, placed) });
+}
+/* PM 的某几关(关 1、业务的「了解」)在一个人那里现在的样子 —— 不看 PM 的前一关、没有「建议第 N 天」(REQ-108) */
+export const pickedStagesOf = (d: Db, user: string, keys: string[], now: number, cfg = getConfig(d)) =>
+  (keys.length ? pickedStages(cfg, loadData(d, user), kbIndex(d), quizInfo(d), mapDocId062(d), now, usesDocIds(cfg) ? kbTitles(d) : undefined, keys) : []);
 export function pmViewOf(d: Db, user: string, now: number, cfg = getConfig(d)): PersonView {
   const data = loadData(d, user);
   const qi = quizInfo(d);

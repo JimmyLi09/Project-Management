@@ -27,6 +27,7 @@ import { ensure080, rename080 } from './coach080';
 import { ensure081, rename081 } from './skill081';
 import { ensure106, rename106 } from './eng106';
 import { ensure107, migrate107, rename107 } from './path107';
+import { ensure108, rename108 } from './picks108';
 import { ensure082, rename082 } from './card082';
 import { ensure087, rename087 } from './extra087';
 import { migrate090 } from './req090';
@@ -1120,6 +1121,7 @@ function migrateSchema(d: Database.Database) {
   ensure081(d);
   ensure106(d);   // REQ-106:工程师能力矩阵的 5 张表(只加表)
   ensure107(d);   // REQ-107:工程师成长路径的 3 张表(只加表)
+  ensure108(d);   // REQ-108:「PM 的内容,工程师要不要做」勾选表的改动记录(只加表)
   /* REQ-082:情境卡(卡片库 coach_cards、抽题记录 coach_draws;出厂 10 张卡只导一次)。只加表 */
   ensure082(d);
   /* REQ-084:题库用 Excel 上传 —— 只加一张备份表 tr_quiz_bak(每份题库被上传 / 恢复改动之前的题) */
@@ -1834,6 +1836,7 @@ function propagateRename(oldName: string, newName: string) {
     rename081(d, oldName, newName);   // REQ-081:动作明细、改动记录、升级申请
     rename106(d, oldName, newName);   // REQ-106:工程师能力矩阵的级别、记录、动作明细、申请
     rename107(d, oldName, newName);   // REQ-107:工程师成长路径的定级、方向、每一步的记录
+    rename108(d, oldName, newName);   // REQ-108:勾选表改动记录里的名字
     rename082(d, oldName, newName);   // REQ-082:抽题记录、情境卡的修改人
     rename087(d, oldName, newName);   // REQ-087:额外培训内容的本人、谁加的、谁完成的、每次打分的人
     rename091(d, oldName, newName);   // REQ-091:开模块、过关检查、算满足的记录
