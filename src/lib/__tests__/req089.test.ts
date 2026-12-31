@@ -169,7 +169,11 @@ test('月份:项目交付日的月份;没有就取业务交付日里最晚的;�
   const spans = L.monthSpans(zh.rows);
   assert.equal(spans.reduce((n, [, c]) => n + c, 0), zh.rows.length);
   for (const [i, n] of spans) for (let k = i; k < i + n; k++) assert.equal(zh.rows[k].monthKey, zh.rows[i].monthKey);
-  assert.ok(spans.some(([i, n]) => n === 2 && new Set([zh.rows[i].pid, zh.rows[i + 1].pid]).has(E.id)), 'E、F 同一个交付日 → 合并成一格');
+  /* 不写死「这一格正好 2 行」:D 的交付日是今天 − 35 天,E、F 是今天 − 60 天 —— 每个月有几天(比如 12-31 到 1-4)这三个会落在同一个月,
+     那一格就是 3 行。要验的是 E、F 挨在一起、而且在同一格里 */
+  const ei = zh.rows.findIndex((r) => r.pid === E.id), fi = zh.rows.findIndex((r) => r.pid === F.id);
+  assert.equal(Math.abs(ei - fi), 1, 'E、F 同一个交付日 → 挨在一起');
+  assert.ok(spans.some(([i, n]) => i <= Math.min(ei, fi) && Math.max(ei, fi) < i + n), 'E、F 同一个交付日 → 合并成一格');
   /* 同一个月按交付日 */
   for (const [i, n] of spans) for (let k = i + 1; k < i + n; k++) assert.ok(zh.rows[k - 1].day <= zh.rows[k].day);
 });
