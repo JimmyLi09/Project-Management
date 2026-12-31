@@ -27,6 +27,7 @@ import { RESULT_HASH, SCORE_HASH } from '@/lib/notice100';
 import { set100 } from '../Notice100';
 import { MyFix, PersonFix } from './training/Fix095';
 import { AddPersonModal } from './training/Positions085';
+import { EngRow } from './training/EngMatrix106';
 import { LvBadge, fmtDay, trainAct, type Bundle } from './training/shared';
 
 const GREEN = '#0f6a48', RED = '#98342b', AMBER = '#a8690b', GREY = '#8A8478';
@@ -306,8 +307,13 @@ export default function ProfileView() {
         </div>
       </Block>
 
-      {/* ── 能力矩阵(这个人的那一行) ── */}
-      <Block id="matrix" title={t('能力矩阵', 'Competency')} hint={t('点一个业务 = 打开知识库里的这个业务', 'Click a service to open it in the knowledge base')}>
+      {/* ── 能力矩阵(这个人的那一行)。REQ-106:工程师线的人看工程师能力矩阵(技术方向),下面一行「备查」是原来在 PM 矩阵里的级别 ── */}
+      {L.side === 'eng' && (
+        <Block id="matrix" title={t('能力矩阵', 'Competency')} hint={t('技术方向和级别;每个方向 6 个动作', 'Technical directions and levels; 6 actions per direction')}>
+          <EngRow user={user} onChange={() => setRev((n) => n + 1)} onMatrix={() => go({ name: 'training', sub: 'matrix:eng' })} />
+        </Block>
+      )}
+      {L.side !== 'eng' && <Block id="matrix" title={t('能力矩阵', 'Competency')} hint={t('点一个业务 = 打开知识库里的这个业务', 'Click a service to open it in the knowledge base')}>
         <div className="panel" style={{ padding: '12px 16px', display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }} data-testid="pf-matrix">
           {p.levels.map((x) => (
             <button key={x.biz} type="button" disabled={!x.kb} data-testid="pf-level" data-biz={x.biz} data-lv={x.level}
@@ -319,7 +325,7 @@ export default function ProfileView() {
           ))}
           {admin && <button type="button" className="btn-line sm" data-testid="pf-matrix-go" style={{ marginLeft: 'auto' }} onClick={() => go({ name: 'training', sub: `matrix:${user}` })}>{t('去能力矩阵改 →', 'Edit in the matrix →')}</button>}
         </div>
-      </Block>
+      </Block>}
 
       {/* ── 入职定级 ── */}
       {hasPlace && <Block id="place" title={t(placeTitle[0], placeTitle[1])}>
@@ -453,10 +459,11 @@ export default function ProfileView() {
 
       {/* ── 评估记录:业务级别、管理行为评分、补训 ── */}
       <Block id="assess" title={t('评估记录', 'Assessments')} hint={t('管理行为评分和补训都不影响过关、级别、晋级条件和 KPI', 'Behaviour scores and remedial items never affect stages, levels, promotion or KPI')}>
-        <div className="panel" style={{ padding: '10px 18px', fontSize: 13 }} data-testid="pf-levels-sum">
+        {/* REQ-106:工程师线的人不显示 PM 能力矩阵的级别汇总(他们的级别看上面的工程师能力矩阵) */}
+        {L.side !== 'eng' && <div className="panel" style={{ padding: '10px 18px', fontSize: 13 }} data-testid="pf-levels-sum">
           <span style={{ color: 'var(--text2)' }}>{t('业务级别:', 'Service levels: ')}</span>
           {lvCount.length ? lvCount.map(([v, n], i) => <span key={v}>{i > 0 ? ' · ' : ''}<LvBadge v={v} small /> {t(`${n} 个`, `× ${n}`)}</span>) : <span style={{ color: 'var(--text2)' }}>{t('还没有到「了解」的业务。', 'No service at “Aware” yet.')}</span>}
-        </div>
+        </div>}
         {self
           ? hasMyFix ? <MyFix b={b} /> : <div className="panel" style={one} data-testid="pf-fix-none">{t('还没有管理行为评分,也没有补训。', 'No management behaviour scores and no remedial items yet.')}</div>
           : <PersonFix user={user} b={b} run={run} />}

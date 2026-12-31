@@ -203,7 +203,7 @@ test('验收 ①(纯计算):工程师线出厂的 4 段说明 = 附录 A;Senior 
   for (const k of ['jr_engineer', 'engineer', 'sr_engineer']) assert.doesNotMatch(Object.values(DEFAULT_POS_TEXT[k]).join(' '), /\b(he|she|his|her|him)\b/i);
 });
 
-test('验收 ①(纯计算):工程师线出厂的晋级条件 = 附录 B;没有 KPI 分数;「技术方向」「技术测验」由 PD / BD 手动确认,「带过几名工程师」自动算', () => {
+test('验收 ①(纯计算):工程师线出厂的晋级条件 = 附录 B;没有 KPI 分数;不给工程师矩阵的数时「技术方向」「技术测验」由 PD / BD 手动确认(REQ-106 上线后「技术方向」自动算),「带过几名工程师」自动算', () => {
   const [je, es] = ENG_PROMO_105.map((p, i) => ({ ...p, from: i ? 'engineer' : 'jr_engineer', to: i ? 'sr_engineer' : 'engineer' })) as Promo[];
   for (const p of [je, es]) { assert.equal(p.kpi, null, '没有 KPI 分数'); assert.deepEqual(p.matrix, [], '不看 PM 的能力矩阵'); assert.equal(p.mentees, 0); }
   const none = { levels: {}, menteesDone: 0, manual: {} };
@@ -224,9 +224,9 @@ test('验收 ①(纯计算):工程师线出厂的晋级条件 = 附录 B;没有 
     ['x.pdreview', 'PD 评审', false, false]]);
   assert.equal(promoChecklist(es, { ...none, engMentees: 1 }).find((x) => x.id === 'engMentees')!.met, true);
   for (const x of [...a, ...b]) { assert.match(x.zh, CJK); assert.doesNotMatch(x.en, CJK, x.en); assert.ok(x.en.length > 3); }
-  /* 只读的几行字(晋级路线页):手动确认的写明 */
+  /* 只读的几行字(晋级路线页):手动确认的写明;REQ-106 以后「技术方向」那几条写「按工程师能力矩阵自动算」 */
   const zh = promoLines(es, 'zh', (k) => k, (v) => T.lvName(v, 'zh')), en = promoLines(es, 'en', (k) => k, (v) => T.lvName(v, 'en'));
-  assert.deepEqual(zh, ['技术方向里至少 3 个「可独立」(PD / BD 手动确认)', '技术方向里至少 1 个「可带教」(PD / BD 手动确认)', '带过 1 名工程师线的人(名下带教的工程师线的人 ≥ 1)', '完成 1 个非标项目(融合 / 异形屏 / 多系统联动)(PD / BD 手动确认)', 'PD 评审(PD / BD 手动确认)']);
+  assert.deepEqual(zh, ['技术方向里至少 3 个「可独立」(按工程师能力矩阵自动算)', '技术方向里至少 1 个「可带教」(按工程师能力矩阵自动算)', '带过 1 名工程师线的人(名下带教的工程师线的人 ≥ 1)', '完成 1 个非标项目(融合 / 异形屏 / 多系统联动)(PD / BD 手动确认)', 'PD 评审(PD / BD 手动确认)']);
   assert.equal(en.length, 5); for (const l of en) assert.doesNotMatch(l, CJK, l);
   assert.equal(promoLines(je, 'zh', (k) => k, (v) => T.lvName(v, 'zh')).at(-1), '技术测验通过(PD / BD 手动确认)');
   /* 成长档案里的「现在满足没有」 */
@@ -340,10 +340,15 @@ test('验收 ①:页面拿到的职位清单带「线」(PD 的「管理职位�
   /* 能力矩阵里 Eric 的晋级条件:Engineer → Senior Engineer 的 5 行;「带过 1 名工程师」现在 0 */
   const eric = b.matrix!.find((r) => r.name === 'Eric')!;
   assert.equal(eric.promoState, 'ok');
-  assert.deepEqual(eric.promo!.items.map((x) => [x.id, x.met]), [['x.d0', false], ['x.d1', false], ['engMentees', false], ['x.nonstd', false], ['x.pdreview', false]]);
-  /* PD 勾「技术方向」那一条(手动确认):存在原来存手动确认的地方 */
+  /* REQ-106 上线后:「技术方向」两条按工程师能力矩阵自动算(id 不带 x.);其余手动确认的不变 */
+  assert.deepEqual(eric.promo!.items.map((x) => [x.id, x.auto, x.met]), [['d0', true, false], ['d1', true, false], ['engMentees', true, false], ['x.nonstd', false, false], ['x.pdreview', false, false]]);
+  /* REQ-105 那一版里 PD 可以手动确认「技术方向」那一条:确认记录还存得进去、留着(回退到 REQ-105 还用得上),但 REQ-106 以后不再算数 */
   assert.equal(status(() => run(PD, { op: 'promoCheck', user: 'Eric', item: 'engineer-sr.d0', done: true })), 200);
-  assert.equal(bundle(PD as never, NOW).matrix!.find((r) => r.name === 'Eric')!.promo!.items[0].met, true);
+  assert.equal(bundle(PD as never, NOW).matrix!.find((r) => r.name === 'Eric')!.promo!.items[0].met, false, '按工程师能力矩阵算,不看以前手动确认的');
+  /* 手动确认的那几条照旧:勾上 → 满足;取消 → 不满足 */
+  assert.equal(status(() => run(PD, { op: 'promoCheck', user: 'Eric', item: 'engineer-sr.nonstd', done: true })), 200);
+  assert.equal(bundle(PD as never, NOW).matrix!.find((r) => r.name === 'Eric')!.promo!.items.find((x) => x.id === 'x.nonstd')!.met, true);
+  assert.equal(status(() => run(PD, { op: 'promoCheck', user: 'Eric', item: 'engineer-sr.nonstd', done: false })), 200);
   assert.equal(status(() => run(JM, { op: 'promoCheck', user: 'Eric', item: 'engineer-sr.d1', done: true })), 403, '只有 PD / BD 能确认');
 });
 
@@ -394,7 +399,7 @@ test('验收 ④ · Eric(Engineer):KPI 看板、每月 1 对 1 / 季度评估 / 
     assert.deepEqual(pf.ladder.steps.map((s) => [s.name, s.cur]), [['Junior Engineer', false], ['Engineer', true], ['Senior Engineer', false]]);
     assert.equal(pf.ladder.nextName, 'Senior Engineer'); assert.equal(pf.ladder.state, 'ok');
     assert.equal(pf.ladder.roleZh, '独立负责一个硬件项目的现场勘测、技术方案、图纸、设备清单和供应商的技术对接');
-    assert.deepEqual(pf.ladder.items.map((x) => x.id), ['x.d0', 'x.d1', 'engMentees', 'x.nonstd', 'x.pdreview']);
+    assert.deepEqual(pf.ladder.items.map((x) => x.id), ['d0', 'd1', 'engMentees', 'x.nonstd', 'x.pdreview']);
     assert.ok(!JSON.stringify(pf.ladder.steps).includes('Project'), '看不到 PM 线的职位');
   }
   /* PM 线的人的档案:只有 PM 线;KPI 块照常 */
@@ -452,7 +457,7 @@ test('验收 ⑤ · Dylan 选成 Junior Engineer(要二次确认)→ 从 KPI 消
   for (const me of [DYLAN, JM, PD]) assert.equal(profileFor(d, me as never, 'Dylan', NOW).kpi, null, `${me.name} 看 Dylan 的档案:没有 KPI 块`);
   const pf = profileFor(d, DYLAN as never, 'Dylan', NOW);
   assert.deepEqual(pf.ladder.steps.map((s) => [s.name, s.cur]), [['Junior Engineer', true], ['Engineer', false], ['Senior Engineer', false]]);
-  assert.deepEqual(pf.ladder.items.map((x) => x.id), ['x.d0', 'x.survey2', 'x.exam']);
+  assert.deepEqual(pf.ladder.items.map((x) => x.id), ['d0', 'x.survey2', 'x.exam']);
   /* 管理行为:不在名单里了;催办:Dylan 自己的项目不催他自评、不催 JM / 深圳评分;Dylan + Skye 合带的照常催(Skye 的 KPI 要用) */
   assert.equal(bundle(PD as never, NOW).fix.behav.can.includes('Dylan'), false);
   assert.equal(status(() => run(PD, { op: 'behavScore', user: 'Dylan', scores: [4, 4, 4, 4, 4] })), 403);

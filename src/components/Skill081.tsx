@@ -6,7 +6,9 @@
    - PersonActs    「每周带教」页签里:选业务 → ActsPanel(带教人在这里点动作、申请升级;JM 1210 定)
    - MyActs        「我的培训」里本人只读的一块
    - SkillRulesPanel 规则设置 → 每周带教 里的第二块:8 个动作的文字、升级建议的条件(只有 PD / BD)
-   等级只有 PD / BD 点「采纳」才改;带教人有建议时可以「申请升级」;系统不自动升级,也不自动降级。 */
+   等级只有 PD / BD 点「采纳」才改;带教人有建议时可以「申请升级」;系统不自动升级,也不自动降级。
+   REQ-106:ActsPanel 也给工程师能力矩阵用(6 个动作、列是技术方向)—— 动作个数按 data.rules.acts 来,
+   操作里的字段名用 field('biz' | 'dir'),格子的名字用 label;不传就是原来 PM 的样子。 */
 import React, { useCallback, useEffect, useState } from 'react';
 import { useStore } from './store';
 import { useLang } from '@/lib/i18n';
@@ -20,7 +22,9 @@ export interface SkillData {
   rules: SkillRules;
   people: Record<string, { canEdit: boolean; canApply: boolean; levels: Record<string, number>; cells: Record<string, SkillCell> }>;
 }
-type ActFn = (body: Record<string, unknown>) => Promise<{ ok: true } | { ok: false; error: string }>;
+export type ActFn = (body: Record<string, unknown>) => Promise<{ ok: true } | { ok: false; error: string }>;
+/* ActsPanel 要的那一部分(PM 的 SkillData、工程师的那一份都满足) */
+export type ActsData = Pick<SkillData, 'me' | 'rules' | 'people'>;
 
 export function useSkill() {
   const [data, setData] = useState<SkillData | null>(null);
@@ -39,7 +43,7 @@ export function useSkill() {
   }, []);
   return { data, act, reload: load };
 }
-const EMPTY: SkillCell = { acts: fillActs([]), by: '', at: 0, suggest: null, req: null, last: null };
+const emptyCell = (n: number): SkillCell => ({ acts: fillActs([], n), by: '', at: 0, suggest: null, req: null, last: null });
 export const cellOf = (data: SkillData | null, user: string, biz: string): SkillCell | null => data?.people[user]?.cells[biz] || null;
 
 function Lv({ v }: { v: number }) {
@@ -49,15 +53,19 @@ function Lv({ v }: { v: number }) {
 }
 
 /* 一个格子的明细。onLevel:采纳以后等级变了,让外面重新读一次能力矩阵 */
-export function ActsPanel({ data, act, user, biz, onLevel }: { data: SkillData; act: ActFn; user: string; biz: string; onLevel?: () => void }) {
+export function ActsPanel({ data, act, user, biz, onLevel, label, field = 'biz', rulesHint }: {
+  data: ActsData; act: ActFn; user: string; biz: string; onLevel?: () => void;
+  label?: string; field?: 'biz' | 'dir'; rulesHint?: [string, string];
+}) {
   const { setToast } = useStore();
   const { lang, t } = useLang();
   const [busy, setBusy] = useState(false);
   const [rej, setRej] = useState<string | null>(null);
   const p = data.people[user];
   if (!p) return null;
-  const c = p.cells[biz] || EMPTY;
+  const c = p.cells[biz] || emptyCell(data.rules.acts.length);
   const level = p.levels[biz] || 0;
+  const key = { [field]: biz };   // PM:{ biz };工程师:{ dir }
   const run = async (body: Record<string, unknown>, okMsg?: string) => {
     setBusy(true);
     const r = await act(body);
@@ -66,11 +74,11 @@ export function ActsPanel({ data, act, user, biz, onLevel }: { data: SkillData; 
     return r.ok;
   };
   const day = (ms: number | null) => (ms ? new Date(ms).toLocaleDateString() : '');
-  const adopt = async () => { if (await run({ op: 'adopt', user, biz }, t('已采纳，等级已更新', 'Adopted — the level is updated'))) { setRej(null); onLevel?.(); } };
+  const adopt = async () => { if (await run({ op: 'adopt', user, ...key }, t('已采纳，等级已更新', 'Adopted — the level is updated'))) { setRej(null); onLevel?.(); } };
   return (
     <div data-testid="acts-panel" data-user={user} data-biz={biz} data-suggest={c.suggest ?? ''} data-req={c.req ? '1' : '0'}>
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 8 }}>
-        <b style={{ fontSize: 13.5, color: 'var(--navy900)' }}>{user} · {bizLabel(biz, lang)}</b>
+        <b style={{ fontSize: 13.5, color: 'var(--navy900)' }}>{user} · {label ?? bizLabel(biz, lang)}</b>
         <span data-testid="acts-level"><Lv v={level} /></span>
         {c.at > 0 && <span style={{ fontSize: 11.5, color: 'var(--text2)' }}>{t(`最近改动：${c.by} · ${day(c.at)}`, `Last changed: ${c.by} · ${day(c.at)}`)}</span>}
       </div>
@@ -80,7 +88,7 @@ export function ActsPanel({ data, act, user, biz, onLevel }: { data: SkillData; 
           ? <><span className="badge" style={{ background: '#e6f2ec', color: '#0f6a48' }}>↑ {t('建议', 'Suggest')} {lvName(c.suggest, lang)}</span><span style={{ flex: 1, minWidth: 200 }}>{suggestReason(c.acts, c.suggest, data.rules, lang)}</span></>
           : <span style={{ color: 'var(--text2)', flex: 1 }}>{hasActs(c.acts) ? t('还没到升级条件', 'Not at an upgrade condition yet') : t('还没有填明细（不填也可以，格子和原来一样）', 'No details yet (optional — the cell works as before)')}</span>}
         {c.suggest && data.me.admin && <button className="btn-navy sm" disabled={busy} data-testid="acts-adopt" onClick={adopt}>{t('采纳', 'Adopt')}</button>}
-        {c.suggest && p.canApply && !c.req && <button className="btn-navy sm" disabled={busy} data-testid="acts-apply" onClick={() => run({ op: 'apply', user, biz }, t('已申请，等 PD / BD 处理', 'Requested — waiting for PD / BD'))}>{t('申请升级', 'Request upgrade')}</button>}
+        {c.suggest && p.canApply && !c.req && <button className="btn-navy sm" disabled={busy} data-testid="acts-apply" onClick={() => run({ op: 'apply', user, ...key }, t('已申请，等 PD / BD 处理', 'Requested — waiting for PD / BD'))}>{t('申请升级', 'Request upgrade')}</button>}
       </div>
       {c.req && (
         <div style={{ marginTop: 6, padding: '8px 12px', borderRadius: 8, background: '#fdf8ee', fontSize: 12.5, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }} data-testid="acts-req">
@@ -103,7 +111,7 @@ export function ActsPanel({ data, act, user, biz, onLevel }: { data: SkillData; 
             : t(`上一次申请（${c.last.by} · ${day(c.last.at)}）已采纳 · ${c.last.decidedBy} · ${day(c.last.decidedAt)}`, `Last request (${c.last.by} · ${day(c.last.at)}) was adopted · ${c.last.decidedBy} · ${day(c.last.decidedAt)}`)}
         </div>
       )}
-      {/* 8 个动作 */}
+      {/* 动作(PM 8 个;工程师 6 个) */}
       <div style={{ marginTop: 10 }} data-testid="acts-rows">
         {data.rules.acts.map((a, i) => (
           <div key={i} className="acts-row" data-testid="acts-row" data-level={c.acts[i]}>
@@ -112,7 +120,7 @@ export function ActsPanel({ data, act, user, biz, onLevel }: { data: SkillData; 
               ? <span className="acts-btns">
                   {ACT_LEVELS.map((l, k) => (
                     <button key={k} className={`chip${c.acts[i] === k ? ' active' : ''}`} disabled={busy} data-testid={`acts-btn-${i + 1}-${k}`}
-                      onClick={() => { if (c.acts[i] !== k) run({ op: 'set', user, biz, act: i + 1, level: k }); }}>{k} {lang === 'zh' ? l[0] : l[1]}</button>
+                      onClick={() => { if (c.acts[i] !== k) run({ op: 'set', user, ...key, act: i + 1, level: k }); }}>{k} {lang === 'zh' ? l[0] : l[1]}</button>
                   ))}
                 </span>
               : <span className="badge" data-testid={`acts-ro-${i + 1}`} style={c.acts[i] === 3 ? { background: '#e6f2ec', color: '#0f6a48' } : c.acts[i] === 2 ? { background: '#fbf0dc', color: '#a8690b' } : { background: '#f1efea', color: '#5b564c' }}>
@@ -121,7 +129,7 @@ export function ActsPanel({ data, act, user, biz, onLevel }: { data: SkillData; 
         ))}
       </div>
       <div style={{ fontSize: 11.5, color: 'var(--text2)', marginTop: 8 }} data-testid="acts-rules-text">
-        {t('规则（可在规则设置里改）：', 'Rules (editable in Rules): ')}{rulesText(data.rules, lang)}
+        {rulesHint ? t(rulesHint[0], rulesHint[1]) : t('规则（可在规则设置里改）：', 'Rules (editable in Rules): ')}{rulesText(data.rules, lang, field === 'biz')}
         {' '}{t('等级只有 PD / BD 点「采纳」才改；系统不自动升级，也不自动降级。', 'A level changes only when PD / BD click “Adopt”; nothing is upgraded or downgraded automatically.')}
       </div>
     </div>

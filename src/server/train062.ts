@@ -57,6 +57,7 @@ import type { ExtraItem } from '@/lib/extra087';
 import { CASE_KEY, RETRO_KEY, caseReviewers, probAlerts, redactKeys, retroReviewers } from '@/lib/train068';
 import { G_BANK_KEY } from '@/lib/train068cfg';
 import { bankCounts, kbTitles, listPanel } from './trainStore';
+import { engPromoLevels, readDirs } from './eng106';
 export { TrainError };
 
 export interface Me { name: string; role: string; pmLevel: string; admin: boolean; eligible: boolean; mentees: string[] }
@@ -259,6 +260,7 @@ export function bundle(user: Pick<User, 'name' | 'role'>, now = Date.now()) {
   /* 能力矩阵 */
   const lc = ledCounts(projects);
   const levelRows = allLevels(d);
+  const engDirs = readDirs(d);
   const matrix = canSeeMatrix(me) ? people.filter((u) => visible.has(u.name)).map((u) => {
     const v = u.name === me.name ? myView : views.find((x) => x.user === u.name) || view(u.name);
     const lv = Object.fromEntries(allBizKeys(cfg).map((b) => [b, levelRows.find((r) => r.user === u.name && r.biz === b)?.level ?? 0]));   // REQ-086:新加的业务排在后面
@@ -279,6 +281,8 @@ export function bundle(user: Pick<User, 'name' | 'role'>, now = Date.now()) {
         levels: lv, menteesDone,
         /* REQ-105 · 工程师线:名下带教的工程师线的人(账号没删除的) */
         engMentees: promo.eng ? users.filter((x) => x.mentor === u.name && !x.deleted && isEngLevel(positions, x.pmLevel)).length : 0,
+        /* REQ-106:「N 个方向可独立」「1 个可带教」按工程师能力矩阵自动算(只数没有停用的方向) */
+        engLevels: promo.eng ? engPromoLevels(d, u.name, engDirs) : undefined,
         manual: Object.fromEntries(Object.entries(promoChecks(d, u.name)).filter(([k]) => k.startsWith(`${promo.id}.`)).map(([k, x]) => [k.slice(promo.id.length + 1), x])),
         quarters: promo.kpi ? recentQuarterPoints(projects, u.name, promo.kpi.quarters, today, ptsFor()) : undefined,
       }) } : null,

@@ -7,6 +7,7 @@
 import type Database from 'better-sqlite3';
 import { listProjects } from './db';
 import { getConfig, getPositions, levelsOf, promoChecks, trainUsers, viewOf } from './trainStore';
+import { engPromoLevels } from './eng106';
 import { ctx098, matrixPeople, meOf } from './train062';
 import { profile098 } from './kpi098';
 import { getSwitches } from './kpi070store';
@@ -79,6 +80,8 @@ export function profileFor(d: Db, user: Pick<User, 'name' | 'role'>, who: string
     quarters: promo.kpi && seeKpi ? recentQuarterPoints(projs(), target, promo.kpi.quarters, today, pointRulesFor()).map((q) => ({ label: q.label, points: q.points })) : null,
     /* REQ-105 · 工程师线:名下带教的工程师线的人(账号没删除的) */
     engMentees: users.filter((x) => x.mentor === target && !x.deleted && isEngLevel(positions, x.pmLevel)).length,
+    /* REQ-106:「技术方向」那几条按工程师能力矩阵自动算(只数没有停用的方向) */
+    engLevels: promo.eng ? engPromoLevels(d, target) : undefined,
     novice: inNovice,
     bizName: bizLabel, levelName: lvName,
   }) : [];

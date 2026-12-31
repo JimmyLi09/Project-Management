@@ -143,11 +143,13 @@ export function CoachTodos() {
   const [todos, setTodos] = useState<CoachTodo[]>([]);
   /* REQ-081:PD / BD 多一种 —— 带教人的升级申请 */
   const [reqs, setReqs] = useState<{ id: number; user: string; biz: string; from: number; to: number; by: string; at: number }[]>([]);
+  /* REQ-106:工程师能力矩阵的升级申请(也只有 PD / BD 有) */
+  const [engReqs, setEngReqs] = useState<{ id: number; user: string; dir: string; zh: string; en: string; from: number; to: number; by: string; at: number }[]>([]);
   const load = useCallback(() => {
-    fetch('/api/coach/todos').then((r) => (r.ok ? r.json() : null)).then((j) => { if (j) { setTodos(j.todos || []); setReqs(j.reqs || []); } }).catch(() => {});
+    fetch('/api/coach/todos').then((r) => (r.ok ? r.json() : null)).then((j) => { if (j) { setTodos(j.todos || []); setReqs(j.reqs || []); setEngReqs(j.engReqs || []); } }).catch(() => {});
   }, []);
   useEffect(() => { load(); }, [load]);
-  if (!todos.length && !reqs.length) return null;
+  if (!todos.length && !reqs.length && !engReqs.length) return null;
   const open = (who?: string) => setView({ name: 'training', sub: who ? `coach:${who}` : 'coach' });
   async function ack(x: CoachTodo) {
     const r = await fetch('/api/coach', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op: 'ack', user: x.user, kind: x.kind === 'ready' ? 'ready' : `stall.${x.line}`, ref: x.ref }) });
@@ -168,6 +170,18 @@ export function CoachTodos() {
             <span style={{ color: 'var(--text2)', marginLeft: 8 }}>{t('依据：动作明细；采纳才改等级', 'Based on the action details; the level changes only if adopted')}</span>
           </div>
           <button className="btn-line sm" data-testid="coach-todo-go" onClick={() => setView({ name: 'training', sub: `matrix:${x.user}:${x.biz}` })}>{t('去看 →', 'Open →')}</button>
+        </div>
+      ))}
+      {engReqs.map((x) => (
+        <div key={`e${x.id}`} className="row-hover" data-testid="coach-todo" data-kind="engReq" data-user={x.user} data-dir={x.dir}
+          style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 22px', borderTop: '1px solid var(--row-line)', flexWrap: 'wrap' }}>
+          <span className="badge" style={{ flexShrink: 0, background: '#e6f2ec', color: '#0f6a48' }}>{t('升级申请 · 工程师', 'Upgrade request · engineer')}</span>
+          <div style={{ minWidth: 0, flex: 1, fontSize: 13 }}>
+            <b>{x.user} · {lang === 'zh' ? x.zh : x.en || x.zh}</b>{lang === 'zh' ? '：' : ': '}
+            {t(`${x.by} 申请从「${lvName(x.from, 'zh')}」升到「${lvName(x.to, 'zh')}」`, `${x.by} requests “${lvName(x.from, 'en')}” → “${lvName(x.to, 'en')}”`)}
+            <span style={{ color: 'var(--text2)', marginLeft: 8 }}>{t('依据：6 个动作；采纳才改级别', 'Based on the 6 actions; the level changes only if adopted')}</span>
+          </div>
+          <button className="btn-line sm" data-testid="coach-todo-go" onClick={() => setView({ name: 'training', sub: `matrix:eng:${x.user}:${x.dir}` })}>{t('去看 →', 'Open →')}</button>
         </div>
       ))}
       {todos.map((x, i) => (

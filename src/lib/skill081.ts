@@ -32,10 +32,11 @@ export const DEFAULT_SKILL_RULES: SkillRules = {
   aware: 1, assist: 2, indepFull: 6, indepRest: 2,
 };
 const int = (x: unknown) => (typeof x === 'number' && Number.isInteger(x) ? x : typeof x === 'string' && /^\d+$/.test(x.trim()) ? Number(x.trim()) : NaN);
-export function validateSkillRules(x: unknown): { ok: true; rules: SkillRules } | { ok: false; error: string } {
+/* REQ-106:工程师能力矩阵是 6 个动作,规则的结构一样 —— n = 动作的个数,def = 没填时用的出厂值(不传 = 原来 PM 的 8 个) */
+export function validateSkillRules(x: unknown, n: number = ACT_N, def: SkillRules = DEFAULT_SKILL_RULES): { ok: true; rules: SkillRules } | { ok: false; error: string } {
   const v = (x && typeof x === 'object' ? x : {}) as Partial<SkillRules>;
-  const src = Array.isArray(v.acts) ? v.acts : DEFAULT_SKILL_RULES.acts;
-  if (src.length !== ACT_N) return { ok: false, error: `动作要正好 ${ACT_N} 个 / There must be exactly ${ACT_N} actions` };
+  const src = Array.isArray(v.acts) ? v.acts : def.acts;
+  if (src.length !== n) return { ok: false, error: `动作要正好 ${n} 个 / There must be exactly ${n} actions` };
   const acts: { zh: string; en: string }[] = [];
   for (const a of src) {
     const zh = String((a as { zh?: unknown })?.zh ?? '').replace(/\s+/g, ' ').trim(), en = String((a as { en?: unknown })?.en ?? '').replace(/\s+/g, ' ').trim();
@@ -43,22 +44,22 @@ export function validateSkillRules(x: unknown): { ok: true; rules: SkillRules } 
     if (zh.length > ACT_TEXT_MAX || en.length > ACT_TEXT_MAX * 2) return { ok: false, error: `动作的文字太长(中文最多 ${ACT_TEXT_MAX} 字) / The action text is too long (${ACT_TEXT_MAX} Chinese characters at most)` };
     acts.push({ zh, en });
   }
-  const r = { aware: int(v.aware ?? DEFAULT_SKILL_RULES.aware), assist: int(v.assist ?? DEFAULT_SKILL_RULES.assist), indepFull: int(v.indepFull ?? DEFAULT_SKILL_RULES.indepFull), indepRest: int(v.indepRest ?? DEFAULT_SKILL_RULES.indepRest) };
+  const r = { aware: int(v.aware ?? def.aware), assist: int(v.assist ?? def.assist), indepFull: int(v.indepFull ?? def.indepFull), indepRest: int(v.indepRest ?? def.indepRest) };
   if (!(r.aware >= 1 && r.aware <= 3)) return { ok: false, error: '「了解」的条件:每个动作至少要到 1 – 3 / “Aware”: every action must reach 1 to 3' };
   if (!(r.assist >= r.aware && r.assist <= 3)) return { ok: false, error: '「可协助」的条件不能比「了解」低,最高 3 / “Can assist” cannot be lower than “Aware” and is 3 at most' };
-  if (!(r.indepFull >= 1 && r.indepFull <= ACT_N)) return { ok: false, error: `「可独立」要几个动作到「独立做」:1 – ${ACT_N} / “Independent”: 1 to ${ACT_N} actions on their own` };
+  if (!(r.indepFull >= 1 && r.indepFull <= n)) return { ok: false, error: `「可独立」要几个动作到「独立做」:1 – ${n} / “Independent”: 1 to ${n} actions on their own` };
   if (!(r.indepRest >= r.assist && r.indepRest <= 3)) return { ok: false, error: '「可独立」其余动作的条件不能比「可协助」低,最高 3 / “Independent”: the rest cannot be lower than “Can assist” and is 3 at most' };
   return { ok: true, rules: { acts, ...r } };
 }
 
 /* 没填的动作 = 0 */
-export const fillActs = (acts: Partial<Record<number, number>> | number[] | undefined): number[] =>
-  Array.from({ length: ACT_N }, (_, i) => { const v = Array.isArray(acts) ? acts[i] : acts?.[i + 1]; return typeof v === 'number' && v >= 0 && v <= 3 ? v : 0; });
+export const fillActs = (acts: Partial<Record<number, number>> | number[] | undefined, n: number = ACT_N): number[] =>
+  Array.from({ length: n }, (_, i) => { const v = Array.isArray(acts) ? acts[i] : acts?.[i + 1]; return typeof v === 'number' && v >= 0 && v <= 3 ? v : 0; });
 export const hasActs = (acts: number[]) => acts.some((x) => x > 0);
 
 /* 升级建议:最高到「可独立」(3);没到任何条件 = null。只是建议 —— 比现在的等级高才显示 */
 export function suggestLevel(acts: number[], r: SkillRules): 1 | 2 | 3 | null {
-  if (acts.length !== ACT_N) return null;
+  if (!acts.length || acts.length !== r.acts.length) return null;
   const min = Math.min(...acts), full = acts.filter((x) => x === 3).length;
   if (full >= r.indepFull && min >= r.indepRest) return 3;
   if (min >= r.assist) return 2;
@@ -69,22 +70,23 @@ export function suggestLevel(acts: number[], r: SkillRules): 1 | 2 | 3 | null {
 export const liveSuggest = (acts: number[], level: number, r: SkillRules): 1 | 2 | 3 | null => { const s = suggestLevel(acts, r); return s != null && s > level ? s : null; };
 /* 「8 个动作里 6 个到「独立做」,其余不低于「指导下做」→ 建议升到「可独立」」 */
 export function suggestReason(acts: number[], s: number, r: SkillRules, lang: 'zh' | 'en'): string {
-  const full = acts.filter((x) => x === 3).length;
+  const full = acts.filter((x) => x === 3).length, n = acts.length;
   const L = (v: number) => actLevelName(v, lang), to = lvName(s, lang);
   if (lang === 'zh') {
-    if (s === 3) return `${ACT_N} 个动作里 ${full} 个到「${L(3)}」，其余不低于「${L(r.indepRest)}」→ 建议升到「${to}」`;
-    return `${ACT_N} 个动作都不低于「${L(s === 2 ? r.assist : r.aware)}」→ 建议升到「${to}」`;
+    if (s === 3) return `${n} 个动作里 ${full} 个到「${L(3)}」，其余不低于「${L(r.indepRest)}」→ 建议升到「${to}」`;
+    return `${n} 个动作都不低于「${L(s === 2 ? r.assist : r.aware)}」→ 建议升到「${to}」`;
   }
-  if (s === 3) return `${full} of ${ACT_N} actions are “${L(3)}” and the rest are at least “${L(r.indepRest)}” → suggest “${to}”`;
-  return `All ${ACT_N} actions are at least “${L(s === 2 ? r.assist : r.aware)}” → suggest “${to}”`;
+  if (s === 3) return `${full} of ${n} actions are “${L(3)}” and the rest are at least “${L(r.indepRest)}” → suggest “${to}”`;
+  return `All ${n} actions are at least “${L(s === 2 ? r.assist : r.aware)}” → suggest “${to}”`;
 }
 /* 写进评估记录(skill_log)的原因:「依据:动作明细(…)」—— 存中文一句,和别的日志一样 */
 export const adoptReason = (acts: number[], s: number, r: SkillRules, applicant?: string) =>
   `依据：动作明细（${suggestReason(acts, s, r, 'zh').replace(/\s*→.*$/, '')}）${applicant ? `；${applicant} 申请` : ''}`;
 /* 规则的一句话(页面下面的说明) */
-export const rulesText = (r: SkillRules, lang: 'zh' | 'en') => (lang === 'zh'
-  ? `${ACT_N} 个动作都 ≥ ${r.aware} → 了解；都 ≥ ${r.assist} → 可协助；至少 ${r.indepFull} 个到 3 且其余 ≥ ${r.indepRest} → 可独立。「可带教」仍由 PD / BD 指定。小测验和带教人签核照旧。`
-  : `All ${ACT_N} actions ≥ ${r.aware} → Aware; all ≥ ${r.assist} → Can assist; at least ${r.indepFull} at 3 and the rest ≥ ${r.indepRest} → Independent. “Can mentor” is still set by PD / BD. Quizzes and mentor sign-off are unchanged.`);
+/* quiz = 末尾那句「小测验和带教人签核照旧」(PM 的矩阵有;REQ-106 工程师的矩阵没有这回事,不带) */
+export const rulesText = (r: SkillRules, lang: 'zh' | 'en', quiz = true) => (lang === 'zh'
+  ? `${r.acts.length} 个动作都 ≥ ${r.aware} → 了解；都 ≥ ${r.assist} → 可协助；至少 ${r.indepFull} 个到 3 且其余 ≥ ${r.indepRest} → 可独立。「可带教」仍由 PD / BD 指定。${quiz ? '小测验和带教人签核照旧。' : ''}`
+  : `All ${r.acts.length} actions ≥ ${r.aware} → Aware; all ≥ ${r.assist} → Can assist; at least ${r.indepFull} at 3 and the rest ≥ ${r.indepRest} → Independent. “Can mentor” is still set by PD / BD.${quiz ? ' Quizzes and mentor sign-off are unchanged.' : ''}`);
 
 /* ── 给页面的数据 ── */
 export type ReqStatus = 'pending' | 'approved' | 'rejected' | 'void';
