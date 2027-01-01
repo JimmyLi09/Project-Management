@@ -442,7 +442,7 @@ function PromoCard({ b, admin, save, focus }: { b: Bundle; admin: boolean; save:
                   </select>
                   <button className="btn-line sm danger" onClick={() => upE({ ...e, dirs: e.dirs.filter((_, jj) => jj !== j) })}>✕</button>
                 </>
-              ) : <span>{engDirText(r, lang)} {manualTag}</span>}
+              ) : <span>{engDirText(r, lang)} <span style={{ color: 'var(--text2)' }} data-testid="promo-eng-auto">({t('按工程师能力矩阵自动算', 'counted from the engineer matrix')})</span></span>}
             </div>
           ))}
           {eng && edit && e.dirs.length < 4 && <button className="btn-line sm" style={{ marginTop: 4 }} data-testid="promo-eng-add" onClick={() => upE({ ...e, dirs: [...e.dirs, { level: 3, need: 1 }] })}>＋ {t('技术方向条件', 'Technical-direction condition')}</button>}

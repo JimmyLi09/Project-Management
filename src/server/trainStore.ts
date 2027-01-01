@@ -457,7 +457,7 @@ export function ensure085(d: Db, now = Date.now()): boolean {
   return true;
 }
 /* 这个人有没有培训记录(级别、业务路径、勾选、评估、过关、课程、每周带教…)。有记录的人不能「移出」 */
-const RECORD_TABLES = ['skill_levels', 'skill_log', 'skill_acts', 'skill_act_log', 'skill_reqs', 'tr_tracks', 'tr_marks', 'tr_assess', 'tr_passes', 'tr_exam',
+const RECORD_TABLES = ['skill_levels', 'skill_log', 'skill_acts', 'skill_act_log', 'skill_reqs', 'eng_levels', 'eng_log', 'eng_acts', 'eng_act_log', 'eng_reqs', 'tr_tracks', 'tr_marks', 'tr_assess', 'tr_passes', 'tr_exam',
   'tr_placement', 'tr_probation', 'tr_probation_log', 'tr_promo', 'tr_attend', 'coach_weeks', 'coach_tally', 'coach_draws', 'coach_members', 'coach_acks'];
 export function hasTrainRecords(d: Db, name: string): boolean {
   const have = new Set((d.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[]).map((r) => r.name));

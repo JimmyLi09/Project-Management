@@ -41,13 +41,21 @@ export interface PromoNowIn {
   levelName: (v: number, lang: 'zh' | 'en') => string;
   /* REQ-105 · 工程师线:名下带教的工程师线的人数 */
   engMentees?: number;
+  /* REQ-106:这个人在没有停用的技术方向上的级别 —— 传了,「技术方向」那几条按工程师能力矩阵自动算 */
+  engLevels?: Record<string, number>;
 }
 export function promoNow(p: Promo, o: PromoNowIn): PromoNow[] {
   const out: PromoNow[] = [];
-  /* REQ-105 · 工程师线的晋级条件(没有 KPI、不看 PM 的能力矩阵)。「技术方向」「技术测验」现在由 PD / BD 手动确认 */
+  /* REQ-105 · 工程师线的晋级条件(没有 KPI、不看 PM 的能力矩阵)。「技术测验」由 PD / BD 手动确认;
+     REQ-106:「技术方向」按工程师能力矩阵自动算(engLevels 没传 = 还是手动确认) */
   if (p.eng) {
     const tick = (k: string) => ({ met: !!o.manual[k], nowZh: o.manual[k] ? 'PD / BD 已确认' : 'PD / BD 还没确认', nowEn: o.manual[k] ? 'confirmed by PD / BD' : 'not confirmed by PD / BD yet' });
-    p.eng.dirs.forEach((r, i) => out.push({ id: `x.d${i}`, zh: engDirText(r, 'zh'), en: engDirText(r, 'en'), ...tick(`d${i}`) }));
+    const el = o.engLevels;
+    p.eng.dirs.forEach((r, i) => {
+      if (!el) { out.push({ id: `x.d${i}`, zh: engDirText(r, 'zh'), en: engDirText(r, 'en'), ...tick(`d${i}`) }); return; }
+      const got = Object.values(el).filter((v) => v >= r.level).length;
+      out.push({ id: `d${i}`, zh: engDirText(r, 'zh'), en: engDirText(r, 'en'), met: got >= r.need, nowZh: `现在 ${got} 个`, nowEn: `now ${got}` });
+    });
     if (p.eng.mentees > 0) out.push({ id: 'engMentees', met: (o.engMentees || 0) >= p.eng.mentees, zh: engMenteesText(p.eng.mentees, 'zh'), en: engMenteesText(p.eng.mentees, 'en'), nowZh: `现在 ${o.engMentees || 0} 名`, nowEn: `now ${o.engMentees || 0}` });
     for (const m of p.manual) out.push({ id: `x.${m.id}`, zh: m.zh, en: m.en || m.zh, ...tick(m.id) });
     if (p.eng.exam) out.push({ id: 'x.exam', zh: engExamText('zh'), en: engExamText('en'), ...tick('exam') });

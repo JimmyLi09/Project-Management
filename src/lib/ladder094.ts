@@ -209,10 +209,11 @@ export function promoLines(p: Promo | null | undefined, lang: 'zh' | 'en', bizNa
   if (!p) return [];
   const zh = lang === 'zh';
   const out: string[] = [];
-  /* REQ-105 · 工程师线:技术方向、带过几名工程师、手动确认项、技术测验(「技术方向」「技术测验」现在由 PD / BD 手动确认) */
+  /* REQ-105 · 工程师线:技术方向、带过几名工程师、手动确认项、技术测验(「技术测验」由 PD / BD 手动确认)。
+     REQ-106:「技术方向」按工程师能力矩阵自动算 */
   if (p.eng) {
     const tick = zh ? '(PD / BD 手动确认)' : ' (confirmed by PD / BD)';
-    for (const r of p.eng.dirs) out.push(`${engDirText(r, lang)}${tick}`);
+    for (const r of p.eng.dirs) out.push(`${engDirText(r, lang)}${zh ? '(按工程师能力矩阵自动算)' : ' (counted from the engineer matrix)'}`);
     if (p.eng.mentees > 0) out.push(engMenteesText(p.eng.mentees, lang));
     for (const m of p.manual) out.push(`${zh ? m.zh : m.en || m.zh}${tick}`);
     if (p.eng.exam) out.push(`${engExamText(lang)}${tick}`);

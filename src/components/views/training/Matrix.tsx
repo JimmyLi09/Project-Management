@@ -6,7 +6,9 @@
    点格子看「凭什么升上来的」;PD / BD 可以手动调(必须写原因)、上线时一次初始化、指定带教人、开始新人期、改职位级别、
    开关「派项目限制」。晋级条件清单只显示满足了哪些,不自动晋级。
    REQ-085:右上「管理职位」「+ 添加人员」(只有 PD / BD);「PM 级别」改叫「职位级别」,下拉按职位清单;
-   「开始新人期」对名单里任何人都能用;手动加进来、还没有记录的人行尾有「移出」。 */
+   「开始新人期」对名单里任何人都能用;手动加进来、还没有记录的人行尾有「移出」。
+   REQ-106:分两个子页 ——「PM」(行 = 不在工程师线上的人,其余不变)和「工程师」(EngMatrix106:人 × 技术方向)。
+   网址:s=matrix 是 PM 那一张;s=matrix:eng 是工程师那一张(s=matrix:eng:名字:方向 直接打开那一格)。 */
 import React, { useEffect, useState } from 'react';
 import { useLang } from '@/lib/i18n';
 import { useStore } from '../../store';
@@ -17,6 +19,7 @@ import { LvBadge, PosOptions, ScoreLine, card, fmtDay, sourceName, td, th, train
 import { ActsPanel, cellOf, useSkill } from '../../Skill081';
 import { hasActs } from '@/lib/skill081';
 import { lvName } from '@/lib/train';
+import EngMatrix from './EngMatrix106';
 
 function CellModal({ b, row, biz, onClose, onData, sk }: { b: Bundle; row: MatrixRow; biz: string; onClose: () => void; onData: (b: Bundle) => void; sk: ReturnType<typeof useSkill> }) {
   const { lang, t } = useLang();
@@ -104,7 +107,7 @@ function PromoModal({ b, row, onClose, onData }: { b: Bundle; row: MatrixRow; on
 
 export default function Matrix({ b, onData, focus }: { b: Bundle; onData: (b: Bundle) => void; focus?: string }) {
   const { lang, t } = useLang();
-  const { setToast } = useStore();
+  const { setToast, setView } = useStore();
   const [cell, setCell] = useState<{ row: MatrixRow; biz: string } | null>(null);
   const [promo, setPromo] = useState<MatrixRow | null>(null);
   const [init, setInit] = useState(false);
@@ -112,12 +115,17 @@ export default function Matrix({ b, onData, focus }: { b: Bundle; onData: (b: Bu
   const [addOpen, setAddOpen] = useState(false);   // REQ-085:添加人员
   const [grid, setGrid] = useState<Record<string, number>>({});
   const [reason, setReason] = useState('');
-  const rows = b.matrix || [];
+  /* REQ-106:工程师线的人在「工程师」那一张里;PM 这一张只列其余的人(他们在这里的级别留在库里,不显示) */
+  const all = b.matrix || [];
+  const engRows = all.filter((r) => sideOf(b.positions, r.pmLevel) === 'eng');
+  const rows = all.filter((r) => sideOf(b.positions, r.pmLevel) !== 'eng');
+  const isEng = focus === 'eng' || !!focus?.startsWith('eng:');
+  const engFocus = isEng ? (focus || '').slice(4) : '';
   const cols = bizList(b.config.bizx || []);   // REQ-086:7 个业务 + PD / BD 加的(停用了的这一列也留着)
   /* REQ-081:格子上的「↑ 建议 X」/「有明细」;从待办跳过来时(focus = 人:业务)直接打开那个格子 */
   const sk = useSkill();
   useEffect(() => {
-    if (!focus) return;
+    if (!focus || isEng) return;
     const i = focus.lastIndexOf(':');
     const row = (b.matrix || []).find((r) => r.name === (i < 0 ? focus : focus.slice(0, i)));
     const biz = i < 0 ? '' : focus.slice(i + 1);
@@ -133,8 +141,30 @@ export default function Matrix({ b, onData, focus }: { b: Bundle; onData: (b: Bu
   };
   const changed = Object.entries(grid).filter(([k, v]) => { const [u, biz] = k.split('|'); return (rows.find((r) => r.name === u)?.levels[biz] || 0) !== v; });
 
+  /* 两个子页的页签(只有 PD / BD 进得来这一页) */
+  const subTabs = (
+    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }} data-testid="matrix-subs" data-cur={isEng ? 'eng' : 'pm'}>
+      <button type="button" className={`chip${isEng ? '' : ' active'}`} data-testid="matrix-sub-pm" aria-pressed={!isEng} onClick={() => setView({ name: 'training', sub: 'matrix' })}>PM · {rows.length}</button>
+      <button type="button" className={`chip${isEng ? ' active' : ''}`} data-testid="matrix-sub-eng" aria-pressed={isEng} onClick={() => setView({ name: 'training', sub: 'matrix:eng' })}>{t('工程师', 'Engineers')} · {engRows.length}</button>
+      <span style={{ fontSize: 11.5, color: 'var(--text2)' }}>{isEng
+        ? t('行 = 职位级别在工程师线上的人;列 = 技术方向', 'Rows: people whose position level is on the engineer line; columns: technical directions')
+        : t('行 = 不在工程师线上的人;列 = 业务', 'Rows: everyone not on the engineer line; columns: services')}</span>
+    </div>
+  );
+  if (isEng) {
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+        {subTabs}
+        <EngMatrix b={b} onData={onData} focus={engFocus} onPromo={setPromo} onAdd={() => setAddOpen(true)} />
+        {promo && <PromoModal b={b} row={all.find((r) => r.name === promo.name) || promo} onClose={() => setPromo(null)} onData={onData} />}
+        {addOpen && <AddPersonModal b={b} onClose={() => setAddOpen(false)} onData={onData} />}
+      </div>
+    );
+  }
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      {subTabs}
       {admin && (
         <div className="panel" style={{ ...card, display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }} data-testid="gate-panel">
           <div style={{ flex: 1, minWidth: 260 }}>
@@ -266,6 +296,12 @@ export default function Matrix({ b, onData, focus }: { b: Bundle; onData: (b: Bu
             </tbody>
           </table>
         </div>
+        {engRows.length > 0 && (
+          <div style={{ padding: '9px 16px', borderTop: '1px solid var(--row-line)', fontSize: 11.5, color: 'var(--text2)' }} data-testid="matrix-eng-note">
+            {t(`工程师线的 ${engRows.length} 个人(${engRows.map((r) => r.name).join('、')})在「工程师」那一张里;他们原来在这张表里的级别留在库里,换回 PM 线就重新显示。`,
+              `${engRows.length} engineer-line ${engRows.length === 1 ? 'person is' : 'people are'} on the “Engineers” matrix (${engRows.map((r) => r.name).join(', ')}); the levels they had here are kept and reappear if they move back to the PM line.`)}
+          </div>
+        )}
       </div>
       <div className="panel clip">
         <div className="panel-head"><span className="panel-title">{t('每一级怎么升上来', 'How each level is reached')}</span><span style={{ fontSize: 11.5, color: 'var(--text2)' }}>{t('7 个业务都一样,内容来自各业务在知识库的 B / C / D 板块', 'The same for all 7 services; content comes from each service\'s B / C / D sections in the knowledge base')}</span></div>

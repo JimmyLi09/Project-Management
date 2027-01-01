@@ -123,7 +123,7 @@ export interface Course {
 }
 export interface PromoReq { bizs: string[]; level: Lv; need: number }
 /* REQ-105:工程师线的职位的晋级条件(附录 B)。没有 KPI 分数、不看 PM 的能力矩阵。
-   dirs    技术方向里至少 need 个到 level(REQ-106 的工程师能力矩阵上线前,由 PD / BD 手动确认)
+   dirs    技术方向里至少 need 个到 level(REQ-106 起按工程师能力矩阵自动算,只数没有停用的方向;「可带教」也算到了「可独立」)
    mentees 名下带教的工程师线的人至少几个(自动算;0 = 不要求)
    exam    要不要「技术测验通过」(REQ-107 上线前由 PD / BD 手动确认) */
 export interface PromoEng { dirs: { level: Lv; need: number }[]; mentees: number; exam: boolean }
@@ -522,12 +522,16 @@ export const engExamText = (lang: 'zh' | 'en') => (lang === 'zh' ? '技术测验
 /* ── 晋级条件清单 ── */
 export interface PromoItem { id: string; zh: string; en: string; met: boolean | null; auto: boolean }
 /* quarters:REQ-063 接上的季度项目分值(最近的在前,只算已结束的季度)。不传 = 还没接上,显示「待 KPI 接入」
-   REQ-105(工程师线):engMentees = 名下带教的工程师线的人数(自动);「技术方向」和「技术测验」这两条现在由 PD / BD 手动确认
-   (和 manual 存在同一个地方,key 是 d0 / d1 … 和 exam;REQ-106 / 107 上线后改成自动算)。 */
-export function promoChecklist(p: Promo, o: { levels: Record<string, number>; menteesDone: number; manual: Record<string, boolean>; quarters?: { label: string; points: number }[]; engMentees?: number }): PromoItem[] {
+   REQ-105(工程师线):engMentees = 名下带教的工程师线的人数(自动);「技术测验」由 PD / BD 手动确认(和 manual 存在同一个地方,key 是 exam;REQ-107 上线后自动)。
+   REQ-106:engLevels = 这个人在**没有停用的**技术方向上的级别 —— 传了,「技术方向」那几条就按工程师能力矩阵自动算(id 是 d0 / d1 …);
+   不传 = REQ-105 单独上线时的做法:PD / BD 手动确认(id 是 x.d0 / x.d1 …)。 */
+export function promoChecklist(p: Promo, o: { levels: Record<string, number>; menteesDone: number; manual: Record<string, boolean>; quarters?: { label: string; points: number }[]; engMentees?: number; engLevels?: Record<string, number> }): PromoItem[] {
   const items: PromoItem[] = [];
   if (p.eng) {
-    p.eng.dirs.forEach((r, i) => items.push({ id: `x.d${i}`, auto: false, met: !!o.manual[`d${i}`], zh: engDirText(r, 'zh'), en: engDirText(r, 'en') }));
+    const el = o.engLevels;
+    p.eng.dirs.forEach((r, i) => items.push(el
+      ? { id: `d${i}`, auto: true, met: Object.values(el).filter((v) => v >= r.level).length >= r.need, zh: engDirText(r, 'zh'), en: engDirText(r, 'en') }
+      : { id: `x.d${i}`, auto: false, met: !!o.manual[`d${i}`], zh: engDirText(r, 'zh'), en: engDirText(r, 'en') }));
     if (p.eng.mentees > 0) items.push({ id: 'engMentees', auto: true, met: (o.engMentees || 0) >= p.eng.mentees, zh: engMenteesText(p.eng.mentees, 'zh'), en: engMenteesText(p.eng.mentees, 'en') });
     for (const m of p.manual) items.push({ id: `x.${m.id}`, auto: false, met: !!o.manual[m.id], zh: m.zh, en: m.en });
     if (p.eng.exam) items.push({ id: 'x.exam', auto: false, met: !!o.manual.exam, zh: engExamText('zh'), en: engExamText('en') });
