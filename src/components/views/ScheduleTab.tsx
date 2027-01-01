@@ -23,6 +23,7 @@ import MeetingsPanel, { GateStrip } from './MeetingsPanel';
 import DelayPanel from './DelayPanel';
 import type { Project } from '@/lib/types';
 import { makerOf, makerText } from '@/lib/maker077';
+import { QtyStep, QtyStepDone, useQtyStep } from './Qty102';
 
 export default function ScheduleTab({ p, pkgIdx, onExport, onPkg }: {
   p: Project; pkgIdx: number; onExport: () => void; onPkg: (i: number) => void;
@@ -211,6 +212,9 @@ function CompletionCard({ p }: { p: Project }) {
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(false);
   const jumpRef = useJump('submit');   // REQ-074:从「等我处理」点「提交完成包」进来 → 滚到这里
+  /* REQ-102:第一步「核对数量」(交接时锁过、有 4 栏行才有);qtyOk = 这一步过了 */
+  const q = useQtyStep(p);
+  const [qtyOk, setQtyOk] = useState(false);
 
   const h = p.handover;
   const cr = p.completionReview;
@@ -251,7 +255,7 @@ function CompletionCard({ p }: { p: Project }) {
         </span>
         <div style={{ flex: 1 }} />
         {!open && (
-          <button className="btn-navy sm" onClick={() => { setSummary(cr.summary || ''); setLinks(cr.links || ''); setOpen(true); }}>
+          <button className="btn-navy sm" data-testid="completion-open" onClick={() => { setSummary(cr.summary || ''); setLinks(cr.links || ''); q.reset(); setQtyOk(false); setOpen(true); }}>
             {returned ? t('重新提交', 'Resubmit') : t('提交完工', 'Submit completion')}
           </button>
         )}
@@ -263,17 +267,27 @@ function CompletionCard({ p }: { p: Project }) {
         </div>
       )}
 
-      {open && (
+      {open && q.need && !qtyOk && (
+        <div style={{ marginTop: 12 }}>
+          <QtyStep q={q} onDone={() => setQtyOk(true)} onCancel={() => setOpen(false)} />
+        </div>
+      )}
+
+      {open && (!q.need || qtyOk) && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 9, marginTop: 12 }}>
-          <textarea className="in" style={{ minHeight: 60 }} value={summary} onChange={(e) => setSummary(e.target.value)}
+          {q.need && <QtyStepDone q={q} onBack={() => setQtyOk(false)} />}
+          {q.need && <b style={{ fontSize: 13, color: 'var(--navy900)' }}>{t('第 2 步：完成说明', 'Step 2: Completion notes')}</b>}
+          <textarea className="in" style={{ minHeight: 60 }} value={summary} onChange={(e) => setSummary(e.target.value)} data-testid="completion-summary"
             placeholder={t('完成说明:交付了什么 / 版本 / 备注…', 'What was delivered / version / notes…')} />
           <input className="in sm" value={links} onChange={(e) => setLinks(e.target.value)}
             placeholder={t('成品链接 / 路径(可多行)', 'Deliverable links / paths')} />
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <button className="btn-navy sm" disabled={busy}
+            <button className="btn-navy sm" disabled={busy} data-testid="completion-submit"
               onClick={async () => {
+                /* 填第 2 步的时候别人改了 Job Record、多出要写原因的行:回到第 1 步 */
+                if (q.need && q.missing) { setQtyOk(false); return; }
                 setBusy(true);
-                const ok = await dispatch(p.id, { type: 'submitCompletion', summary, links });
+                const ok = await dispatch(p.id, { type: 'submitCompletion', summary, links, ...(q.need ? { qty: q.payload } : {}) });
                 setBusy(false);
                 if (ok) setOpen(false);
               }}>{t('确认提交', 'Submit')}</button>

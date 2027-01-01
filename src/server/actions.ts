@@ -6,7 +6,7 @@ import type { Identity } from '@/lib/permissions';
 import type { GateCtx } from './assignGate';
 import { canRemovePkg, PKG_LAST_MSG, PKG_PDBD_MSG, PKG_REASON_MAX, PKG_REASON_MSG, removalPlan } from '@/lib/pkgRemove';
 import {
-  canAssign, canCommercial, canDecide, canEdit, canEditRecord, canEditFinance, canEditModule, canRowEdit, isFull, canMeta, canMarkInvoice, pmLocked,
+  canAssign, canCommercial, canDecide, canEdit, canEditRecord, canEditFinance, canEditModule, canSeeModule, canRowEdit, isFull, canMeta, canMarkInvoice, pmLocked,
   canEditRev, canQuoteRev, canRecordRev, canWaiveRev, backupEdits } from '@/lib/permissions';
 import {
   DEFAULT_TEAM_RULES, blocking, isComplexity, leadOf, maxComplexFor, needsReason, teamChecks, type Complexity, type Person, type TeamRules,
@@ -30,6 +30,7 @@ import { stagesFromTemplate } from '@/lib/calendarStages';
 import { applyCalendarToPackage } from '@/lib/scheduleSync';
 import { blankRow, clip, ensureJobRows, jobRowPkg, MAX_JOB_ROWS, rowsFromPaste, serviceItemOf } from '@/lib/jobRecord';
 import { isHw } from '@/lib/jobFormat';
+import { buildDone102, putDone102, qtyDiffCount, qtyDraft, qtyMissMsg, QTY_NEED_MSG, recDiffs, syncLock102 } from '@/lib/qty102';
 import { APPROACH_BLOCK_MSG, APPROACH_CLOSED_MSG, isApproach, isClosedApproach } from '@/lib/approach';
 import { isLegacyFlow } from '@/lib/legacyStages';
 import { isLegacyCgiStages, type LocalDate } from '@/features/schedule-planner/domain/schedule';
@@ -140,7 +141,7 @@ export type ProjectAction =
   | { type: 'submitHandover'; salesBrief: string; assignedPmId: string }
   | { type: 'acceptHandover' }
   | { type: 'editHandover'; salesBrief: string; assignedPmId: string }
-  | { type: 'submitCompletion'; summary: string; links: string }
+  | { type: 'submitCompletion'; summary: string; links: string; qty?: { id: string; fin: string; why: string }[] }   // REQ-102:qty = 核对数量那一步填的
   | { type: 'decideCompletion'; decision: 'approved' | 'rejected' | 'changes_requested'; note: string }
   | { type: 'salesVerify'; scopeMatches: boolean; jobOrderUpdated: boolean; finalInvoiceAllowed: boolean }
   | { type: 'raiseVariation'; affectsQuote: boolean; note: string }
@@ -535,6 +536,7 @@ const APPROACH_BLOCKED = new Set<string>([
 
 export function applyAction(u: Identity, p: Project, a: ProjectAction, ctx: ActionCtx = {}): void {
   const { tplForSvc } = ctx;
+  const top102 = p.log?.[0];   // REQ-102:这次动作之前最新的一条动态(锁定数量的那条动态排在这次动作自己的记录下面)
   /* REQ-051: 先过权限表(模块级),再走下面每个动作各自的业务规则 */
   const mod = Object.prototype.hasOwnProperty.call(ACTION_MODULE, a.type) ? ACTION_MODULE[a.type] : undefined;   // 「constructor」之类的名字不能查到原型上
   if (mod) needModule(u, mod);
@@ -1415,6 +1417,22 @@ export function applyAction(u: Identity, p: Project, a: ProjectAction, ctx: Acti
       const cr = p.completionReview!;
       if (cr.status === 'submitted') throw new ValidationError('完成包已提交,等待 PD 审批');
       if (cr.approval?.status === 'approved') throw new ValidationError('完成包已批准');
+      /* REQ-102:第一步「核对数量」—— 交接时锁过、现在有 4 栏行(含交接后删掉的)才有这一步。
+         「交接时」是服务端按锁定的那份算的,页面只交「实际完成 / 原因」;不一样的行没写原因 → 400。
+         存在 p.qtyDone(上一次的挪进 qtyDoneLog),Job Record 的 Quantity 不动。
+         没有 4 栏行:跳过这一步,只记登记表里和交接时不一样的字段。权限表把这个人的 Job Record 收成「不可见」:他核对不了,不卡他。 */
+      if (p.qtyLock && canSeeModule(u, 'record')) {
+        const n = qtyDraft(p).length;
+        if (n) {
+          if (!Array.isArray(a.qty)) throw new ValidationError(QTY_NEED_MSG);
+          const r = buildDone102(p, a.qty, u.name, Date.now());
+          if ('miss' in r) throw new ValidationError(qtyMissMsg(r.miss));
+          putDone102(p, r.done);
+          logIt(p, u.name, 'job.qtyDone', { n, diff: qtyDiffCount(r.done.rows) });
+        } else {
+          putDone102(p, { at: Date.now(), by: u.name, rows: [], recs: recDiffs(p) });
+        }
+      }
       cr.status = 'submitted';
       cr.summary = String(a.summary || '');
       cr.links = String(a.links || '');
@@ -2382,6 +2400,17 @@ export function applyAction(u: Identity, p: Project, a: ProjectAction, ctx: Acti
     }
     default:
       throw new ValidationError('未知操作');
+  }
+  /* REQ-102:交接已提交、PM 还没接单 —— 没锁过就把 Job Record 锁一份,锁过、这次改动动了 Job Record 就重新锁;
+     PM 接单 → 冻结,之后谁做什么都不再变(lib/qty102.ts)。只有这里和批量导入(db.ts)会写 p.qtyLock,没有改它的动作。 */
+  const q102 = syncLock102(p, Date.now());
+  if (q102 === 'lock' || q102 === 'freeze') {
+    /* 动态里记一条,排在这次动作自己的记录(「提交交接」「PM 接单」)下面:最新一条还是那个动作本身 */
+    const k = q102 === 'lock' ? 'job.qtyLock' : 'job.qtyFreeze', params = { n: p.qtyLock!.rows.length };
+    p.log = p.log || [];
+    const at = top102 ? p.log.indexOf(top102) : p.log.length;
+    p.log.splice(at < 0 ? 0 : at, 0, { at: Date.now(), by: u.name, text: logZh(k, params), k, p: params });
+    if (p.log.length > 200) p.log.length = 200;
   }
   /* REQ-066:这次改动让某份业务的第一个阶段开始了 → 锁定原计划(之后改日期才算延期) */
   for (const pk of p.packages || []) {

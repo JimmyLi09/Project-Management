@@ -67,6 +67,10 @@ export async function POST(req: NextRequest) {
   delete copy.mig049;
   delete copy.jobRecordLegacy053;   // REQ-053
   delete copy.mig053;
+  /* REQ-102:交接时锁的数量、PM 核对的结果是原项目那一单的,不跟着复制(新项目重新交接、重新锁) */
+  delete copy.qtyLock;
+  delete copy.qtyDone;
+  delete copy.qtyDoneLog;
   delete copy.approach;   // REQ-054:复制出来的一律是正式项目(有编号),复制售前记录也一样
   delete copy.trainees;   // REQ-062:跟项目 / 协助成员是原项目的实战记录,不跟着复制
   delete copy.meetings;   // REQ-064:交接会议是原项目开的,新项目重新开

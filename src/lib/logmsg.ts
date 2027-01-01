@@ -274,6 +274,10 @@ export const LOG_MSG: Record<string, [string, string]> = {
   'job.paste': ['Job Record 从报价单粘贴 {n} 行(没对上业务的 {unmatched} 行)', 'Job Record: {n} rows pasted from a quotation ({unmatched} not matched to a service)'],
   'record.import': ['导入登记记录:{svc}', 'Register records imported: {svc}'],
   'job.import': ['项目档案导入 Job Record {n} 行({svc})', 'Registers: {n} Job Record rows imported ({svc})'],
+  /* REQ-102 交接时的数量锁一份 / PM 接单后不再变 / PM 提交完成包时核对数量。k 以 job. 开头:看不到 Job Record 的人日志里也看不到 */
+  'job.qtyLock': ['交接时的数量已锁定:{n} 行(PM 接单前 Job Record 有改动会重新锁)', 'Handover quantities locked: {n} rows (re-locked if the Job Record changes before the PM accepts)'],
+  'job.qtyFreeze': ['PM 已接单:交接时的数量({n} 行)从此不再变', 'PM accepted: the handover quantities ({n} rows) are now final'],
+  'job.qtyDone': ['核对数量:{n} 行,其中 {diff} 行和交接时不一样', 'Quantities checked: {n} rows, {diff} different from the handover'],
   'frag.apply': ['{text}', '{text}'],
 
   /* 积分 */

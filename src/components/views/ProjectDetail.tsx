@@ -24,6 +24,8 @@ import { Avatar, Ell, HM, Icon, Pill, ProgressBar, TM } from '../ui';
 import ScheduleTab from './ScheduleTab';
 import ChecklistTab from './ChecklistTab';
 import JobRecordTab from './JobRecordTab';
+import { QtyCompare, QtyStep, QtyStepDone, useQtyStep } from './Qty102';
+import { hasCompare } from '@/lib/qty102';
 import RevisionsTab, { ReasonMeeting } from './RevisionsTab';
 import { ProjectMatRisks, ProjectMeetingRisks, ProjectRoundRisks, useProjectMatRiskCount, useProjectMeetingRiskCount, useProjectRoundRiskCount } from '../RiskBoard';
 import ScoreCards070 from './ScoreCards070';
@@ -1062,6 +1064,9 @@ function WorkflowPanel({ p, users, me, dispatch }: {
   const canFin = canEditFinance(me);
   const [cSummary, setCSummary] = useState('');
   const [cLinks, setCLinks] = useState('');
+  /* REQ-102:提交完成包第一步「核对数量」;qtyOk = 这一步过了 */
+  const q102 = useQtyStep(p);
+  const [qtyOk, setQtyOk] = useState(false);
   const [pdNote, setPdNote] = useState('');
   /* REQ-022: 交接块「接收后收起」的展开状态 + 提交到接收之间的修改态 */
   const [handoverOpen, setHandoverOpen] = useState(false);
@@ -1268,14 +1273,28 @@ function WorkflowPanel({ p, users, me, dispatch }: {
                     {t('PD 退回', 'Returned by PD')}{cr.approval.note ? ' — ' + cr.approval.note : ''} · {t('请修正后重新提交', 'fix and resubmit')}
                   </div>
                 ) : null}
-                <textarea className="in" placeholder={t('完成说明:交付了什么 / 版本 / 备注…', 'What was delivered / version / notes…')}
-                  value={cSummary} onChange={(e) => setCSummary(e.target.value)} style={{ minHeight: 56 }} />
-                <input className="in sm" placeholder={t('成品链接 / 路径(可多行)', 'Deliverable links / paths')}
-                  value={cLinks} onChange={(e) => setCLinks(e.target.value)} />
-                <button className="btn-navy sm" style={{ alignSelf: 'flex-start' }} disabled={busy}
-                  onClick={async () => { setBusy(true); await dispatch(p.id, { type: 'submitCompletion', summary: cSummary, links: cLinks }); setBusy(false); }}>
-                  {t('提交完成包', 'Submit completion package')}
-                </button>
+                {q102.need && !qtyOk ? (
+                  <QtyStep q={q102} onDone={() => setQtyOk(true)} />
+                ) : (
+                  <>
+                    {q102.need && <QtyStepDone q={q102} onBack={() => setQtyOk(false)} />}
+                    {q102.need && <b style={{ fontSize: 13, color: 'var(--navy900)' }}>{t('第 2 步：完成说明', 'Step 2: Completion notes')}</b>}
+                    <textarea className="in" placeholder={t('完成说明:交付了什么 / 版本 / 备注…', 'What was delivered / version / notes…')}
+                      value={cSummary} onChange={(e) => setCSummary(e.target.value)} style={{ minHeight: 56 }} />
+                    <input className="in sm" placeholder={t('成品链接 / 路径(可多行)', 'Deliverable links / paths')}
+                      value={cLinks} onChange={(e) => setCLinks(e.target.value)} />
+                    <button className="btn-navy sm" style={{ alignSelf: 'flex-start' }} disabled={busy} data-testid="wf-completion-submit"
+                      onClick={async () => {
+                        if (q102.need && q102.missing) { setQtyOk(false); return; }
+                        setBusy(true);
+                        const ok = await dispatch(p.id, { type: 'submitCompletion', summary: cSummary, links: cLinks, ...(q102.need ? { qty: q102.payload } : {}) });
+                        setBusy(false);
+                        if (ok) { setQtyOk(false); q102.reset(); }
+                      }}>
+                      {t('提交完成包', 'Submit completion package')}
+                    </button>
+                  </>
+                )}
               </div>
             ) : (
               <div style={{ fontSize: 12.5, color: 'var(--text2)' }}>{t('等待 PM 提交完成包。', 'Waiting for the PM to submit the completion package.')}</div>
@@ -1290,6 +1309,8 @@ function WorkflowPanel({ p, users, me, dispatch }: {
               </div>
               {cr.summary && <div style={{ fontSize: 12.5, whiteSpace: 'pre-wrap', background: 'var(--hover-bg)', borderRadius: 8, padding: '9px 11px' }}>{cr.summary}</div>}
               {cr.links && <div style={{ fontSize: 12, color: 'var(--navy700)', whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>🔗 {cr.links}</div>}
+              {/* REQ-102:PD / BD 审批时看的数量对比(交接时 ↔ PM 填的实际完成) */}
+              <QtyCompare p={p} testid="qty-compare-pack" />
               {canApprove && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 7, borderTop: '1px solid var(--row-line)', paddingTop: 10 }}>
                   <input className="in sm" placeholder={t('批复 / 退回原因(退回时必填)', 'Decision note (required when returning)')} value={pdNote} onChange={(e) => setPdNote(e.target.value)} />
@@ -1318,6 +1339,8 @@ function WorkflowPanel({ p, users, me, dispatch }: {
       {seeVerify && prodDone && sv && (
         <div style={{ border: '1px solid var(--row-line)', borderRadius: 10, padding: 14, marginTop: 12 }}>
           <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--navy900)', marginBottom: 8 }}>③ {t('Sales 核对', 'Sales verification')}</div>
+          {/* REQ-102:Sales 核对范围时,数量对比就在旁边 —— 多做了的对应变更报价,少做了的对应最终发票 */}
+          {hasCompare(p) && <div style={{ marginBottom: 10 }}><QtyCompare p={p} testid="qty-compare-verify" /></div>}
           {sv.status === 'verified' ? (
             <div style={{ fontSize: 12.5, color: 'var(--success)', fontWeight: 600 }}>
               ✓ {t('已核对', 'Verified')} · {sv.finalInvoiceAllowed ? t('允许开票', 'invoice allowed') : t('暂不开票', 'invoice held')}
