@@ -7,6 +7,7 @@
    原来点名字后在这一页下面展开的那一段(关卡、直接签核、开业务路径、个人计划、管理行为评分与补训、额外培训内容)
    搬到了成长档案里(training/Person096.tsx 的 PersonStages + 各自的块),功能和 test id 都没变。
    「看不在这一排的人」那个下拉也没有了:PD / BD 在成长档案顶上能选到培训名单里的每一个人。 */
+import { EngQueue107 } from './EngPath107';
 import { monthLabel } from '@/lib/teamTrain';
 import React, { useMemo, useState } from 'react';
 import { useLang } from '@/lib/i18n';
@@ -36,13 +37,14 @@ function ProbationRow({ a, run }: { a: ProbAlert; run: (body: Record<string, unk
       <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
         <b style={{ fontSize: 13.5 }}>{a.user}</b>
         <span style={{ fontSize: 12.5 }} data-testid="prob-weeks" data-weeks={a.weeks} data-plan={a.byPlan ? '1' : '0'}>{t(`第 ${a.week} 周 / 共 ${a.weeks} 周${a.byPlan ? '(个人计划)' : ''} · 入职 ${fmtDay(a.start)}${a.mentor ? ` · 带教人 ${a.mentor}` : ''}`, `Week ${a.week} of ${a.weeks}${a.byPlan ? ' (personal plan)' : ''} · started ${fmtDay(a.start)}${a.mentor ? ` · mentor ${a.mentor}` : ''}`)}</span>
-        <span className="badge" style={{ background: '#fdecea', color: '#98342b' }}>{a.extendedTo ? t(`延长到 ${fmtDay(a.extendedTo)} 也过了 ${a.days} 天`, `${a.days}d past the extension to ${fmtDay(a.extendedTo)}`) : t(`超过新人期 ${a.days} 天还没出关`, `${a.days}d past the induction, not yet through`)}</span>
+        <span className="badge" style={{ background: '#fdecea', color: '#98342b' }}>{a.extendedTo ? t(`延长到 ${fmtDay(a.extendedTo)} 也过了 ${a.days} 天`, `${a.days}d past the extension to ${fmtDay(a.extendedTo)}`) : a.line === 'eng' ? t(`超过学习期 ${a.days} 天还没转正`, `${a.days}d past the learning period, not confirmed yet`) : t(`超过新人期 ${a.days} 天还没出关`, `${a.days}d past the induction, not yet through`)}</span>
         <div style={{ flex: 1 }} />
         <button className="btn-line sm" data-testid="prob-extend" onClick={() => setMode(mode === 'extend' ? '' : 'extend')}>{t('延长', 'Extend')}</button>
         <button className="btn-line sm danger" data-testid="prob-end" onClick={() => setMode(mode === 'end' ? '' : 'end')}>{t('结束试用', 'End probation')}</button>
       </div>
       <div style={{ fontSize: 12, color: 'var(--text2)', marginTop: 4 }} data-testid="prob-miss">
-        {miss.length ? <>{t('出关考核还差:', 'Still missing for the exit assessment: ')}{miss.map((c) => `${lang === 'zh' ? c.zh : c.en}(${c.got} / ${c.need})`).join(lang === 'zh' ? ';' : '; ')}</> : t('前置条件已齐,还没考完三项。', 'The prerequisites are met; the three assessments are not all passed yet.')}
+        {a.line === 'eng' ? t('工程师路径:技术笔试和 PD 面谈还没都通过(前提:至少 1 个方向「可独立」、另 1 个「可协助」)。打开他的成长档案看每一关。', 'Engineer path: the written exam and PD interview are not both passed yet (prerequisite: at least 1 direction “Independent” and another “Can assist”). Open their growth profile for each stage.')
+          : miss.length ? <>{t('出关考核还差:', 'Still missing for the exit assessment: ')}{miss.map((c) => `${lang === 'zh' ? c.zh : c.en}(${c.got} / ${c.need})`).join(lang === 'zh' ? ';' : '; ')}</> : t('前置条件已齐,还没考完三项。', 'The prerequisites are met; the three assessments are not all passed yet.')}
       </div>
       {mode === 'extend' && (
         <div style={{ display: 'flex', gap: 6, marginTop: 8, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -87,7 +89,7 @@ export default function Review({ b, onData }: { b: Bundle; onData: (b: Bundle) =
       {b.me.admin && b.probation.length > 0 && (
         <div className="panel clip" data-testid="prob-list">
           <div className="panel-head" style={{ flexWrap: 'wrap', gap: 8, justifyContent: 'flex-start' }}>
-            <span className="panel-title">{t('学习期到了还没出关', 'Learning period over, not through yet')} ({b.probation.length})</span>
+            <span className="panel-title">{b.probation.some((x) => x.line === 'eng') ? t('学习期到了还没出关 / 转正', 'Learning period over, not through / confirmed yet') : t('学习期到了还没出关', 'Learning period over, not through yet')} ({b.probation.length})</span>
             <span style={{ fontSize: 11.5, color: 'var(--text2)' }}>{t('由 PD / BD 决定延长还是结束试用', 'PD / BD decide whether to extend or end the probation')}</span>
           </div>
           {b.probation.map((a) => <ProbationRow key={a.user} a={a} run={run} />)}
@@ -170,6 +172,9 @@ export default function Review({ b, onData }: { b: Bundle; onData: (b: Bundle) =
           );
         })}
       </div>
+
+      {/* REQ-107:工程师路径上等我做的事(定级结果、签核、转正的 PD 面谈);没有就不显示 */}
+      <EngQueue107 b={b} onData={onData} openProfile={openProfile} />
 
       {/* REQ-095:等我确认的补训建议;本季度还没打管理行为分的人(只提醒) */}
       <FixPendingPanel b={b} run={run} />

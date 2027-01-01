@@ -4,6 +4,7 @@
    KPI 那一块(数字来自 KPI 看板同一个算法)、他的团队培训场次。
    谁看谁(lib/profile096 的 profileNames):PD / BD = 培训名单里的所有人;带教人 = 自己 + 自己带的人;名单里的其他人 = 自己;
    别人的档案接口一律 403。KPI 那一块看不了的人,接口不下发(kpi = null),晋级条件里的季度分也不带数字。 */
+import { pmHistory107 } from './path107';
 import type Database from 'better-sqlite3';
 import { listProjects } from './db';
 import { getConfig, getPositions, levelsOf, promoChecks, trainUsers, viewOf } from './trainStore';
@@ -146,5 +147,6 @@ export function profileFor(d: Db, user: Pick<User, 'name' | 'role'>, who: string
     },
     teamOpen: me.admin ? tp.requests.filter((r) => r.status === 'open').length : null,
     reread: rereadOf(d, target),   // REQ-097:「提醒」块 —— 能打开这份档案的人都看得到
+    pmHistory: pmHistory107(d, target, now),   // REQ-107:工程师线上的人在 PM 路径上留下的记录(只读;没有 = null,这一块不显示)
   };
 }

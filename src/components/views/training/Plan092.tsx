@@ -72,7 +72,10 @@ function Grid({ p, pick, setPick, onDropWeek, improve = [] }: { p: PlanView; pic
   const weeks = Array.from({ length: p.weeks }, (_, i) => i + 1);
   const live = p.status === 'active';
   /* REQ-099:「团队培训」一行只在有场次落在这份计划里时才画(场次是团队培训规划那边排的,这里不能挪) */
-  const base = KIND_ROWS.filter((r) => r.kind !== 'exit' || p.novice || p.cells.some((c) => c.kind === 'exit'));
+  /* REQ-107:工程师的计划 —— 排的是关 E1 – E3(ref 以 eng. 开头)和转正,行名跟着换 */
+  const engPlan = p.cells.some((c) => c.kind === 'stage' && c.ref.startsWith('eng.'));
+  const base = KIND_ROWS.filter((r) => r.kind !== 'exit' || p.novice || p.cells.some((c) => c.kind === 'exit'))
+    .map((r) => (!engPlan ? r : r.kind === 'stage' ? { ...r, zh: '工程师的关', en: 'Engineer stages' } : r.kind === 'exit' ? { ...r, zh: '转正', en: 'Confirmation' } : r));
   const at = base.findIndex((r) => r.kind === 'skill') + 1;
   const rows: { kind: PlanCell['kind']; zh: string; en: string }[] = p.cells.some((c) => c.kind === 'team') ? [...base.slice(0, at), TEAM_ROW, ...base.slice(at)] : base;
   const canPickItem = (c: PlanCell) => !!setPick && p.can.move && c.kind !== 'extra' && c.kind !== 'exit' && c.kind !== 'team' && !(c.kind === 'fix' && c.done);   // REQ-095:补训可以挪;已经完成的不用挪了
@@ -209,7 +212,10 @@ export function PlanBlock({ user, data, b, run, mine }: { user: string; data: Pl
       })}
     </div>
   );
-  const groups = (list: PlanAvail[]) => KIND_ROWS.map((r) => ({ r, items: list.filter((a) => a.kind === r.kind) })).filter((g) => g.items.length);
+  const groups = (list: PlanAvail[]) => {
+    const eng = list.some((a) => a.kind === 'stage' && a.ref.startsWith('eng.'));   // REQ-107
+    return KIND_ROWS.map((r) => ({ r: !eng ? r : r.kind === 'stage' ? { ...r, zh: '工程师的关', en: 'Engineer stages' } : r.kind === 'exit' ? { ...r, zh: '转正', en: 'Confirmation' } : r, items: list.filter((a) => a.kind === r.kind) })).filter((g) => g.items.length);
+  };
   const weekField = (v: number, on: (n: number) => void, tid: string) => (
     <label style={{ fontSize: 12.5, display: 'flex', gap: 6, alignItems: 'center' }}>{t('学习期', 'Learning period')}
       <input className="in sm" type="number" min={PLAN_WEEKS.min} max={PLAN_WEEKS.max} style={{ width: 64 }} value={Number.isFinite(v) ? v : ''} onChange={(e) => on(Math.round(Number(e.target.value)))} data-testid={tid} />

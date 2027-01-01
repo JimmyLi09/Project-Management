@@ -4,6 +4,7 @@
    · 预览不写库;保存时把文件再读一遍、再查一遍(和预览是同一个 checkRows),在一个事务里写:要么都进、要么都不进;
    · 只加一张表 tr_quiz_bak:每份题库每次被上传 / 恢复改动之前的题,原样存一行(不删、不改);
    · 及格线不动;tr_passes(过关记录)、tr_exam(综合笔试当时的题目快照)都不碰,已经考过的成绩不变。 */
+import { engBankRefs } from './path107';
 import ExcelJS from 'exceljs';
 import type Database from 'better-sqlite3';
 import { getDb } from './db';
@@ -29,7 +30,8 @@ function guard(user: Who, now: number, answers = true) {
   if (!canMaintainQuiz(me)) throw deny('只有 PD / BD 可以上传和恢复题库', 'Only PD / BD can upload and restore question banks');
   const cfg = getConfig(d);
   if (answers && viewOf(d, me.name, now, cfg).exit?.status === 'novice') throw deny('你还在新人期,要考综合笔试,不能看题库的答案', 'You are still in the induction and will sit the written exam, so you cannot see the answers');
-  return { d, me, cfg, list: bankList(cfg) };
+  /* REQ-107:工程师题库也用这个上传(「题库」那一列写「工程师 · 技术摸底」「工程师 · 产品基础 · LED」「工程师 · 转正笔试」) */
+  return { d, me, cfg, list: [...bankList(cfg), ...engBankRefs(d).map((b) => ({ key: b.key, zh: b.zh, en: b.en, ...(b.alias ? { alias: b.alias } : {}) }))] };
 }
 
 /* ── 模板 ── */

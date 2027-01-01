@@ -11,9 +11,11 @@
    结果「完全一样」才算通过;有不一样的会一行一行列出来(谁、哪一项、之前 → 之后)。
 
    REQ-105(职位分两条线)起:职位级别在工程师线上的人不进 PM 的 KPI,他们的晋级条件也换成工程师线的 —— 这是预期的变化。
+   REQ-107(工程师的成长路径)起:工程师线上的人新人期走工程师路径(关 E0 – E3、转正),PM 的关卡和出关考核对他们不再算
+   (库里 PM 路径上的记录一条没删)—— 这也是预期的变化。
    所以对比分两类列:
-     ① 工程师线的人:KPI 那一行没有了、晋级条件变了 —— 单独列出来,标「预期」,不算不一样;
-     ② 其余的(PM 线的人、没选职位级别的人的任何一项;工程师线的人的关卡、业务级别、带教人)—— 必须完全一样。
+     ① 工程师线的人:KPI 那一行没有了、晋级条件变了、PM 的关卡和出关考核不再算 —— 单独列出来,标「预期」,不算不一样;
+     ② 其余的(PM 线的人、没选职位级别的人的任何一项;工程师线的人的业务级别、带教人、新人期开始日期)—— 必须完全一样。
    另外列出因此变了的汇总数(之前 → 之后):KPI 看板行数、团队质量分平均值(只算账号角色是 PM、算得出质量分的人)。 */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -61,7 +63,9 @@ function report(a: Snap, b: Snap, an: string, bn: string): number {
   const all = compare(a, b);
   /* REQ-105:工程师线的人 —— KPI 那一行、晋级条件的变化是预期的,单独列 */
   const eng = [...new Set([...(a.eng || []), ...(b.eng || [])])].sort();
-  const expected = (line: string) => eng.some((n) => line.startsWith(`kpi › ${n} › `) || line.startsWith(`kpi › ${n}:`) || line.startsWith(`people › ${n} › promo`));
+  /* REQ-107:工程师线的人 —— PM 的关卡(stages)、出关考核(exit)不再算,也是预期的 */
+  const pmPath = (n: string, line: string) => line.startsWith(`people › ${n} › stages`) || line.startsWith(`people › ${n} › exit`);
+  const expected = (line: string) => eng.some((n) => line.startsWith(`kpi › ${n} › `) || line.startsWith(`kpi › ${n}:`) || line.startsWith(`people › ${n} › promo`) || pmPath(n, line));
   const engDiff = all.filter(expected), diff = all.filter((l) => !expected(l));
   console.log(`之前:${an}(${a.at})`);
   console.log(`之后:${bn}(${b.at})`);
@@ -69,11 +73,12 @@ function report(a: Snap, b: Snap, an: string, bn: string): number {
   console.log(`人数:${Object.keys(a.people).length} → ${Object.keys(b.people).length};KPI 行数:${Object.keys(a.kpi).length} → ${Object.keys(b.kpi).length}`);
   if (eng.length) {
     console.log('');
-    console.log(`① 工程师线的人(职位级别在工程师线上,${eng.length} 人:${eng.join('、')})—— 不进 PM 的 KPI、晋级条件换成工程师线的,属于预期:`);
+    console.log(`① 工程师线的人(职位级别在工程师线上,${eng.length} 人:${eng.join('、')})—— 不进 PM 的 KPI、晋级条件换成工程师线的、新人期走工程师路径(PM 的关卡和出关考核不再算),属于预期:`);
     for (const n of eng) {
       const mine = engDiff.filter((l) => l.startsWith(`kpi › ${n} › `) || l.startsWith(`kpi › ${n}:`) || l.startsWith(`people › ${n} › `));
       const had = n in a.kpi, has = n in b.kpi;
-      console.log(`  ${n}:KPI 那一行 ${had ? '有' : '没有'} → ${has ? '有' : '没有'}${had && !has ? '(从 PM 的 KPI 里消失;库里的 KPI 记录没有删)' : ''};晋级条件变了 ${mine.filter((l) => l.startsWith('people')).length} 处`);
+      const path = mine.filter((l) => pmPath(n, l)).length;
+      console.log(`  ${n}:KPI 那一行 ${had ? '有' : '没有'} → ${has ? '有' : '没有'}${had && !has ? '(从 PM 的 KPI 里消失;库里的 KPI 记录没有删)' : ''};晋级条件变了 ${mine.filter((l) => l.startsWith(`people › ${n} › promo`)).length} 处;PM 的关卡和出关考核变了 ${path} 处${path ? '(换到工程师路径;PM 路径上的记录没有删)' : ''}`);
     }
     if (args.includes('--verbose')) engDiff.forEach((l) => console.log(`    ${l}`));
     else if (engDiff.length) console.log(`  (一共 ${engDiff.length} 处;加 --verbose 逐项列出)`);
@@ -87,7 +92,7 @@ function report(a: Snap, b: Snap, an: string, bn: string): number {
       console.log(`    团队质量分平均值(账号角色是 PM、算得出质量分的人):${x ?? '—'} → ${y ?? '—'}${x === y ? '(没变)' : gone.length ? `(少算了 ${gone.join('、')})` : ''}`);
     } else console.log('    团队质量分平均值:这两份快照里没有账号角色,算不了(用新版脚本重新导出「之后」那份)');
     console.log('');
-    console.log('② 其余的(PM 线的人、没选职位级别的人;工程师线的人的关卡、业务级别、带教人):');
+    console.log('② 其余的(PM 线的人、没选职位级别的人;工程师线的人的业务级别、带教人、新人期开始日期):');
   }
   if (!diff.length) { console.log(eng.length ? '结果:完全一样 ✓(工程师线的人的变化见 ①,属于预期)' : '结果:完全一样 ✓'); return 0; }
   console.log(`结果:有 ${diff.length} 处不一样 ✗`);

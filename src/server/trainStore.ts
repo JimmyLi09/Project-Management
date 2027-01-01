@@ -25,6 +25,7 @@ import type { QuizQuestion } from '@/lib/training';
 import { ENGINEER, defaultPositions, isEngLevel, normPositions, posName, posNext, type Position } from '@/lib/pos085';
 import { loadMods, readMods } from './mods091';
 import { activePlan, autoEndPlan, planSrc } from './plan092';
+import { shape107 } from './path107';
 import { stageDues } from '@/lib/plan092';
 import { BIZX_CFG_KEY, customStages, isBizxKey, type XBizRow } from '@/lib/biz086';
 
@@ -457,7 +458,7 @@ export function ensure085(d: Db, now = Date.now()): boolean {
   return true;
 }
 /* 这个人有没有培训记录(级别、业务路径、勾选、评估、过关、课程、每周带教…)。有记录的人不能「移出」 */
-const RECORD_TABLES = ['skill_levels', 'skill_log', 'skill_acts', 'skill_act_log', 'skill_reqs', 'eng_levels', 'eng_log', 'eng_acts', 'eng_act_log', 'eng_reqs', 'tr_tracks', 'tr_marks', 'tr_assess', 'tr_passes', 'tr_exam',
+const RECORD_TABLES = ['skill_levels', 'skill_log', 'skill_acts', 'skill_act_log', 'skill_reqs', 'eng_levels', 'eng_log', 'eng_acts', 'eng_act_log', 'eng_reqs', 'ep_place', 'ep_dirs', 'ep_rec', 'tr_tracks', 'tr_marks', 'tr_assess', 'tr_passes', 'tr_exam',
   'tr_placement', 'tr_probation', 'tr_probation_log', 'tr_promo', 'tr_attend', 'coach_weeks', 'coach_tally', 'coach_draws', 'coach_members', 'coach_acks'];
 export function hasTrainRecords(d: Db, name: string): boolean {
   const have = new Set((d.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[]).map((r) => r.name));
@@ -501,7 +502,10 @@ export const mapDocId062 = (d: Db) => ((d.prepare("SELECT value FROM meta WHERE 
 const usesDocIds = (cfg: TrainConfig) => Object.values(cfg.biz).some((ss) => ss.some((s) => s.steps.some((x) => x.kind === 'doc' && Array.isArray(x.docIds))))
   || cfg.main.some((s) => s.steps.some((x) => x.kind === 'doc' && Array.isArray(x.docIds)));
 export const kbTitles = (d: Db): Record<string, string> => Object.fromEntries((d.prepare('SELECT id, title FROM kb_docs').all() as { id: string; title: string }[]).map((r) => [r.id, r.title]));
-export function viewOf(d: Db, user: string, now: number, cfg = getConfig(d)): PersonView {
+/* REQ-107:工程师线上的人不走 PM 的关卡和出关考核 —— viewOf 给的是去掉 PM 那一段、挂上工程师路径(eng)的样子;
+   pmViewOf 是原来的算法,一个字没动(PM 线的人两个结果一样;「PM 路径上的历史记录」、改回 PM 线以后用的就是它)。 */
+export const viewOf = (d: Db, user: string, now: number, cfg = getConfig(d)): PersonView => shape107(d, pmViewOf(d, user, now, cfg), now);
+export function pmViewOf(d: Db, user: string, now: number, cfg = getConfig(d)): PersonView {
   const data = loadData(d, user);
   const qi = quizInfo(d);
   const v = personView(cfg, data, kbIndex(d), qi, mapDocId062(d), now, usesDocIds(cfg) ? kbTitles(d) : undefined);

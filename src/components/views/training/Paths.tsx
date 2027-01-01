@@ -5,6 +5,7 @@
    PD / BD 可以编辑;测验题库由 PD / BD 和带教人(Senior PM / PM Director)维护,题目由 Audax 自己出,系统不预置。
    标红:还没出题的测验(这一关过不了,PD / BD 可以把它从关卡里去掉)、一篇文档都没有的板块(这一步自动算完成)。
    REQ-086:业务按钮最后「+ 添加业务」;选中 PD / BD 加的业务时有「改名 / 停用 / 删除」;「读资料」步骤可以选几篇知识库文档。 */
+import { EngPathCfg107 } from './EngPathCfg107';
 import React, { useEffect, useState } from 'react';
 import { useLang } from '@/lib/i18n';
 import { useStore } from '../../store';
@@ -25,18 +26,20 @@ import { isSideStage, ladderOrder } from '@/lib/ladder094';
 
 const rid = () => Math.random().toString(36).slice(2, 8);
 
-function QuizEditor({ stepKey, admin, onClose, onSaved }: { stepKey: string; admin: boolean; onClose: () => void; onSaved: () => void }) {
-  const { t } = useLang();
+export function QuizEditor({ stepKey, admin, onClose, onSaved }: { stepKey: string; admin: boolean; onClose: () => void; onSaved: () => void }) {
+  const { lang, t } = useLang();
   const { setToast } = useStore();
   const [qs, setQs] = useState<QuizQuestion[] | null>(null);
   const [pass, setPass] = useState<string>('');
-  const [def, setDef] = useState(80);
+  const [def, setDef] = useState<number | null>(80);   // REQ-107:工程师的技术摸底没有通过线(null)
+  const [name, setName] = useState('');                 // REQ-107:工程师题库显示名字(key 是 eng.dir.xxx,看不懂)
   const [err, setErr] = useState('');
   useEffect(() => {
     fetch(`/api/train/quiz?key=${encodeURIComponent(stepKey)}&full=1`).then(async (r) => {
       const j = await r.json().catch(() => ({}));
       if (!r.ok) { setErr(j.error || 'error'); return; }
       setQs(j.questions); setPass(j.passScore == null ? '' : String(j.passScore)); setDef(j.defaultPass);
+      if (stepKey.startsWith('eng.') && j.step) setName(lang === 'zh' ? j.step.zh : j.step.en || j.step.zh);
     });
   }, [stepKey]);
   const patch = (i: number, up: Partial<QuizQuestion>) => setQs((x) => (x || []).map((q, k) => (k === i ? { ...q, ...up } : q)));
@@ -50,14 +53,16 @@ function QuizEditor({ stepKey, admin, onClose, onSaved }: { stepKey: string; adm
   return (
     <div className="overlay" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="modal" style={{ maxWidth: 760, maxHeight: '88vh', overflow: 'auto' }} data-testid="quiz-editor">
-        <h2>{t('维护题库', 'Maintain the quiz')} <span style={{ fontSize: 12, color: 'var(--text2)', fontWeight: 400 }}>{stepKey}</span></h2>
+        <h2>{t('维护题库', 'Maintain the quiz')} <span style={{ fontSize: 12, color: 'var(--text2)', fontWeight: 400 }} data-testid="quiz-editor-name">{name || stepKey}</span></h2>
         {err && <div className="login-err">{err}</div>}
         {qs && (
           <>
+            {def == null ? <div style={{ fontSize: 12.5, color: 'var(--text2)' }} data-testid="quiz-editor-nopass">{t('这份测验只记分,不设通过线。', 'This test is scored only — it has no pass mark.')}</div> : (
             <label style={{ ...fieldL, flexDirection: 'row', alignItems: 'center', gap: 8 }}>{t('及格线', 'Pass mark')}
               <input className="in sm" style={{ width: 80 }} type="number" min={0} max={100} value={pass} disabled={!admin} placeholder={String(def)} onChange={(e) => setPass(e.target.value)} />
               <span style={{ fontWeight: 400 }}>{admin ? t(`空 = 用全局的 ${def} 分`, `blank = the global ${def}`) : t('只有 PD / BD 能改', 'PD / BD only')}</span>
             </label>
+            )}
             {qs.map((q, i) => (
               <div key={q.id} style={{ border: '1px solid var(--border)', borderRadius: 8, padding: 10, marginTop: 10 }} data-testid="qe-q">
                 <div style={{ display: 'flex', gap: 6 }}>
@@ -92,7 +97,7 @@ function QuizEditor({ stepKey, admin, onClose, onSaved }: { stepKey: string; adm
 }
 
 /* REQ-086 ·「读资料」选几篇知识库文档(任何分类都可以;都打开过学员才能勾) */
-function DocPicker({ ids, onChange }: { ids: string[]; onChange: (ids: string[]) => void }) {
+export function DocPicker({ ids, onChange, note }: { ids: string[]; onChange: (ids: string[]) => void; note?: string }) {
   const { lang, t } = useLang();
   const [open, setOpen] = useState(false);
   const [docs, setDocs] = useState<{ id: string; title: string; titleEn?: string }[] | null>(null);
@@ -115,7 +120,7 @@ function DocPicker({ ids, onChange }: { ids: string[]; onChange: (ids: string[])
         <div className="overlay" onClick={(e) => { if (e.target === e.currentTarget) setOpen(false); }}>
           <div className="modal" style={{ maxWidth: 560, maxHeight: '84vh', display: 'flex', flexDirection: 'column' }} data-testid="doc-picker">
             <h2>{t('读资料 · 选知识库文档', 'Reading · choose knowledge-base documents')}</h2>
-            <div className="msub">{t('学员要把选中的每一篇都打开过,才能勾「我读完了」。一篇都不选,这一步在页面顶部标红。', 'Learners must open every chosen document before ticking “I have read it”. With none chosen the step is flagged at the top.')}</div>
+            <div className="msub">{note || t('学员要把选中的每一篇都打开过,才能勾「我读完了」。一篇都不选,这一步在页面顶部标红。', 'Learners must open every chosen document before ticking “I have read it”. With none chosen the step is flagged at the top.')}</div>
             <input className="in" style={{ margin: '8px 0' }} value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('搜文档标题', 'Search titles')} data-testid="doc-search" />
             <div style={{ overflow: 'auto', flex: 1, borderTop: '1px solid var(--row-line)' }}>
               {!docs && <div style={{ padding: 12, fontSize: 12.5, color: 'var(--text2)' }}>{t('加载中…', 'Loading…')}</div>}
@@ -239,13 +244,16 @@ function StageCard({ track, s, b, edit, onEdit, onQuiz, onData }: { track: strin
   );
 }
 
+const ENG_TRACK = '__eng';   // REQ-107:「工程师路径」不是一条 PM 的业务路径,只是借这一排 chip 切子页
+
 export default function Paths({ b, onData, focus }: { b: Bundle; onData: (b: Bundle) => void; focus?: string }) {
   const { lang, t } = useLang();
   const { setToast } = useStore();
   const admin = b.me.admin;
   /* REQ-097:知识库文档的「用在」点过来,带 focus = 't-<业务>'(t-main = 新人主线),直接到那条路径 */
   const focusTrack = focus?.startsWith('t-') ? focus.slice(2) : '';
-  const [track, setTrack] = useState<string>(focusTrack && (focusTrack === 'main' || b.config.biz[focusTrack]) ? focusTrack : 'main');
+  const [track, setTrack] = useState<string>(focus === 'eng' && b.eng ? ENG_TRACK : focusTrack && (focusTrack === 'main' || b.config.biz[focusTrack]) ? focusTrack : 'main');
+  const isEng = track === ENG_TRACK && !!b.eng;   // REQ-107:子页「工程师路径」
   useEffect(() => { if (focusTrack && (focusTrack === 'main' || b.config.biz[focusTrack])) setTrack(focusTrack); }, [focusTrack]);   // eslint-disable-line react-hooks/exhaustive-deps
   const [edit, setEdit] = useState(false);
   const [draft, setDraft] = useState<TrainConfig>(b.config);
@@ -299,13 +307,17 @@ export default function Paths({ b, onData, focus }: { b: Bundle; onData: (b: Bun
         ))}
         {/* REQ-086:PD / BD 加业务 */}
         {admin && !edit && <button className="chip" style={{ borderStyle: 'dashed' }} data-testid="path-biz-add" onClick={() => setAddBiz(true)}>＋ {t('添加业务', 'Add a service')}</button>}
+        {/* REQ-107:子页「工程师路径」(关 E0 – E3、转正的文字、文档、及格线、工程师题库);和上面 PM 的路径是两套 */}
+        {b.eng && !edit && <button className={`chip ${isEng ? 'active' : ''}`} style={{ marginLeft: 8 }} onClick={() => setTrack(ENG_TRACK)} data-testid="path-eng">🛠 {t('工程师路径', 'Engineer path')}</button>}
         <div style={{ flex: 1 }} />
-        {admin && !edit && <button className="btn-line sm" data-testid="path-edit" onClick={() => setEdit(true)}>✎ {t('编辑路径', 'Edit')}</button>}
+        {admin && !edit && !isEng && <button className="btn-line sm" data-testid="path-edit" onClick={() => setEdit(true)}>✎ {t('编辑路径', 'Edit')}</button>}
         {admin && edit && <>
           <button className="btn-line sm" onClick={() => { setEdit(false); setDraft(b.config); }}>{t('取消', 'Cancel')}</button>
           <button className="btn-navy sm" data-testid="path-save" onClick={async () => { if (await save(track === 'main' ? 'main' : 'biz', track === 'main' ? draft.main : draft.biz)) setEdit(false); }}>{t('保存路径', 'Save')}</button>
         </>}
       </div>
+      {isEng && <EngPathCfg107 b={b} onData={onData} />}
+      {!isEng && <>
       {admin && xbiz && !edit && <BizTools b={b} x={xbiz} onData={onData} onDeleted={() => setTrack('main')} />}
       {addBiz && <BizModal list={b.config.bizx || []} onClose={() => setAddBiz(false)} onDone={(nb, key) => { onData(nb); setAddBiz(false); setTrack(key); }} />}
       {/* REQ-094:这个业务的关键节点和注意事项 —— 现读知识库(B、D 板块的文档;W 重点注意的条目),不另存 */}
@@ -327,6 +339,7 @@ export default function Paths({ b, onData, focus }: { b: Bundle; onData: (b: Bun
       <ExitCard b={b} admin={admin} save={save} onQuiz={setQuiz} onData={onData} />
       <ContentCard b={b} admin={admin} save={save} />
       <AssessorsCard b={b} admin={admin} save={save} extra={<BehavScorersRow b={b} admin={admin} run={run095} />} />
+      </>}
       {quiz && <QuizEditor stepKey={quiz} admin={admin} onClose={() => setQuiz(null)} onSaved={refresh} />}
     </div>
   );

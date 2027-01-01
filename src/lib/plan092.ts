@@ -64,6 +64,9 @@ export interface PlanSrc {
   fixes?: SrcFix[];       // REQ-095
   from?: Record<string, 'kpi' | 'monthly'>;   // REQ-098:管理模块的来源(KPI 建议补训 / 每月改进项);没有 = 普通排的
   team?: SrcTeam[];       // REQ-099
+  /* REQ-107:工程师线上的人 —— stages 里是工程师的关(关 E1、每个方向的关 E2、关 E3;track = 'eng'),
+     最后一格不叫「出关考核」,叫「转正」。没有这一项 = PM 线(和以前一样) */
+  exitName?: { zh: string; en: string };
 }
 const stageDone = (s: SrcStage) => s.status === 'passed' || s.status === 'exempt';
 
@@ -100,7 +103,9 @@ export function teamWeek(plan: Pick<Plan, 'start' | 'weeks'>, s: { month: string
 }
 
 export function labelOf(kind: PlanKind | 'extra', ref: string, src: PlanSrc): { zh: string; en: string; done: boolean; gone: boolean; note?: 'open' | 'roster' } {
-  if (kind === 'stage') { const s = src.stages.find((x) => x.key === ref); return s ? { zh: s.zh, en: s.en, done: stageDone(s), gone: false } : { zh: ref, en: ref, done: false, gone: true }; }
+  if (kind === 'stage') { const s = src.stages.find((x) => x.key === ref); return s ? { zh: s.zh, en: s.en, done: stageDone(s), gone: false }
+    /* REQ-107:计划是在工程师线上排的、人现在改回了 PM 线 —— 这几项留着(不删),写明白是什么 */
+    : ref.startsWith('eng.') ? { zh: '工程师路径的关(现在不在工程师线上)', en: 'Engineer-path stage (not on the engineer line now)', done: false, gone: true } : { zh: ref, en: ref, done: false, gone: true }; }
   if (kind === 'mod') {
     const m = src.mods.find((x) => x.id === ref);
     return m ? { zh: `${m.id} ${m.zh}`, en: `${m.id} ${m.en || m.zh}`, done: m.passed, gone: false, ...(!m.on ? { note: 'open' as const } : {}) } : { zh: ref, en: ref, done: false, gone: true };
@@ -109,7 +114,7 @@ export function labelOf(kind: PlanKind | 'extra', ref: string, src: PlanSrc): { 
     const c = src.skills.find((x) => x.id === ref);
     return c ? { zh: `${c.code} ${c.zh}`.trim(), en: `${c.code} ${c.en || c.zh}`.trim(), done: c.done, gone: false, ...(!c.enrolled ? { note: 'roster' as const } : {}) } : { zh: ref, en: ref, done: false, gone: true };
   }
-  if (kind === 'exit') return { zh: '出关考核', en: 'Exit assessment', done: src.exitDone, gone: false };
+  if (kind === 'exit') return { zh: src.exitName?.zh || '出关考核', en: src.exitName?.en || 'Exit assessment', done: src.exitDone, gone: false };
   return { zh: ref, en: ref, done: false, gone: true };
 }
 /* 计划的格子:存着的项 + 落在计划周数里的额外内容(REQ-087,按建议完成日期) */
@@ -155,7 +160,7 @@ export function planAvail(plan: Pick<Plan, 'items'>, src: PlanSrc): PlanAvail[] 
     out.push({ kind: 'mod', ref: m.id, zh: `${m.id} ${m.zh}`, en: `${m.id} ${m.en || m.zh}`, ...(!m.on ? { note: 'open' as const } : {}) });
   }
   for (const c of src.skills) if (!c.done && !has('skill', c.id)) out.push({ kind: 'skill', ref: c.id, zh: `${c.code} ${c.zh}`.trim(), en: `${c.code} ${c.en || c.zh}`.trim(), ...(!c.enrolled ? { note: 'roster' as const } : {}) });
-  if (src.novice && !src.exitDone && !has('exit', '')) out.push({ kind: 'exit', ref: '', zh: '出关考核', en: 'Exit assessment' });
+  if (src.novice && !src.exitDone && !has('exit', '')) out.push({ kind: 'exit', ref: '', zh: src.exitName?.zh || '出关考核', en: src.exitName?.en || 'Exit assessment' });
   return out;
 }
 
@@ -180,6 +185,12 @@ export function autoArrange(src: PlanSrc, weeks: number, pick?: { mods?: string[
   spread(todo.filter((s) => s.track !== 'main' && s.sid === 's2'), head.length ? 2 : 1, front, (s, w) => out.push({ kind: 'stage', ref: s.key, week: w }));
   spread(todo.filter((s) => s.track !== 'main' && s.sid === 's3'), front + 1, Math.max(front + 1, N - 2), (s, w) => out.push({ kind: 'stage', ref: s.key, week: w }));
   spread(todo.filter((s) => s.track !== 'main' && s.sid === 's4'), Math.max(front + 1, N - 2), Math.max(front + 1, N - 1), (s, w) => out.push({ kind: 'stage', ref: s.key, week: w }));
+  /* REQ-107 · 工程师的关(PM 线的人没有 track = 'eng' 的关,下面三行不起作用):
+     关 E1 排第 2 周(附录 D:第 1 – 2 周);每个方向的关 E2 从第 3 周起铺开;关 E3 排倒数第 2 周;转正(出关考核那一格)在最后一周 */
+  const eng = todo.filter((s) => s.track === 'eng');
+  for (const s of eng.filter((x) => x.sid === 'e1')) out.push({ kind: 'stage', ref: s.key, week: cl(2) });
+  spread(eng.filter((x) => x.sid === 'e2'), 3, Math.max(3, N - 2), (s, w) => out.push({ kind: 'stage', ref: s.key, week: w }));
+  for (const s of eng.filter((x) => x.sid === 'e3')) out.push({ kind: 'stage', ref: s.key, week: cl(N - 1) });
   spread(mods.filter((x) => x.id !== 'M0'), 2, N - 1, (m, w) => out.push({ kind: 'mod', ref: m.id, week: w }));
   spread(src.skills.filter((c) => !c.done && (c.enrolled || !!pick?.skills?.includes(c.id))), 2, N - 1, (c, w) => out.push({ kind: 'skill', ref: c.id, week: w }));
   if (src.novice && !src.exitDone) out.push({ kind: 'exit', ref: '', week: N });

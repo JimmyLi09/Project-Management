@@ -67,7 +67,7 @@ export default function TrainingView() {
   const has = new Set(trainTabs({ full: manage, mentor: reviewer, profile, legacy: !!growthLegacy }));
   const label: Record<Tab, [string, number?]> = {
     mine: [t('我的培训', 'My training')],
-    review: [t('待我评估', 'To assess'), b.queue.length],
+    review: [t('待我评估', 'To assess'), b.queue.length + (b.eng?.queue.filter((q) => q.ready).length || 0)],   // REQ-107:加上工程师路径上等我做的
     /* REQ-095:评估与补训 —— 规则、补训对应表、补训一览。数字 = 等我确认的补训建议 */
     fix: [t('评估与补训', 'Assessment & remedial'), (b.fix?.pending || []).length],
     /* REQ-093:入职定级(五步)+ 在职的人做一次测评。数字 = 在等定级的人 + 进行中的测评 */

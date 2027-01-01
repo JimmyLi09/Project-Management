@@ -17,6 +17,7 @@ import type { CaseCfg, PlaceView } from '@/lib/place093';
 import type { KbNodes, PosTextView, SideAll } from '@/lib/ladder094';
 import type { FixBundle } from '@/lib/fix095';
 import type { N100 } from '@/lib/notice100';
+import type { EngBundle } from '@/lib/path107';
 import { set100 } from '../../Notice100';
 import { POS_LINES, lineOfPos, type PosLine } from '@/lib/pos085';
 
@@ -107,6 +108,8 @@ export interface Bundle {
   /* REQ-085:职位清单;「+ 添加人员」能选的账号(只给 PD / BD) */
   positions: PosInfo[];
   addable: Addable[];
+  /* REQ-107:工程师的成长路径(本人在路径上、带着工程师、PD / BD 才有;别的人是 null) */
+  eng: EngBundle | null;
   result?: unknown;
 }
 
