@@ -108,15 +108,19 @@ function groupAlerts(alerts: MeetingAlert[]): Group[] {
   return out.sort((a, b) => rank[a.type] - rank[b.type]);
 }
 
-/* REQ-069:团队培训规划的提醒和待办(服务器按人给:PD / BD 两块都有,负责人只有自己那一块,其他人是空的) */
+/* REQ-069:团队培训规划的提醒和待办(服务器按人给:PD / BD 两块都有,负责人只有自己那一块)。
+   REQ-101:只给 PD / BD(负责人也只能是 PD / BD 了)—— 别人不去取(接口对别人是 403) */
 interface TpAlertData { risks: TpAlert[]; todos: TpTodo[]; replyDays: number; feedbackDay: number }
 function useTpAlerts(): TpAlertData | null {
+  const { me } = useStore();
+  const full = isFull(me);
   const [d, setD] = useState<TpAlertData | null>(null);
   useEffect(() => {
+    if (!full) { setD(null); return; }
     let alive = true;
     fetch('/api/team-training/alerts').then((r) => (r.ok ? r.json() : null)).then((j) => { if (alive && j?.risks) setD(j as TpAlertData); }).catch(() => {});
     return () => { alive = false; };
-  }, []);
+  }, [full]);
   return d;
 }
 const months = (ms: string[] | undefined, lang: 'zh' | 'en') => (ms || []).map((m) => monthLabel(m, lang)).join(lang === 'zh' ? '、' : ', ');

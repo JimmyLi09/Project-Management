@@ -279,7 +279,12 @@ test('验收:PD 新增(得到 M9)、挂知识库文档、停用;有人修过的�
   let pd = bundle(PD, NOW);
   assert.deepEqual(pd.config.mods.find((m) => m.id === 'M9')!.docs, [DOC]);
   assert.equal(pd.modDocs[DOC], '五问汇报模板');
-  assert.equal(bundle(ALICE, NOW).modDocs[DOC], '五问汇报模板', '教材的标题学员也看得到');
+  /* REQ-101:模块库只给 PD / BD。学员只拿到自己要修的模块的全文和教材 —— M9 没给 Alice 开,她拿不到(以前:教材的标题学员也看得到);
+     自己修的(M7)照常是全的。「开了以后教材拿得到」在 req101.test.ts 里测(这里开了会占掉 M9 这个编号)。 */
+  assert.equal(bundle(ALICE, NOW).modDocs[DOC], undefined, '没给她开的模块:教材不下发');
+  assert.deepEqual(bundle(ALICE, NOW).config.mods.find((m) => m.id === 'M9'), { id: 'M9', zh: '报价与合同', en: 'Quotations and contracts', outZh: '', outEn: '', passZh: '', passEn: '', noteZh: '', noteEn: '', docs: [], task: '' }, '只有编号和名称');
+  assert.ok(bundle(ALICE, NOW).config.mods.find((m) => m.id === 'M7')!.passZh, '自己修的模块:过关标准照常看得到');
+  assert.ok(bundle(JM, NOW).config.mods.find((m) => m.id === 'M7')!.passZh, '带教人:带的人在修的模块也是全的');
   /* 改内置模块的文字:实操任务的对应不变 */
   const m7 = pd.config.mods.find((m) => m.id === 'M7')!;
   assert.equal(status(() => run(PD, { op: 'modSave', mod: { ...m7, zh: '客户变更与范围（改）', task: 'm3' } })), 200);

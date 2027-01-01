@@ -227,28 +227,31 @@ test('「用在」:额外培训内容指定了它 → 列出来;名字只给看�
 
 /* ───────────── 情境卡 ───────────── */
 const cardBody = (o: Record<string, unknown>) => ({ situation: '客户说屏太暗', explain: '先看现场光', planA: '调亮度', planB: '加遮光', ...o });
-test('相关情境卡:关联业务相同的卡;情境卡可以挂一篇文档,挂了的也列出来;看不了情境卡的账号拿不到', () => {
+/* REQ-101:情境卡库只给 PD / BD —— 卡片的增改从带教人(JM)改成 PD;「相关情境卡」别人(PM、带教人、Sales)都不下发 */
+test('相关情境卡:关联业务相同的卡;情境卡可以挂一篇文档,挂了的也列出来;看不了情境卡库的账号(REQ-101:不是 PD / BD 的人)拿不到', () => {
   assert.deepEqual(links(PD, LED).cards, [], '出厂的 10 张卡都没填关联业务');
-  cardAct(d, JM, { op: 'edit', id: 'c1', ...cardBody({ biz: 'led' }) }, NOW);
+  cardAct(d, PD, { op: 'edit', id: 'c1', ...cardBody({ biz: 'led' }) }, NOW);
   assert.deepEqual(links(PD, LED).cards!.map((c) => [c.id, c.via]), [['c1', 'biz']]);
   assert.equal(links(PD, LED).cards![0].title, '客户说屏太暗');
-  assert.deepEqual(links(ALICE, LED).cards!.map((c) => c.id), ['c1'], 'PM 看得到情境卡');
+  assert.equal(links(ALICE, LED).cards, null, 'REQ-101:PM 看不了情境卡库,不下发(以前看得到)');
+  assert.equal(links(JM, LED).cards, null, '带教人也一样');
+  assert.deepEqual(links(FW, LED).cards!.map((c) => c.id), ['c1'], 'BD 看得到');
   assert.equal(links(CANDY, LED).cards, null, 'Sales 看不了情境卡:不下发');
   /* 挂一篇文档 */
-  cardAct(d, JM, { op: 'edit', id: 'c2', ...cardBody({ situation: '流程走到一半客户换人', docId: FREE }) }, NOW);
+  cardAct(d, PD, { op: 'edit', id: 'c2', ...cardBody({ situation: '流程走到一半客户换人', docId: FREE }) }, NOW);
   assert.deepEqual(links(PD, FREE).cards!.map((c) => [c.id, c.via]), [['c2', 'doc']]);
   const c2 = cardBundle(d, PD, NOW).cards.find((c) => c.id === 'c2')!;
   assert.deepEqual([c2.docId, c2.docTitle], [FREE, 'Audax Services Workflow']);
   /* 既按业务又直接挂:只列一次,算直接挂的 */
-  cardAct(d, JM, { op: 'edit', id: 'c1', ...cardBody({ biz: 'led', docId: LED }) }, NOW);
+  cardAct(d, PD, { op: 'edit', id: 'c1', ...cardBody({ biz: 'led', docId: LED }) }, NOW);
   assert.deepEqual(links(PD, LED).cards!.map((c) => [c.id, c.via]), [['c1', 'doc']]);
   /* 文档不存在 → 400;停用的卡不列 */
-  assert.equal(status(() => cardAct(d, JM, { op: 'edit', id: 'c3', ...cardBody({ docId: 'nope' }) }, NOW)), 400);
-  two(msg(() => cardAct(d, JM, { op: 'edit', id: 'c3', ...cardBody({ docId: 'nope' }) }, NOW)));
-  cardAct(d, JM, { op: 'toggle', id: 'c2', active: false }, NOW);
+  assert.equal(status(() => cardAct(d, PD, { op: 'edit', id: 'c3', ...cardBody({ docId: 'nope' }) }, NOW)), 400);
+  two(msg(() => cardAct(d, PD, { op: 'edit', id: 'c3', ...cardBody({ docId: 'nope' }) }, NOW)));
+  cardAct(d, PD, { op: 'toggle', id: 'c2', active: false }, NOW);
   assert.deepEqual(links(PD, FREE).cards, []);
   /* 不带 docId 保存 = 摘掉 */
-  cardAct(d, JM, { op: 'edit', id: 'c1', ...cardBody({ biz: 'led' }) }, NOW);
+  cardAct(d, PD, { op: 'edit', id: 'c1', ...cardBody({ biz: 'led' }) }, NOW);
   assert.deepEqual(links(PD, LED).cards!.map((c) => [c.id, c.via]), [['c1', 'biz']]);
   assert.equal(cardBundle(d, PD, NOW).cards.find((c) => c.id === 'c1')!.docId, '');
 });

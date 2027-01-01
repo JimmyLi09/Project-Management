@@ -64,8 +64,9 @@ test('REQ-082 · 只加 2 张表(+ 周记录 2 个字段),重复执行不出错;
   assert.ok(cards.every((c) => c.situationEn && c.explainEn && c.planAEn && c.planBEn && !CJK.test(c.situationEn + c.explainEn + c.planAEn + c.planBEn)), '出厂的卡都有英文');
   assert.equal(SEED_CARDS.length, 10);
   /* 带教人改了一张、停用了一张 → 再启动不会被盖回去,也不会重新导入 */
-  cardAct(d, JM, { ...cards[0], op: 'edit', id: 'c1', situation: '客户说「高级一点」' });
-  cardAct(d, JM, { op: 'toggle', id: 'c2', active: false });
+  /* REQ-101:卡片的增改、停用只有 PD / BD(以前带教人也能) */
+  cardAct(d, PD, { ...cards[0], op: 'edit', id: 'c1', situation: '客户说「高级一点」' });
+  cardAct(d, PD, { op: 'toggle', id: 'c2', active: false });
   ensure080(d); ensure082(d); ensure082(d);
   assert.deepEqual(tables(d), before);
   assert.equal(cardsOf(d).length, 10);
@@ -124,7 +125,8 @@ test('REQ-082 · 验收 1:抽一题、打 2 分 → 本周带教记录的情境�
   const d = db();
   coachAct(d, JM, { op: 'save', user: 'Alice', week: W, repOk: 4, repAll: 5, intervene: 2, selfOk: 1, takeover: 1, scenario: '', next: '文件名标明 WIP' }, WED - DAY);
   const id = draw(d, JM, 'Alice');
-  const b = cardBundle(d, JM, WED);
+  const b = cardBundle(d, JM, WED, 'draw');   // REQ-101:带教人读的是「抽题」那一份(只有抽到的那一张)
+  assert.deepEqual(b.cards.map((c) => c.id), [b.people.find((p) => p.name === 'Alice')!.draw!.card], '只拿到抽到的那一张');
   const pending = b.people.find((p) => p.name === 'Alice')!.draw!;
   assert.equal(pending.id, id);
   assert.equal(pending.score, null);
@@ -136,7 +138,7 @@ test('REQ-082 · 验收 1:抽一题、打 2 分 → 本周带教记录的情境�
   assert.equal(w.cardTitle, cardsOf(d).find((c) => c.id === pending.card)!.situation, '能看到是哪张卡');
   assert.deepEqual([w.repOk, w.repAll, w.intervene, w.selfOk, w.takeover, w.next, w.draft], [4, 5, 2, 1, 1, '文件名标明 WIP', false], '别的项没动');
   assert.equal(cnt(d, 'SELECT COUNT(*) n FROM coach_weeks'), 1);
-  assert.equal(cardBundle(d, JM, WED).people[0].draw!.score, 2);
+  assert.equal(cardBundle(d, JM, WED, 'draw').people[0].draw!.score, 2);
   /* 改分:同一次抽题再打 → 记录跟着变 */
   score(d, JM, id, 3);
   assert.equal(week(d, 'Alice')!.scenario, 3);
@@ -197,37 +199,36 @@ test('REQ-082 · 验收 3:停用一张卡 → 不再被抽到;之前的记录仍
   score(d, JM, id, 2);
   const first = week(d, 'Alice')!;
   const title = first.cardTitle!;
-  cardAct(d, JM, { ...cardsOf(d).find((c) => c.id === first.card)!, op: 'edit', id: first.card, situation: '改过的标题' });
-  cardAct(d, JM, { op: 'toggle', id: first.card, active: false });
+  cardAct(d, PD, { ...cardsOf(d).find((c) => c.id === first.card)!, op: 'edit', id: first.card, situation: '改过的标题' });
+  cardAct(d, PD, { op: 'toggle', id: first.card, active: false });
   for (let i = 1; i <= 60; i++) {
     const got = cardAct(d, JM, { op: 'draw', user: 'Alice' }, WED + i * 7 * DAY, r).card;
     assert.notEqual(got, first.card, '停用的卡不会被抽到');
   }
   assert.equal(week(d, 'Alice')!.cardTitle, title, '周记录里还是当时的标题');
   assert.equal(drawsOf(d, 'Alice')[0].title, title);
-  assert.equal(cardBundle(d, JM, WED).people[0].recent[0].title, title);
-  /* 停用的卡:能改的人还看得到(可以重新启用),只读的人看不到 */
-  assert.equal(cardBundle(d, JM, WED).cards.length, 10);
-  assert.equal(cardBundle(d, KEN, WED).cards.length, 9);
+  assert.equal(cardBundle(d, JM, WED, 'draw').people[0].recent[0].title, title);
+  /* 停用的卡:能改的人(PD / BD)还看得到(可以重新启用)。REQ-101:别人看不到卡片库 —— 带教人、别的 PM 都是 403 */
+  assert.equal(cardBundle(d, PD, WED).cards.length, 10);
+  assert.equal(status(() => cardBundle(d, JM, WED)), 403);
+  assert.equal(status(() => cardBundle(d, KEN, WED)), 403);
   cardAct(d, PD, { op: 'toggle', id: first.card, active: true });
-  assert.equal(cardBundle(d, KEN, WED).cards.length, 10);
+  assert.equal(cardBundle(d, PD, WED).cards.filter((c) => c.active).length, 10);
   /* 全停用了 → 抽不出来(400),不是出错 */
   for (const c of cardsOf(d)) cardAct(d, PD, { op: 'toggle', id: c.id, active: false });
   assert.equal(status(() => draw(d, JM, 'Alice')), 400);
 });
 
-test('REQ-082 · 验收 4:新人账号能读卡片,不能改,看不到别人的得分;别的 PM 一样;Sales 连卡片也看不到(接口 403)', () => {
+test('REQ-082 · 验收 4(REQ-101 改):新人、别的 PM、Sales 看不到卡片库(接口 403),不能改、不能抽、不能打分;本人答过的题记在自己的周记录里', () => {
   const d = db();
   score(d, JM, draw(d, JM, 'Alice'), 2);
   score(d, PD, draw(d, PD, 'Kai Sheng'), 1);
-  const a = cardBundle(d, ALICE, WED);
-  assert.equal(a.cards.length, 10);
-  assert.ok(a.cards[0].explain && a.cards[0].planA, '卡片是用来学的:解释和方案都看得到');
-  assert.deepEqual([a.me.edit, a.me.admin], [false, false]);
-  assert.deepEqual(a.people, [], '看不到任何人的抽题和得分');
-  assert.deepEqual(a.mine.map((x) => [x.user, x.score]), [['Alice', 2]], '只有自己答过的');
-  assert.ok(!JSON.stringify(a).includes('Kai Sheng'));
-  const mineDraw = a.mine[0].id;
+  /* REQ-082 原来:新人账号、别的 PM 能读整个卡片库。REQ-101 起卡片库只有 PD / BD */
+  for (const me of [ALICE, KEN, CANDY]) {
+    assert.equal(status(() => cardBundle(d, me, WED)), 403, `${me.name} 读库`);
+    assert.equal(status(() => cardBundle(d, me, WED, 'draw')), 403, `${me.name} 抽题那一份`);
+  }
+  const mineDraw = drawsOf(d, 'Alice')[0].id;
   for (const body of [{ op: 'add', ...NEW }, { op: 'edit', id: 'c1', ...NEW }, { op: 'toggle', id: 'c1', active: false }, { op: 'draw', user: 'Kai Sheng' }, { op: 'draw', user: 'Alice' },
     { op: 'score', draw: mineDraw, score: 3 }, { op: 'rules', rules: DEFAULT_CARD_RULES }]) {
     assert.equal(status(() => cardAct(d, ALICE, body, WED)), 403, `Alice ${body.op}`);
@@ -235,35 +236,39 @@ test('REQ-082 · 验收 4:新人账号能读卡片,不能改,看不到别人的�
     assert.equal(status(() => cardAct(d, CANDY, body, WED)), 403, `Candy ${body.op}`);
   }
   assert.equal(week(d, 'Alice')!.scenario, 2, '本人改不了自己的分');
-  const k = cardBundle(d, KEN, WED);
-  assert.deepEqual([k.cards.length, k.people.length, k.mine.length, k.me.edit], [10, 0, 0, false]);
-  assert.equal(status(() => cardBundle(d, CANDY, WED)), 403);
+  assert.ok(week(d, 'Alice')!.cardTitle, '本人做过的题:标题留在自己的周记录里(成长档案里看)');
+  /* 带教人:只有自己带的人、只有抽到的那一张;看不到别人带的人 */
+  const j = cardBundle(d, JM, WED, 'draw');
+  assert.deepEqual([j.cards.length, j.people.map((p) => p.name), j.me.edit, j.me.admin], [1, ['Alice'], false, false]);
+  assert.ok(j.cards[0].explain && j.cards[0].planA, '抽到的那一张带参考答案(打分要对照)');
+  assert.ok(!JSON.stringify(j).includes('Kai Sheng'));
   assert.equal(cardsOf(d).length, 10);
 });
 
-test('REQ-082 · 带教人、PD / BD:增改、停用卡片;带教人只能给自己带的人抽题、打分;0 – 3 分的说明只有 PD / BD 能改', () => {
+test('REQ-082 · PD / BD:增改、停用卡片(REQ-101:带教人不能了);带教人只能给自己带的人抽题、打分;0 – 3 分的说明只有 PD / BD 能改', () => {
   const d = db();
-  /* 带教人 JM(Senior PM)新增一张,关联业务 + 来自哪个项目 */
-  const id = cardAct(d, JM, { op: 'add', ...NEW, biz: 'persp', project: 'Marina One' }, WED).card!;
+  /* PD 新增一张,关联业务 + 来自哪个项目(REQ-101:带教人不能增改了) */
+  for (const body of [{ op: 'add', ...NEW }, { op: 'edit', id: 'c1', ...NEW }, { op: 'toggle', id: 'c1', active: false }]) assert.equal(status(() => cardAct(d, JM, body, WED)), 403, `带教人 ${body.op}`);
+  const id = cardAct(d, PD, { op: 'add', ...NEW, biz: 'persp', project: 'Marina One' }, WED).card!;
   assert.equal(id, 'c11');
   const c = cardsOf(d).find((x) => x.id === id)!;
-  assert.deepEqual([c.situation, c.biz, c.project, c.active, c.by], [NEW.situation, 'persp', 'Marina One', true, 'JM']);
+  assert.deepEqual([c.situation, c.biz, c.project, c.active, c.by], [NEW.situation, 'persp', 'Marina One', true, 'PD']);
   cardAct(d, FW, { op: 'edit', id, ...NEW, explain: '改过的解释', biz: '' }, WED + 1);
   assert.deepEqual([cardsOf(d)[10].explain, cardsOf(d)[10].biz, cardsOf(d)[10].by], ['改过的解释', '', 'FW']);
   /* JM 能看到的人只有自己带的 Alice;PD / BD 看到名单里所有人 */
-  assert.deepEqual(cardBundle(d, JM, WED).people.map((p) => p.name), ['Alice']);
+  assert.deepEqual(cardBundle(d, JM, WED, 'draw').people.map((p) => p.name), ['Alice']);
   assert.deepEqual(cardBundle(d, FW, WED).people.map((p) => p.name).sort(), ['Alice', 'Kai Sheng']);
   assert.equal(status(() => draw(d, JM, 'Kai Sheng')), 403, '不是自己带的人');
   const kai = draw(d, PD, 'Kai Sheng');
   assert.equal(status(() => score(d, JM, kai, 2)), 403, '别人带的人的题,带教人打不了分');
   assert.equal(status(() => score(d, FW, kai, 2)), 200);
-  assert.ok(!JSON.stringify(cardBundle(d, JM, WED)).includes('Kai Sheng'), '带教人看不到别人带的人的得分');
+  assert.ok(!JSON.stringify(cardBundle(d, JM, WED, 'draw')).includes('Kai Sheng'), '带教人看不到别人带的人的得分');
   /* 规则 */
   assert.equal(status(() => cardAct(d, JM, { op: 'rules', rules: DEFAULT_CARD_RULES })), 403);
   const rules = { scores: DEFAULT_CARD_RULES.scores.map((s, i) => (i === 3 ? { zh: '解释专业，给两个方案并说明各自的影响', en: 'Professional, two options with their impact' } : s)) };
   cardAct(d, FW, { op: 'rules', rules });
   assert.equal(getCardRules(d).scores[3].zh, '解释专业，给两个方案并说明各自的影响');
-  assert.equal(cardBundle(d, ALICE, WED).rules.scores[3].zh, '解释专业，给两个方案并说明各自的影响', '本人看到的说明也跟着变');
+  assert.equal(cardBundle(d, JM, WED, 'draw').rules.scores[3].zh, '解释专业，给两个方案并说明各自的影响', '带教人打分时看到的说明也跟着变');
   assert.equal(validateCardRules({ scores: [{ zh: 'a', en: '' }] }).ok, false);
   assert.equal(validateCardRules({ scores: DEFAULT_CARD_RULES.scores.map((s, i) => (i === 1 ? { zh: ' ', en: 'x' } : s)) }).ok, false);
   assert.equal(status(() => cardAct(d, PD, { op: 'rules', rules: { scores: [] } })), 400);
@@ -284,7 +289,9 @@ test('REQ-082 · 坏的输入 400:缺字段、没有的业务、没有的卡 / �
 
 test('REQ-082 · 用户改名:抽题记录、卡片的修改人跟着改', () => {
   const d = db();
-  cardAct(d, JM, { op: 'add', ...NEW }, WED);
+  cardAct(d, PD, { op: 'add', ...NEW }, WED);
+  /* REQ-101 以前带教人也能增改卡片:旧数据里卡片的修改人可能是带教人,改名时照样跟着改 */
+  d.prepare("UPDATE coach_cards SET by = 'JM', created_by = 'JM' WHERE id = 'c11'").run();
   score(d, JM, draw(d, JM, 'Alice'), 2);
   d.prepare("UPDATE users SET name = 'Alicia' WHERE name = 'Alice'").run();
   d.prepare("UPDATE users SET name = 'Jimmy' WHERE name = 'JM'").run();
@@ -294,5 +301,5 @@ test('REQ-082 · 用户改名:抽题记录、卡片的修改人跟着改', () =>
   assert.equal(drawsOf(d, 'Alicia').length, 1);
   assert.equal(drawsOf(d, 'Alicia')[0].by, 'Jimmy');
   assert.equal(cardsOf(d)[10].by, 'Jimmy');
-  assert.deepEqual(cardBundle(d, { name: 'Jimmy', role: 'pm' }, WED).people.map((p) => [p.name, p.recent.length]), [['Alicia', 1]]);
+  assert.deepEqual(cardBundle(d, { name: 'Jimmy', role: 'pm' }, WED, 'draw').people.map((p) => [p.name, p.recent.length]), [['Alicia', 1]]);
 });

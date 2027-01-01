@@ -171,6 +171,9 @@ interface Store {
   kpiScope: 'all' | 'own' | null;
   /* REQ-096:这个账号有没有成长档案(「PM 成长」第一个页签)。null = 还没从服务器拿到(这时候不画页签,免得闪一下) */
   growthProfile: boolean | null;
+  /* REQ-101:名下有没有带教对象(「我带的人」页签)、有没有指派给自己的旧培训路径(没有成长档案的账号的「培训 › 我的培训」)。null = 还没拿到 */
+  growthMentor: boolean | null;
+  growthLegacy: boolean | null;
   /* REQ-064:交接会议的规则(模板、卡哪个阶段、一起开会的业务)和上线时间(毫秒;0 = 还没取到,不卡) */
   meetingRules: MeetingRules;
   since064: number;
@@ -226,7 +229,7 @@ export function StoreProvider({ user, permTable: initialPerm, children }: { user
     const res = await fetch('/api/train-biz').catch(() => null);
     if (res?.ok) setTrainBiz((await res.json().catch(() => ({}))).bizx);
   }, [setTrainBiz]);
-  const [k070, setK070] = useState<{ since070: string; kpi070: { pmOwn: boolean; salesAll: boolean }; kpiScope: 'all' | 'own' | null; growthProfile: boolean | null }>({ since070: '', kpi070: { pmOwn: false, salesAll: false }, kpiScope: null, growthProfile: null });
+  const [k070, setK070] = useState<{ since070: string; kpi070: { pmOwn: boolean; salesAll: boolean }; kpiScope: 'all' | 'own' | null; growthProfile: boolean | null; growthMentor: boolean | null; growthLegacy: boolean | null }>({ since070: '', kpi070: { pmOwn: false, salesAll: false }, kpiScope: null, growthProfile: null, growthMentor: null, growthLegacy: null });
   const [meetingRules, setMeetingRules] = useState<MeetingRules>(DEFAULT_MEETING_RULES);
   const [since064, setSince064] = useState(0);
   const [roundRules, setRoundRules] = useState<RoundRules>(DEFAULT_ROUND_RULES);
@@ -348,7 +351,7 @@ export function StoreProvider({ user, permTable: initialPerm, children }: { user
       const next = (j.positions as PosLite[]).map((p) => ({ key: String(p.key), name: String(p.name), next: String(p.next || '') }));
       setPositions((cur) => (JSON.stringify(cur) === JSON.stringify(next) ? cur : next));
     }
-    setK070({ since070: typeof j.since070 === 'string' ? j.since070 : '', kpi070: { pmOwn: !!j.kpi070?.pmOwn, salesAll: !!j.kpi070?.salesAll }, kpiScope: j.kpiScope === 'all' || j.kpiScope === 'own' ? j.kpiScope : null, growthProfile: j.growthProfile === true });
+    setK070({ since070: typeof j.since070 === 'string' ? j.since070 : '', kpi070: { pmOwn: !!j.kpi070?.pmOwn, salesAll: !!j.kpi070?.salesAll }, kpiScope: j.kpiScope === 'all' || j.kpiScope === 'own' ? j.kpiScope : null, growthProfile: j.growthProfile === true, growthMentor: j.growthMentor === true, growthLegacy: j.growthLegacy === true });
   }, []);
 
   const refreshMeetingRules = useCallback(async () => {

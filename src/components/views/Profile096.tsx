@@ -465,7 +465,8 @@ export default function ProfileView() {
           <div className="panel-head" style={{ flexWrap: 'wrap', gap: 8, justifyContent: 'flex-start' }}>
             <span className="panel-title" data-testid="pf-team-sum">{t(`${p.team.quarter.replace('-', ' ')}:该参加 ${p.team.expected} 场,参加了 ${p.team.attended} 场`, `${p.team.quarter.replace('-', ' ')}: ${p.team.attended} of ${p.team.expected} sessions attended`)}</span>
             <div style={{ flex: 1 }} />
-            <button type="button" className="btn-line sm" data-testid="pf-team-go" onClick={() => go({ name: 'teamtrain' })}>{t('去团队培训规划 →', 'Open Team training →')}</button>
+            {/* REQ-101:团队培训规划只有 PD / BD 能打开 —— 别人在这一块看自己(或带的人)被排进了哪一场 */}
+            {admin && <button type="button" className="btn-line sm" data-testid="pf-team-go" onClick={() => go({ name: 'teamtrain' })}>{t('去团队培训规划 →', 'Open Team training →')}</button>}
           </div>
           {p.team.todo.length === 0 && p.team.done.length === 0 && <div style={one} data-testid="pf-team-none">{t('还没有排给这个人的团队培训。', 'No team training has been planned for this person yet.')}</div>}
           {p.team.todo.map(teamLine)}

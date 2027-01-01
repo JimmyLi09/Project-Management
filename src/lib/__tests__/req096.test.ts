@@ -164,28 +164,38 @@ test('纯计算:PD 要处理的 —— 有才出现、每一条中英两套、�
   assert.equal(P.needsMentor({ mentor: '', pmLevel: '' }, pos), true);
 });
 
+/* REQ-101 改了页签(那一条的文档 2.2):不是 PD / BD 的人没有「团队培训规划」;「培训」页签只给带教人(叫「我带的人」)和
+   没有成长档案、但有旧培训路径的账号;收掉的子页签(情境卡库 / 模块库 / 评估与补训)= 没有权限。下面和这些有关的断言跟着改了。 */
 test('验收 ②:页签 —— PD / BD「成长档案」、其他人「我的成长」,排第一、默认打开;Candy 没有;没有「我的 KPI」页签了;旧网址落到成长档案', () => {
-  const tabs = (me: Who, profile: boolean) => G.growthTabs(me as never, null, profile);
+  const tabs = (me: Who, profile: boolean, more = {}) => G.growthTabs(me as never, null, { profile, ...more });
   assert.deepEqual(tabs(PD, true).map((x) => x.view), ['profile', 'knowledge', 'training', 'teamtrain', 'kpi']);
   assert.deepEqual([tabs(PD, true)[0].zh, tabs(PD, true)[0].en], ['成长档案', 'Growth profiles']);
-  assert.deepEqual(tabs(JM, true).map((x) => x.view), ['profile', 'knowledge', 'training', 'teamtrain']);
+  assert.deepEqual(tabs(JM, true, { mentor: true }).map((x) => x.view), ['profile', 'knowledge', 'training'], 'REQ-101:带教人 = 我的成长 / 知识库 / 我带的人');
+  assert.deepEqual(tabs(JM, true).map((x) => x.view), ['profile', 'knowledge'], 'REQ-101:没带人 = 我的成长 / 知识库');
   assert.deepEqual([tabs(JM, true)[0].zh, tabs(JM, true)[0].en], ['我的成长', 'My growth']);
-  assert.deepEqual(tabs(CANDY, false).map((x) => x.view), ['knowledge', 'training', 'teamtrain'], 'Sales:没有成长档案、没有 KPI');
+  assert.deepEqual(tabs(CANDY, false).map((x) => x.view), ['knowledge'], 'Sales:没有成长档案、没有 KPI;REQ-101:也没有培训、团队培训规划');
+  assert.deepEqual(tabs(CANDY, false, { legacy: true }).map((x) => x.view), ['knowledge', 'training'], '有旧培训路径(REQ-036)的才有「培训」');
   assert.ok(!G.growthTabs(JM as never, 'own', true).some((x) => (x.view as string) === 'mykpi'), '「我的 KPI」页签没有了');
   /* 有成长档案的人:「培训」页签点下去带 s=home(不带子页签的 ?v=training 现在是成长档案);没有的人还是原来的 ?v=training */
-  assert.equal(tabs(JM, true).find((x) => x.view === 'training')!.sub, G.TRAIN_HOME);
+  assert.equal(tabs(JM, true, { mentor: true }).find((x) => x.view === 'training')!.sub, G.TRAIN_HOME);
   assert.equal(tabs(PD, true).find((x) => x.view === 'training')!.sub, G.TRAIN_HOME);
-  assert.equal(tabs(CANDY, false).find((x) => x.view === 'training')!.sub, undefined);
+  assert.equal(tabs(CANDY, false, { legacy: true }).find((x) => x.view === 'training')!.sub, undefined);
   /* 默认页签 */
   assert.deepEqual(G.growthView('growth', JM as never, null, { profile: true }), { tab: 'profile', ok: true });
-  assert.deepEqual(G.growthView('growth', CANDY as never, null), { tab: 'training', ok: true });
+  assert.deepEqual(G.growthView('growth', CANDY as never, null), { tab: 'knowledge', ok: true }, 'REQ-101:没有培训页签的账号默认打开知识库');
+  assert.deepEqual(G.growthView('growth', CANDY as never, null, { legacy: true }), { tab: 'training', ok: true });
   /* 旧网址 */
   assert.deepEqual(G.growthView('training', JM as never, null, { profile: true }), { tab: 'profile', ok: true }, '?v=training(原来的「我的培训」)→ 成长档案');
   assert.deepEqual(G.growthView('training', JM as never, null, { profile: true, sub: 'mine' }), { tab: 'profile', ok: true }, '?v=training&s=mine → 成长档案');
   assert.deepEqual(G.growthView('training', PD as never, 'all', { profile: true }), { tab: 'profile', ok: true });
-  for (const sub of ['review', 'home', 'coach', 'matrix', 'place', 'fix', 'legacy', 'person:Alice']) assert.deepEqual(G.growthView('training', JM as never, null, { profile: true, sub }), { tab: 'training', ok: true }, sub);
-  assert.deepEqual(G.growthView('training', CANDY as never, null), { tab: 'training', ok: true }, '没有成长档案的账号:还是原来的培训页');
-  assert.deepEqual(G.growthView('training', CANDY as never, null, { sub: 'mine' }), { tab: 'training', ok: true });
+  for (const sub of ['review', 'home', 'coach', 'matrix', 'place', 'fix', 'legacy', 'person:Alice']) assert.deepEqual(G.growthView('training', PD as never, 'all', { profile: true, sub }), { tab: 'training', ok: true }, `PD ${sub}`);
+  /* REQ-101:带教人只剩 待我评估 / 每周带教 / 入职定级;收掉的 = 没有权限;别的(REQ-083 收掉的)落到我的成长 */
+  for (const sub of ['review', 'home', 'coach', 'place']) assert.deepEqual(G.growthView('training', JM as never, null, { profile: true, mentor: true, sub }), { tab: 'training', ok: true }, sub);
+  for (const sub of ['fix', 'cards', 'mods']) assert.deepEqual(G.growthView('training', JM as never, null, { profile: true, mentor: true, sub }), { tab: 'training', ok: false }, sub);
+  for (const sub of ['matrix', 'legacy', 'person:Alice']) assert.deepEqual(G.growthView('training', JM as never, null, { profile: true, mentor: true, sub }), { tab: 'profile', ok: true }, sub);
+  assert.deepEqual(G.growthView('training', CANDY as never, null, { legacy: true }), { tab: 'training', ok: true }, '没有成长档案、有旧培训路径的账号:还是原来的培训页');
+  assert.deepEqual(G.growthView('training', CANDY as never, null, { legacy: true, sub: 'mine' }), { tab: 'training', ok: true });
+  assert.deepEqual(G.growthView('training', CANDY as never, null), { tab: 'training', ok: false }, 'REQ-101:都没有 = 没有权限');
   assert.deepEqual(G.growthView('kpi', JM as never, 'own', { profile: true }), { tab: 'profile', ok: true });
   assert.deepEqual(G.growthView('mykpi', JM as never, null, { profile: true }), { tab: 'profile', ok: true });
   assert.deepEqual(G.growthView('kpi', PD as never, 'all', { profile: true }), { tab: 'kpi', ok: true }, 'PD / BD 的 ?v=kpi 还是看板');
@@ -210,19 +220,20 @@ test('准备:职位、带教关系、新人期;Engineer 用「添加人员」加
   for (const o of ['JM', 'JM', 'Rex', 'Skye']) proj(o);
 });
 
-/* 团队培训:新加坡那一块负责人 = JM;3 场 —— A 全员(已办,Rex、Alice 参加了)、B 只给 Rex(还没办)、C 只给 Skye(已办) */
-test('准备(续):团队培训规则里把新加坡的负责人设成 JM,加 3 场;一条等回复的要求;Rex 的季度评估和改进项', async () => {
+/* 团队培训:新加坡那一块负责人 = FW(REQ-101:负责人只能是 PD / BD;以前这里是带教人 JM);3 场 —— A 全员(已办,Rex、Alice 参加了)、B 只给 Rex(还没办)、C 只给 Skye(已办) */
+test('准备(续):团队培训规则里把新加坡的负责人设成 FW,加 3 场;一条等回复的要求;Rex 的季度评估和改进项', async () => {
   const { getTpRules, saveTpRules } = await import('../../server/teamTrain.ts');
   const r = getTpRules(d);
-  saveTpRules(d, { ...r, owners: { ...r.owners, sg: 'JM' } });
-  const add = (content: string, audience: string[], week: number) => (actTp(d, JM, { op: 'planAdd', block: 'sg', month: MONTH, week, content, audience }, NOW) as { id: number }).id;
+  saveTpRules(d, { ...r, owners: { ...r.owners, sg: 'FW' } });
+  const add = (content: string, audience: string[], week: number) => (actTp(d, FW, { op: 'planAdd', block: 'sg', month: MONTH, week, content, audience }, NOW) as { id: number }).id;
   PLAN_A = add('全员:报价流程', ['*'], 1);
   PLAN_B = add('Rex:LED 现场', ['Rex'], 2);
   PLAN_C = add('Skye:带教方法', ['Skye'], 3);
-  actTp(d, JM, { op: 'planDone', id: PLAN_A, attended: ['Rex', 'Alice'] }, NOW);
-  actTp(d, JM, { op: 'planDone', id: PLAN_C, attended: ['Skye'] }, NOW);
-  /* 一条等回复的团队培训要求(Rex 提的) */
-  actTp(d, REX, { op: 'request', block: 'sg', content: '想学投标文件怎么做' }, NOW);
+  actTp(d, FW, { op: 'planDone', id: PLAN_A, attended: ['Rex', 'Alice'] }, NOW);
+  actTp(d, FW, { op: 'planDone', id: PLAN_C, attended: ['Skye'] }, NOW);
+  /* 一条等回复的团队培训要求(Rex 以前提的 —— REQ-101 起 PM 不能提了,旧的照常留着:直接写进表里) */
+  assert.throws(() => actTp(d, REX, { op: 'request', block: 'sg', content: '想学投标文件怎么做' }, NOW), /PD \/ BD/);
+  d.prepare("INSERT INTO tp_requests (block, by, content, at) VALUES ('sg', 'Rex', '想学投标文件怎么做', ?)").run(NOW);
   /* KPI:PD 给 Rex 记本季度评估结果、本月的改进项 */
   const q = `${TODAY.slice(0, 4)}-Q${Math.floor((Number(TODAY.slice(5, 7)) - 1) / 3) + 1}`;
   act070(d, PD as never, { op: 'review', quarter: q, pm: 'Rex', result: 'watch', note: '回款慢' }, NOW);

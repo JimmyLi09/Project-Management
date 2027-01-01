@@ -6,7 +6,8 @@ import { canAdmin, identityOf } from '@/lib/permissions';
 import { DEFAULT_KPI_RULES, validateKpiRules } from '@/lib/kpi';
 import { getDb } from '@/server/db';
 import { getSwitches, scopeOf, since070Day } from '@/server/kpi070';
-import { getConfig, getPositions } from '@/server/trainStore';
+import { getConfig, getPositions, trainUsers } from '@/server/trainStore';
+import { listFor } from '@/server/training';
 import { Q_KEYS } from '@/lib/qualityRules';
 import { hasProfile096 } from '@/server/profile096';
 
@@ -24,6 +25,10 @@ export async function GET() {
     positions: getPositions(d).map((p) => ({ key: p.key, name: p.name, next: p.next })),
     /* REQ-096:这个账号有没有成长档案(「PM 成长」第一个页签出不出现)。只是一个是 / 否 */
     growthProfile: hasProfile096(d, user),
+    /* REQ-101:页签还要看的两样(都只是一个是 / 否)—— 名下有没有带教对象(有 = 多一个「我带的人」);
+       有没有 REQ-036 指派给他的旧培训路径(没有成长档案的账号有了才留「培训 › 我的培训」) */
+    growthMentor: trainUsers(d).some((u) => u.mentor === user.name && !u.deleted),
+    growthLegacy: !canAdmin(identityOf(user)) && listFor(identityOf(user)).paths.length > 0,
     /* REQ-098:「质量分的项 → 建议补训的模块」对应表可以选的管理模块(名字、停用没有)。只给 PD / BD(只有他们改规则) */
     mods: canAdmin(identityOf(user)) ? getConfig(d).mods.map((m) => ({ id: m.id, zh: m.zh, en: m.en || m.zh, off: !!m.off })) : [] });
 }

@@ -22,6 +22,7 @@ import {
 } from '@/lib/teamTrain';
 import { localDay } from '@/lib/localDate';
 import { goneNames } from '@/lib/gone088';
+import { isPdBd } from '@/lib/scope101';
 import { AUTO_BY, DOCS_MAX, MODS_MAX, docsOfMods, modLabel, type Lib099 } from '@/lib/team099';
 import type { SrcTeam } from '@/lib/plan092';
 import type { Project } from '@/lib/types';
@@ -133,15 +134,20 @@ function cleanPlan(block: Block, b: Body, rules: TpRules, people: string[], keep
 
 export interface TpMe { name: string; role: string }
 const isAdmin = (me: TpMe) => me.role === 'director' || me.role === 'bd';
+/* REQ-101:团队培训规划的页面和接口只给 PD / BD(含 FW)—— 读、写、「提要求」、总览里的提醒都一样。
+   别人以前提的要求留着,照常显示提的人。本人被排进了哪一场,在个人计划 / 成长档案里看(teamFor,不走这里)。 */
+export const canSeeTp = (me: TpMe) => isAdmin(me);
+export function needTp(me: TpMe) { if (!isAdmin(me)) throw deny('团队培训规划只有 PD / BD 可以打开', 'Team training is for PD / BD only'); }
 
 export function actTp(d: Db, me: TpMe, b: Body, now: number, lib?: Lib099): unknown {
+  needTp(me);   // REQ-101
   const rules = getTpRules(d);
   const op = s(b.op, 30);
   const today = localDay(new Date(now));
   const people = pmPeople(d);
   const needOwner = (block: Block) => { if (!isOwner(rules, block, me.name)) throw deny(`只有这一块的负责人${rules.owners[block] ? `(${rules.owners[block]})` : ''}可以做这一步`, `Only this team's training owner${rules.owners[block] ? ` (${rules.owners[block]})` : ''} can do this`); };
   switch (op) {
-    /* —— 所有有账号的人 —— */
+    /* —— PD / BD(REQ-101 以前:所有有账号的人)—— */
     case 'request': {
       if (!isBlock(b.block)) throw bad('请选给哪一块提', 'Choose which team this is for');
       const content = s(b.content, 1000);
@@ -262,8 +268,14 @@ export function actTp(d: Db, me: TpMe, b: Body, now: number, lib?: Lib099): unkn
       if (!isAdmin(me)) throw deny('只有 PD / BD 可以改团队培训的规则', 'Only PD / BD can change these rules');
       const v = validateTpRules(b.rules);
       if (!v.ok) throw new TpError(v.error, 400);
-      const active = new Set((d.prepare('SELECT name FROM users WHERE disabled = 0 AND deleted_at = 0').all() as { name: string }[]).map((r) => r.name));
-      for (const k of BLOCKS) if (v.rules.owners[k.key] && !active.has(v.rules.owners[k.key])) throw bad(`负责人「${v.rules.owners[k.key]}」不是可用的账号`, `Owner “${v.rules.owners[k.key]}” is not an active account`);
+      const active = new Map((d.prepare('SELECT name, role FROM users WHERE disabled = 0 AND deleted_at = 0').all() as { name: string; role: string }[]).map((r) => [r.name, r.role]));
+      for (const k of BLOCKS) {
+        const o = v.rules.owners[k.key];
+        if (!o) continue;
+        if (!active.has(o)) throw bad(`负责人「${o}」不是可用的账号`, `Owner “${o}” is not an active account`);
+        /* REQ-101:负责人只能选 PD / BD(含 FW)的账号。这一块原来就是这个人(没改这一项)的不拦 —— 改别的规则时不会被卡住 */
+        if (!isPdBd(active.get(o) || '') && rules.owners[k.key] !== o) throw bad(`负责人只能选 PD / BD 的账号(「${o}」不是)`, `The owner must be a PD / BD account (“${o}” is not)`);
+      }
       saveTpRules(d, v.rules);
       return { rules: v.rules };
     }
@@ -275,6 +287,7 @@ export function actTp(d: Db, me: TpMe, b: Body, now: number, lib?: Lib099): unkn
 /* 给页面的数据。quarter = 看哪个季度(计划、进展、顶部的数按它算);要求、反馈、提醒不分季度 */
 export interface TrainBrief { status: string; week: number; weeks: number; aware: number; pmLevel: string }
 export function bundleTp(d: Db, me: TpMe, o: { quarter?: string; now: number; projects: Project[]; train?: (name: string) => TrainBrief | null; extra?: Partial<Record<MetricKey, number | null>>; lib?: Lib099 }) {
+  needTp(me);   // REQ-101
   const rules = getTpRules(d);
   const today = localDay(new Date(o.now));
   const curQ = quarterOfMonth(monthOfDay(today));
@@ -286,7 +299,8 @@ export function bundleTp(d: Db, me: TpMe, o: { quarter?: string; now: number; pr
   const metrics = quarterMetrics(o.projects, quarter, o.extra);
   const admin = isAdmin(me);
   const owns = BLOCKS.map((b) => b.key).filter((b) => isOwner(rules, b, me.name));
-  const users = d.prepare('SELECT name, role FROM users WHERE disabled = 0 AND deleted_at = 0 ORDER BY id').all() as { name: string; role: string }[];
+  /* 负责人下拉里列的账号。REQ-101:只列 PD / BD(含 FW);没停用、没删除 */
+  const users = (d.prepare('SELECT name, role FROM users WHERE disabled = 0 AND deleted_at = 0 ORDER BY id').all() as { name: string; role: string }[]).filter((u) => isPdBd(u.role));
   const gone = goneNames(d.prepare('SELECT name, deleted_at AS deletedAt FROM users').all() as { name: string; deletedAt: number }[]);
   const blocks = Object.fromEntries(BLOCKS.map((b) => {
     const members = membersOf(rules, b.key, people);
@@ -297,7 +311,7 @@ export function bundleTp(d: Db, me: TpMe, o: { quarter?: string; now: number; pr
     const all = [...members, ...extraIds.map((id) => ({ id, zh: id, en: id }))];
     return [b.key, {
       owner: rules.owners[b.key],
-      ownerOff: !!rules.owners[b.key] && !users.some((u) => u.name === rules.owners[b.key]),   // 负责人的账号停用 / 删除了:要 PD / BD 重新指定
+      ownerOff: !!rules.owners[b.key] && !users.some((u) => u.name === rules.owners[b.key]),   // 负责人的账号停用 / 删除了(REQ-101:或者不再是 PD / BD):要 PD / BD 重新指定
       members,
       requests: data.requests.filter((r) => r.block === b.key).map((r) => ({ ...r, over: replyOver(r, rules.replyDays, today), due: replyDueDay(r.at, rules.replyDays) })),
       plans,
@@ -321,6 +335,7 @@ export function bundleTp(d: Db, me: TpMe, o: { quarter?: string; now: number; pr
 }
 /* 总览「风险与受阻」和「我的待办」用的(轻量) */
 export function alertsTp(d: Db, me: TpMe, now: number) {
+  needTp(me);   // REQ-101:团队培训的提醒只给 PD / BD
   const rules = getTpRules(d);
   const today = localDay(new Date(now));
   const since = sinceMonth069(d, now);

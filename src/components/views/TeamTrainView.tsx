@@ -3,7 +3,7 @@
 /* ===== REQ-069 · 团队培训规划(和「新人培训」并列)=====
    两块,结构一样:深圳制作团队(负责人 FW,进展按组)、新加坡 PM 团队(负责人 JM,进展按人)。
    每块:顶部的数(本季度的值和目标)→ ① 要求 → ② 本季度计划 → ③ 进展 → ④ 每月反馈。
-   所有有账号的人都能看两块、提要求;回复、排计划、标已完成、交反馈只有这一块的负责人(按钮只给负责人,接口同样判,别人 403)。
+   REQ-101 起这一页只给 PD / BD(含 FW):看两块、提要求都是他们;别人以前提的要求留着。回复、排计划、标已完成、交反馈只有这一块的负责人(按钮只给负责人,接口同样判,别人 403)。
    数据从 /api/team-training 拿,操作 POST 同一个接口。
    REQ-099:① 新加坡那一块多「系统汇总」的要求(同一个模块在 N 个或更多人的个人计划 / 待补训里、都还没过关);
    ② 排计划时多两个选填:对应的模块、教材(知识库文档;选了模块默认带出模块的教材),列表里显示、可以点过去;
@@ -178,7 +178,7 @@ function BlockPanel({ b, block, run }: { b: TpBundle; block: Block; run: (body: 
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }} data-testid="tp-block" data-block={block} data-mine={mine ? '1' : '0'}>
       {(!v.owner || v.ownerOff) && (
         <div className="panel" style={{ padding: '10px 16px', background: '#fbf0dc', color: AMBER, fontSize: 12.5 }} data-testid="tp-noowner">
-          {v.ownerOff ? t(`负责人 ${v.owner} 的账号已经停用,现在没有人能回复要求、排计划、交反馈。`, `The owner's account (${v.owner}) is no longer active, so nobody can reply to requests, plan sessions or submit feedback.`)
+          {v.ownerOff ? t(`负责人 ${v.owner} 的账号已经停用,或者不再是 PD / BD,现在没有人能回复要求、排计划、交反馈。`, `The owner's account (${v.owner}) is no longer active, or is no longer PD / BD, so nobody can reply to requests, plan sessions or submit feedback.`)
             : t('这一块还没指定负责人,所以现在没有人能回复要求、排计划、交反馈。', 'This team has no training owner yet, so nobody can reply to requests, plan sessions or submit feedback.')}
           {b.me.admin ? <button className="btn-line sm" style={{ marginLeft: 8 }} onClick={() => setView({ name: 'rules', sub: 'teamtrain' })} data-testid="tp-goto-rules">{t('去指定负责人 →', 'Set the owner →')}</button> : t(' 请 PD / BD 在「规则设置 · 团队培训」里指定。', ' Ask PD / BD to set one under Rules · Team training.')}
         </div>
@@ -224,7 +224,7 @@ function BlockPanel({ b, block, run }: { b: TpBundle; block: Block; run: (body: 
       <div className="panel clip" data-testid="tp-requests">
         <div className="panel-head" style={head}>
           <span className="panel-title">{t('① 要求', '① Requests')}</span>
-          <span style={{ fontSize: 11.5, color: 'var(--text2)' }}>{t(`谁都可以提;负责人 ${b.rules.replyDays} 个工作日内回复`, `Anyone can raise one; the owner replies within ${b.rules.replyDays} working days`)}</span>
+          <span style={{ fontSize: 11.5, color: 'var(--text2)' }}>{t(`PD / BD 可以提;负责人 ${b.rules.replyDays} 个工作日内回复`, `PD / BD can raise one; the owner replies within ${b.rules.replyDays} working days`)}</span>
           {block === 'sg' && <span style={{ fontSize: 11.5, color: 'var(--text2)' }} data-testid="tp-auto-hint">· {t(`同一个模块在 ${b.rules.autoMin} 个或更多人的个人计划 / 待补训里、都还没过关时,系统会自动汇总成一条要求`, `When ${b.rules.autoMin} or more people have the same unpassed module in their personal plan or remedial queue, the system raises a request automatically`)}</span>}
         </div>
         <div style={{ overflowX: 'auto' }}>
@@ -492,7 +492,7 @@ export default function TeamTrainView() {
       </div>
       <BlockPanel key={`${block}-${b.quarter}`} b={b} block={block} run={run} />
       <div className="panel" style={{ padding: '12px 16px', fontSize: 12, color: 'var(--text2)', lineHeight: 1.8 }}>
-        <div>· {t('两块互相提要求:PM 和 JM 给深圳提(针对制作),FW 和 Sales 给新加坡提(针对 PM)。所有有账号的人两边都能看。', 'The two teams raise requests for each other: PMs and JM for Shenzhen (about production), FW and Sales for Singapore (about the PMs). Everyone with an account can see both.')}</div>
+        <div>· {t('这一页只有 PD / BD(含 FW)看得到、能提要求。PM、Sales 有要求,告诉 PD / BD,由他们在这里提;以前别人提的要求都留着。', 'This page is for PD / BD only, and only they can raise requests. PMs and Sales pass their requests to PD / BD, who raise them here; requests raised by others earlier are kept.')}</div>
         <div>· {t(`负责人超过 ${b.rules.replyDays} 个工作日没回复要求、或过了 ${b.rules.feedbackDay} 号没交反馈:出现在总览「风险与受阻」。`, `If the owner has not replied within ${b.rules.replyDays} working days, or feedback is not in by the ${b.rules.feedbackDay}th, it shows under Risks & blockers on the overview.`)}</div>
         <div>· {t('每季度第一周,两位负责人各用 15 分钟向 WB 讲上季度进展和本季度计划。', 'In the first week of each quarter, each owner takes 15 minutes to present last quarter\'s progress and this quarter\'s plan to WB.')}</div>
         <div>· {t('深圳的进展按组记,不按人;深圳同事不需要平台账号。', 'Shenzhen progress is recorded by group, not by person; Shenzhen colleagues do not need accounts.')}</div>

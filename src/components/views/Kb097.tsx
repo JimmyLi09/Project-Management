@@ -178,8 +178,9 @@ export function LinksAside({ docId, tick, onHistory }: { docId: string; tick: nu
   };
   const go = (u: UsedIn): (() => void) | null => {
     if (u.kind === 'stage') return admin ? () => setView({ name: 'training', sub: `paths:t-${u.track}` }) : mine.has ? () => mine.open('stages') : null;
-    if (u.kind === 'mod') return () => setView({ name: 'training', sub: `mods:${u.id}` });
-    if (u.kind === 'team') return () => setView({ name: 'teamtrain', sub: u.block === 'sg' ? 'sg' : 'sz' });
+    /* REQ-101:模块库、团队培训规划只有 PD / BD 能打开 —— 别人这两种只是一行字(团队培训的那一行:自己被排进去的,到「我的成长」的团队培训那一块) */
+    if (u.kind === 'mod') return admin ? () => setView({ name: 'training', sub: `mods:${u.id}` }) : null;
+    if (u.kind === 'team') return admin ? () => setView({ name: 'teamtrain', sub: u.block === 'sg' ? 'sg' : 'sz' }) : mine.has ? () => mine.open('team') : null;
     return u.user === me?.name ? () => mine.open('stages') : () => setView({ name: 'profile', sub: `${u.user}#stages` });
   };
 

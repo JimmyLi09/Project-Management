@@ -34,6 +34,7 @@ import { recentQuarterPoints } from '@/lib/kpi';
 import { localDay } from '@/lib/localDate';
 import { goneNames } from '@/lib/gone088';
 import { canManageTraining, configForLearner } from '@/lib/train083';
+import { modsFor, tasksFor } from '@/lib/scope101';
 import { pointRulesFor } from './kpiRules';
 import type { Project, User } from '@/lib/types';
 
@@ -318,10 +319,28 @@ export function bundle(user: Pick<User, 'name' | 'role'>, now = Date.now()) {
   const sideFull = sideAll(readSide(d), sideBiz, cfg.mods.map((m) => m.id));
   const side094 = seeKeys ? sideFull : redactSide(sideFull);
   const posStore = me.admin ? readPosInfo(d) : {};
+  /* REQ-096 成长档案:
+     names  我能打开谁的档案(PD / BD:名单里所有人;带教人:自己 + 带的人;名单里的其他人:只有自己;不在名单里又不带人:空)
+     more   这些人里既不在 people 里、也不是 mine 的那几位(已转正、没有带教人、没开业务路径、没有个人计划;我自己没有关卡时也在这里)
+            —— 没有关卡,只有级别和管理模块。mine / people 的意思都没变 */
+  const profile096 = (() => {
+    const names = profileNames(me, people.map((u) => u.name));
+    return { names, more: names.filter((n) => !(n === me.name && mine) && !learners.some((x) => x.name === n)).map((n) => (n === me.name ? myView : view(n))) };
+  })();
+  /* REQ-101:整个模块库(任务说明、教材、过关标准、实操任务的评分表)只给 PD / BD。
+     其他人:自己 / 自己带的人要修(或修过)的、排进了个人计划的模块给全的(REQ-091 原规则:照常在「我的成长」里打开);
+     别的模块只有编号和名称(排计划、选补训模块的下拉用);路径上「这一关建议同时修」的那几个多留一个「产出」。 */
+  const onMods = (v: PersonView) => (v.exit?.mods || []).filter((x) => x.on).map((x) => x.id);
+  const planMods = (p: { cur: PlanView | null; past: PlanView[] }) => [p.cur, ...p.past].flatMap((x) => (x ? x.cells.filter((c) => c.kind === 'mod').map((c) => c.ref) : []));
+  const keepMods = new Set<string>(me.admin ? [] : [
+    ...onMods(myView), ...planMods(myPlan), ...reviewable.flatMap(onMods), ...Object.values(plans).flatMap(planMods), ...profile096.more.flatMap(onMods),
+  ]);
+  const sideMods = new Set<string>(Object.values(side094).flatMap((x) => Object.values(x as Record<string, { mods?: string[] }>).flatMap((y) => y?.mods || [])));
+  const scoped101 = (c: TrainConfig): TrainConfig => ({ ...c, mods: modsFor(c.mods, keepMods, sideMods), modules: tasksFor(c.modules, c.mods, keepMods) });
   return {
     me: { ...me, noviceStart: meRow?.noviceStart ?? null, mentor: meRow?.mentor || '', matrix: canSeeMatrix(me), quiz: canMaintainQuiz(me), keys: seeKeys },
     gateOn: me.admin ? gateOn(d) : false,
-    config: me.admin ? keyed : configForLearner(keyed, me.name, tracks),
+    config: me.admin ? keyed : scoped101(configForLearner(keyed, me.name, tracks)),
     bank: me.admin ? bankCounts(qi) : {},
     probation: me.admin ? probAlerts(views) : [],
     extras,
@@ -357,14 +376,7 @@ export function bundle(user: Pick<User, 'name' | 'role'>, now = Date.now()) {
     /* REQ-092:能力矩阵里、还不在「在培训里的人」里的人 —— PD / BD 可以直接给他建计划(只给 PD / BD) */
     planable: me.admin ? people.filter((u) => u.name !== me.name && !learners.some((x) => x.name === u.name)).map((u) => u.name) : [],
     planNote: planNote(d, me.name),     // REQ-092:我的计划定稿了 / 被改动了,还没点「知道了」
-    /* REQ-096 成长档案:
-       names  我能打开谁的档案(PD / BD:名单里所有人;带教人:自己 + 带的人;名单里的其他人:只有自己;不在名单里又不带人:空)
-       more   这些人里既不在 people 里、也不是 mine 的那几位(已转正、没有带教人、没开业务路径、没有个人计划;我自己没有关卡时也在这里)
-              —— 没有关卡,只有级别和管理模块。mine / people 的意思都没变 */
-    profile: (() => {
-      const names = profileNames(me, people.map((u) => u.name));
-      return { names, more: names.filter((n) => !(n === me.name && mine) && !learners.some((x) => x.name === n)).map((n) => (n === me.name ? myView : view(n))) };
-    })(),
+    profile: profile096,   // REQ-096 成长档案(上面算好了)
     exitQueue: exitQ.filter((x) => me.admin || x.names.includes(me.name) || x.user === me.name),
     quizInfo: me.admin ? qi : {},
     warn,
@@ -388,7 +400,7 @@ export function bundle(user: Pick<User, 'name' | 'role'>, now = Date.now()) {
     myWaive: myView.exit?.waive || null,
     myTasks: myView.exit?.modules || [],   // 我的实操任务(原必修模块)的打分记录
     skills: cfg.courses.map((c) => ({ id: c.id, code: c.code, zh: c.zh, en: c.en, lessons: c.lessons.length, exam: c.exam })),
-    modDocs: (() => { const tt = kbTitles(d); return Object.fromEntries(cfg.mods.flatMap((x) => x.docs).map((id) => [id, tt[id] || ''])); })(),
+    modDocs: (() => { const tt = kbTitles(d); return Object.fromEntries(cfg.mods.filter((x) => me.admin || keepMods.has(x.id)).flatMap((x) => x.docs).map((id) => [id, tt[id] || ''])); })(),   // REQ-101:不是 PD / BD 的人只有自己 / 带的人要修的模块的教材
     modUsed: me.admin ? cfg.mods.filter((x) => modUsed(d, x)).map((x) => x.id) : [],
     waiveLog: me.admin ? waiveLog(d, visible) : [],
     /* 指定带教人、评审人用的名单:只有 PD / BD 用得到(REQ-083) */

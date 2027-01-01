@@ -98,7 +98,7 @@ const PAGE_META: Record<string, { title: [string, string]; sub: [string, string]
 };
 
 function Shell() {
-  const { user, me, view, go, projects, allProjects, allUsers, setView, kpiScope, growthProfile } = useStore();
+  const { user, me, view, go, projects, allProjects, allUsers, setView, kpiScope, growthProfile, growthMentor, growthLegacy } = useStore();
   /* C6: name→photo map so every <Avatar> shows real uploaded photos
      (REQ-051: 用全部账号 —— 停用的人在历史记录里也还是他的头像) */
   const avatarMap = useMemo(() => {
@@ -139,12 +139,14 @@ function Shell() {
      REQ-096:第一个页签是成长档案(有档案的账号才有);?v=kpi 对 PD / BD 是看板,对有档案的人落到成长档案,Sales 和其他人没有权限。
      不是 PD / BD、也不是 PM 角色的账号要等服务器说「有没有成长档案」(growthProfile),没拿到之前先不画,免得页签闪一下 */
   const profileOk = hasProfile(me, !!growthProfile);
-  const growthWait = inGrowth(view.name) && growthProfile === null && !isFull(me) && me.role !== 'pm';
-  const growth = inGrowth(view.name) && !growthWait ? growthView(view.name, me, kpiScope, { profile: profileOk, sub: view.sub }) : null;
+  /* REQ-101:页签还要看「名下有没有带教对象」「有没有旧培训路径」(和 growthProfile 同一个接口回),所以不是 PD / BD 的人都等一下(以前 PM 角色不用等) */
+  const growthFlags = { profile: profileOk, mentor: !!growthMentor, legacy: !!growthLegacy };
+  const growthWait = inGrowth(view.name) && growthProfile === null && !isFull(me);
+  const growth = inGrowth(view.name) && !growthWait ? growthView(view.name, me, kpiScope, { ...growthFlags, sub: view.sub }) : null;
   /* 合并页的标题随标签变(成本核算 / 报价审批、历史案例 / 价格库) */
   /* REQ-090:「PM 成长」里的页,标题 = PM 成长 · 页签的名字(PD / BD 的培训叫「培训管理」),副标题还是那一页原来的 */
   const growthMeta = growth && PAGE_META[growth.tab] ? (() => {
-    const tab = growthTabs(me, kpiScope, profileOk).find((x) => x.view === growth.tab);
+    const tab = growthTabs(me, kpiScope, growthFlags).find((x) => x.view === growth.tab);
     return tab ? { title: [`PM 成长 · ${tab.zh}`, `PM Growth · ${tab.en}`] as [string, string], sub: PAGE_META[growth.tab].sub } : PAGE_META[growth.tab];
   })() : null;
   const meta = growthMeta
@@ -162,7 +164,8 @@ function Shell() {
   };
   const moduleOf = (n: View['name']): PermModule | undefined => (AV_VIEWS.includes(n) ? 'avcost' : VIEW_MODULE[n]);
   /* REQ-070:KPI 看板对 PM / Sales 不走权限表的「统计」模块,走它自己的开关(kpiScope) */
-  const allowed = (n: View['name']) => { if (n === 'kpi' || n === 'mykpi' || n === 'profile') return growthWait || growthView(n, me, kpiScope, { profile: profileOk }).ok; const m = moduleOf(n); return !m || canSeeModule(me, m); };
+  /* REQ-101:「PM 成长」里的页都走 growthView(团队培训规划、培训里收掉的子页签对不是 PD / BD 的人 = 没有权限) */
+  const allowed = (n: View['name']) => { if (inGrowth(n)) return growthWait || growthView(n, me, kpiScope, { ...growthFlags, sub: n === view.name ? view.sub : undefined }).ok; const m = moduleOf(n); return !m || canSeeModule(me, m); };
   const navItem = (name: typeof view.name, icon: string, label: string, badge?: number) => (allowed(name) ? (
     <button className={`side-item ${view.name === name ? 'active' : ''}`} onClick={() => go(name)} data-testid={`nav-${name}`}>
       <Icon name={icon} size={17} />
@@ -395,6 +398,10 @@ function Shell() {
                     ? t('「用户与权限」只有 PD / BD 可以打开。', '"Users & permissions" is for PD / BD only.')
                     : view.name === 'profile'
                       ? t('成长档案只给培训名单里的人、带教人和 PD / BD。', 'Growth profiles are for people on the training list, their mentors and PD / BD.')
+                      : view.name === 'teamtrain'
+                        ? t('团队培训规划只有 PD / BD 可以打开。你被排进了哪一场,在「我的成长」的「团队培训」那一块看。', 'Team training is for PD / BD only. The sessions planned for you are in the Team training block of My growth.')
+                      : view.name === 'training'
+                        ? t('这一页(情境卡库、模块库、评估与补训)只有 PD / BD 可以打开。你自己的模块、补训在「我的成长」里;带的人在「我带的人」里。', 'This page (card library, module library, assessment & remedial) is for PD / BD only. Your own modules and remedial items are in My growth; your mentees are under My mentees.')
                       : growth
                         ? t('KPI 看板只有 PD / BD 可以打开。', 'The KPI board is for PD / BD only.')
                         : t('你的角色看不到这个模块（权限表由 PD / BD 设置）。', 'Your role can’t see this module (PD / BD set the permission table).')}
