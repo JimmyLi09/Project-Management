@@ -21,6 +21,7 @@ import { readDirs } from './eng106';
 import type Database from 'better-sqlite3';
 import { fromTags098 } from './kpi098store';
 import { teamFor } from './teamTrain';
+import { pickFlag } from './picks108';
 import { bad, deny, locked } from './trainErr';
 import { INDEPENDENT, bizLabel, stageNo, type PersonView, type TrainConfig } from '@/lib/train';
 import { localDay } from '@/lib/localDate';
@@ -115,7 +116,8 @@ export function planSrc(d: Db, cfg: TrainConfig, v: PersonView, extras: SrcExtra
     stages: v.eng ? engSrcStages(v.eng, readDirs(d)) : v.stages.map((st) => ({ key: st.key, track: st.track, sid: st.sid, status: st.status, zh: lab(st.sid, st.def.zh, st.def.en, st.track, 'zh'), en: lab(st.sid, st.def.zh, st.def.en, st.track, 'en') })),
     ...(v.line === 'eng' ? { exitName: E_EXIT_NAME } : {}),
     mods: (v.exit?.mods || []).map((m) => ({ id: m.id, zh: m.zh, en: m.en, on: m.on, required: m.required, passed: m.state === 'passed', off: m.off })),
-    skills: skillStates(d, cfg, v.user, v.levels),
+    /* REQ-108:技能模块是 PM 的内容 —— 工程师线上的人,PD 勾了「技能模块」才可以排进计划;没勾时只留他已经在名单里的、已经完成的(记录不丢) */
+    skills: skillStates(d, cfg, v.user, v.levels).filter((c) => v.line !== 'eng' || c.enrolled || c.done || pickFlag(d, 'skill')),
     extras,
     fixes,   // REQ-095:排进计划的补训项
     from: fromTags098(d, v.user),   // REQ-098:哪些模块是「来自 KPI / 来自改进项」

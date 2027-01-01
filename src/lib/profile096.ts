@@ -5,6 +5,7 @@
      季度评估结果仍然只给 PD / BD(REQ-070 原有的规则,这一条没有放宽)。
    · 晋级条件:用平台现有的晋级条件核对(lib/train.ts 的 Promo),每一条后面写「现在怎么样」。 */
 import type { PmHist } from './path107';
+import type { EngAssess } from './picks108';
 import { todos100, type N100 } from './notice100';
 import type { Reread } from './kb097';
 import type { Improve, KpiSug } from './kpi098';
@@ -145,10 +146,14 @@ export interface ProfileData {
   reread: Reread[];
   /* REQ-107:工程师线上的人在 PM 路径上留下的记录(默认收起、只读)。没有记录 / 不在工程师线上 = null */
   pmHistory?: PmHist | null;
+  /* REQ-108:工程师线上的人 —— 勾选表里「管理行为五项评分」「算进团队培训名单」开没开(这两块只有勾了才出现;以前打过的分、参加过的场次有就照常显示)。
+     不在工程师线上 = null */
+  engPicks?: { behav: boolean; team: boolean } | null;
+  engAssess?: EngAssess[] | null;   // REQ-108:工程师版的「评估记录」(PM 线的人、没选职位级别的人 = null)
 }
 
 /* ── PD 要处理的(只有 PD / BD 看到;没有的不显示) ── */
-export type TodoKey = 'place' | 'bank' | 'level' | 'mentor' | 'draft' | 'teamreq' | 'behav' | 'mcase' | 'mresult';
+export type TodoKey = 'place' | 'bank' | 'level' | 'mentor' | 'draft' | 'teamreq' | 'behav' | 'mcase' | 'mresult' | 'engplace' | 'engbank' | 'englate';
 export interface TodoIn {
   placing: string[];        // 等定级的人
   quizEmpty: number;        // 还没有题的测验
@@ -160,6 +165,11 @@ export interface TodoIn {
   behavDue: string[];       // 本季度还没打管理行为分的人
   quarter: string;          // 2026 Q4
   notice?: N100 | null;     // REQ-100:管理案例题等我打分的、等我填结果的
+  /* REQ-108:工程师的三行(没有就不显示) */
+  engPlacing?: string[];                     // 等定级的工程师
+  engBanks?: { zh: string; en: string }[];   // 工程师题库里还没有题的那几份
+  engBankAll?: number;                       // 工程师题库一共几份
+  engLate?: string[];                        // 学习期到了还没转正的工程师
 }
 export interface TodoItem { key: TodoKey; zh: string; en: string; n: number; go: { name: 'training' | 'profile' | 'teamtrain'; sub?: string } }
 const list = (a: string[], lang: 'zh' | 'en') => a.join(lang === 'zh' ? '、' : ', ');
@@ -172,6 +182,14 @@ export function pdTodos(i: TodoIn): TodoItem[] {
     zh: i.quizEmpty >= i.quizAll ? `题库还是空的(${i.quizAll} 个测验都没有题)` : `${i.quizEmpty} 个测验还没有题`,
     en: i.quizEmpty >= i.quizAll ? `The question bank is still empty (none of the ${i.quizAll} quizzes has questions)` : `${i.quizEmpty} ${i.quizEmpty > 1 ? 'quizzes have' : 'quiz has'} no questions yet`,
     go: { name: 'training', sub: 'paths' } });
+  /* REQ-108:工程师的三行 —— 等定级的、题库空的(哪几份)、学习期到了还没转正的 */
+  const ep = i.engPlacing || [], eb = i.engBanks || [], el = i.engLate || [];
+  if (ep.length) out.push({ key: 'engplace', n: ep.length, zh: `等定级的工程师:${list(ep, 'zh')}`, en: `Engineers waiting for placement: ${list(ep, 'en')}`, go: { name: 'profile', sub: ep[0] } });
+  if (eb.length) out.push({ key: 'engbank', n: eb.length,
+    zh: eb.length >= (i.engBankAll || 0) ? `工程师题库还是空的(${eb.length} 份都没有题)` : `工程师题库还是空的 ${eb.length} 份:${list(eb.map((x) => x.zh), 'zh')}`,
+    en: eb.length >= (i.engBankAll || 0) ? `The engineer question banks are still empty (none of the ${eb.length} has questions)` : `Engineer question banks still empty (${eb.length}): ${list(eb.map((x) => x.en), 'en')}`,
+    go: { name: 'training', sub: 'paths' } });
+  if (el.length) out.push({ key: 'englate', n: el.length, zh: `学习期到了还没转正的工程师:${list(el, 'zh')}`, en: `Engineers past the end of the learning period, not yet confirmed: ${list(el, 'en')}`, go: { name: 'profile', sub: el[0] } });
   if (i.noLevel.length) out.push({ key: 'level', n: i.noLevel.length, zh: `职位级别没选:${list(i.noLevel, 'zh')}`, en: `No position level: ${list(i.noLevel, 'en')}`, go: { name: 'training', sub: 'matrix' } });
   if (i.noMentor.length) out.push({ key: 'mentor', n: i.noMentor.length, zh: `没有带教人:${list(i.noMentor, 'zh')}`, en: `No mentor: ${list(i.noMentor, 'en')}`, go: { name: 'training', sub: 'matrix' } });
   if (i.drafts.length) out.push({ key: 'draft', n: i.drafts.length, zh: `个人计划等定稿:${list(i.drafts, 'zh')}`, en: `Personal plans to finalise: ${list(i.drafts, 'en')}`, go: { name: 'profile', sub: i.drafts[0] } });

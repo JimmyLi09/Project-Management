@@ -100,7 +100,7 @@ export interface Ctx091 {
   canReview: (who: string) => boolean;       // PD / BD,或者是这个人的带教人
   inTraining: (who: string) => boolean;      // 「待我评估」里选得到的人(培训名单里、有新人期 / 带教人 / 业务路径)
   /* 这个人现在的模块状态(按最新的数据现算) */
-  viewOf: (who: string) => { id: string; on: boolean; required: boolean; off: boolean; check: string; state: string; history: unknown[]; taskState: string; task: string }[];
+  viewOf: (who: string) => { id: string; on: boolean; required: boolean; off: boolean; check: string; state: string; history: unknown[]; taskState: string; task: string; picked?: boolean; opened?: unknown }[];
 }
 export function act091(d: Db, c: Ctx091, op: string, b: Body, now: number): unknown {
   const needAdmin = () => { if (!c.me.admin) throw deny('只有 PD / BD 可以做这一步', 'Only PD / BD can do this'); };
@@ -148,6 +148,7 @@ export function act091(d: Db, c: Ctx091, op: string, b: Body, now: number): unkn
       if (!c.canReview(who)) throw deny('只能改自己带的人的模块', 'You can only change modules for people you mentor');
       const def = modOf(s(b.mod, 8));
       const v = c.viewOf(who).find((x) => x.id === def.id);
+      if (v?.picked && !v.opened) throw bad('这个模块是 PD / BD 在勾选表里开给所有工程师的，不是单独开给他的；要去掉请到「路径与评分表 › 工程师路径」页顶上的勾选表', 'This module is on for every engineer in the PM-content table, not opened for this person alone; to remove it, use the table at the top of Paths & rubrics › Engineer path');
       if (!v?.on || v.required) throw bad('这个模块不是开给他的', 'This module was not opened for this person');
       if (v.history.length || (v.task && v.taskState !== 'todo')) throw locked('已经修过了（有检查或打分记录），不能取消', 'Already started (there are check or score records) — it cannot be withdrawn');
       d.prepare('UPDATE tr_mod_open SET off_at = ?, off_by = ? WHERE user = ? AND mod = ? AND off_at IS NULL').run(now, c.me.name, who, def.id);

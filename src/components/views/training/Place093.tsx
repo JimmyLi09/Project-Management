@@ -14,6 +14,7 @@ import { ASSIST, LEVELS, TRAIN_BIZ, bizLabel } from '@/lib/train';
 import { biSplit } from '@/lib/train068';
 import type { QuizQuestion } from '@/lib/training';
 import { PLAN_WEEKS } from '@/lib/plan092';
+import { E0_EXTRA } from '@/lib/picks108';
 import {
   CASE_FULL, CASE_MAX, FIVE, FIVE_LABEL, PLACE_STEPS, PROBE_KEY, STEP_LABEL, caseTotal, prePicked, weakMods,
   type CaseCfg, type CaseDef, type CaseView, type PlaceStep, type PlaceView, type RubricRow,
@@ -195,7 +196,7 @@ export function PlaceRows({ pv, b, onData, readOnly }: { pv: PlaceView; b: Bundl
     const [txt, c] = stepText(pv, k, t);
     return (
       <div style={{ display: 'flex', gap: 10, alignItems: 'baseline', flexWrap: 'wrap' }}>
-        <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--navy900)' }}>{k === 'probe' ? t('业务摸底测验', 'Baseline quiz') : t('管理案例题', 'Management case')}</span>
+        <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--navy900)' }}>{k === 'probe' ? (pv.kind === 'eng' ? t(E0_EXTRA.probe.zh, E0_EXTRA.probe.en) : t('业务摸底测验', 'Baseline quiz')) : t('管理案例题', 'Management case')}</span>
         <span style={{ fontSize: 11.5, color: 'var(--text2)' }}>{tag}</span>
         <div style={{ flex: 1 }} />
         <span data-testid="place-my-state" style={{ fontSize: 12, color: c[1], fontWeight: 600 }}>{pv.steps[k] === 'done' ? '✓ ' : ''}{txt}</span>
@@ -429,19 +430,21 @@ function SkipBox({ user, step, run }: { user: string; step: 'probe' | 'case'; ru
   );
 }
 
-/* 一个人的详情:每一步的结果和能做的事 */
-function PlaceDetail({ pv, b, run }: { pv: PlaceView; b: Bundle; run: Run }) {
+/* 一个人的详情:每一步的结果和能做的事。
+   REQ-108:kind = 'eng' 是工程师关 E0 里 PD 勾选多出来的那两步(SOP 基础摸底测验、管理案例题)—— 只有这两段,定级结果在工程师的关 E0 里填 */
+export function PlaceDetail({ pv, b, run }: { pv: PlaceView; b: Bundle; run: Run }) {
   const { lang, t } = useLang();
   const [comment, setComment] = useState('');
   const [rescore, setRescore] = useState(false);
   const [showQ, setShowQ] = useState(false);
   const entry = pv.kind === 'entry';
+  const eng = pv.kind === 'eng';
   const open = pv.status === 'open';
   const talk = entry ? b.people.find((p) => p.user === pv.user)?.stages.find((s) => s.key === 's0')?.steps.find((s) => s.def.kind === 'task') : undefined;
   const sec: React.CSSProperties = { borderTop: '1px dashed var(--row-line)', padding: '10px 0' };
   const title = (k: PlaceStep, extra?: React.ReactNode) => (
     <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-      <b style={{ fontSize: 13, color: 'var(--navy900)' }}>{entry ? `${PLACE_STEPS.indexOf(k) + 1}. ` : ''}{STEP_LABEL[k][lang]}</b>
+      <b style={{ fontSize: 13, color: 'var(--navy900)' }}>{entry ? `${PLACE_STEPS.indexOf(k) + 1}. ` : ''}{eng && (k === 'probe' || k === 'case') ? E0_EXTRA[k][lang] : STEP_LABEL[k][lang]}</b>
       {(() => { const [txt, c] = stepText(pv, k, t); return <span className="badge" style={{ background: c[0], color: c[1] }}>{txt}</span>; })()}
       <div style={{ flex: 1 }} />{extra}
     </div>
@@ -477,7 +480,7 @@ function PlaceDetail({ pv, b, run }: { pv: PlaceView; b: Bundle; run: Run }) {
       {pv.steps.case !== 'na' && (
         <div style={sec} data-testid="place-sec" data-step="case">
           {title('case', <>
-            {open && entry && b.me.admin && ['todo', 'nocase', 'doing'].includes(pv.case.state) && <SkipBox user={pv.user} step="case" run={run} />}
+            {open && (entry || eng) && b.me.admin && ['todo', 'nocase', 'doing'].includes(pv.case.state) && <SkipBox user={pv.user} step="case" run={run} />}
             {open && pv.case.state === 'scored' && cases && <button className="btn-line sm" data-testid="case-rescore" onClick={() => setRescore(!rescore)}>{rescore ? t('取消', 'Cancel') : t('重新打分', 'Score again')}</button>}
           </>)}
           {pv.case.state === 'nocase' && <div style={{ fontSize: 12, color: '#98342b', marginTop: 4 }}>{t('题库里没有他没做过的在用案例 —— PD / BD 在下面的题库里加一个,或者跳过这一步。', 'There is no active case this person has not done — PD / BD can add one in the bank below, or skip this step.')}</div>}
@@ -511,7 +514,7 @@ function PlaceDetail({ pv, b, run }: { pv: PlaceView; b: Bundle; run: Run }) {
           })()}
         </div>
       )}
-      <div style={sec} data-testid="place-sec" data-step="place">
+      {!eng && <div style={sec} data-testid="place-sec" data-step="place">
         {title('place')}
         {open ? <PlaceForm pv={pv} b={b} run={run} /> : pv.result && (
           <div style={{ fontSize: 12.5, marginTop: 4 }} data-testid="place-result">
@@ -522,7 +525,7 @@ function PlaceDetail({ pv, b, run }: { pv: PlaceView; b: Bundle; run: Run }) {
             <div style={{ color: 'var(--text2)' }}>{pv.result.by} · {fmtDay(pv.result.at)}</div>
           </div>
         )}
-      </div>
+      </div>}
     </div>
   );
 }
@@ -636,7 +639,7 @@ export default function PlaceTab({ b, onData }: { b: Bundle; onData: (b: Bundle)
   const id = (pv: PlaceView) => `${pv.kind}:${pv.user}:${pv.review || ''}`;
   const waiting = useMemo(() => rows.filter((x) => x.kind === 'entry' && x.status === 'open'), [rows]);
   const reviews = useMemo(() => rows.filter((x) => x.kind === 'review' && x.status === 'open'), [rows]);
-  const done = useMemo(() => rows.filter((x) => x.status === 'done').sort((x, y) => (y.result?.at || 0) - (x.result?.at || 0)), [rows]);
+  const done = useMemo(() => rows.filter((x) => x.status === 'done' && x.kind !== 'eng').sort((x, y) => (y.result?.at || 0) - (x.result?.at || 0)), [rows]);
   const line = (pv: PlaceView) => (
     <div key={id(pv)} data-testid="place-row" data-user={pv.user} data-kind={pv.kind} data-status={pv.status} style={{ borderTop: '1px solid var(--row-line)' }}>
       <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', padding: '10px 18px' }}>

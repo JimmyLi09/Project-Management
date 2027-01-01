@@ -21,6 +21,9 @@ import {
   type Block, type Member, type MetricKey, type TpBriefing, type TpData, type TpFeedback, type TpPlan, type TpRequest, type TpRules,
 } from '@/lib/teamTrain';
 import { localDay } from '@/lib/localDate';
+import { isEngLevel } from '@/lib/pos085';
+import { getPositions } from './trainStore';
+import { pickFlag } from './picks108';
 import { goneNames } from '@/lib/gone088';
 import { isPdBd } from '@/lib/scope101';
 import { AUTO_BY, DOCS_MAX, MODS_MAX, docsOfMods, modLabel, type Lib099 } from '@/lib/team099';
@@ -98,9 +101,19 @@ export function loadTp(d: Db): TpData {
 const getReq = (d: Db, id: number) => { const r = d.prepare('SELECT * FROM tp_requests WHERE id = ?').get(id) as Record<string, unknown> | undefined; return r ? rowReq(r) : undefined; };
 const getPlan = (d: Db, id: number) => { const r = d.prepare('SELECT * FROM tp_plans WHERE id = ? AND deleted_at IS NULL').get(id) as Record<string, unknown> | undefined; return r ? rowPlan(r) : undefined; };
 
-/* 新加坡那一块按人:在用的 PM 账号 */
+/* 新加坡那一块按人:在用的 PM 账号。
+   REQ-108:职位级别在工程师线上的人按勾选表 ——「算进新加坡 PM 团队的团队培训名单」没勾(出厂)= 不在名单里(哪怕账号角色是 PM);
+   勾了 = 在用的工程师都在名单里(不看账号角色)。PM 线的人、没选职位级别的人照旧:看账号角色是不是 PM。以前参加过的场次记录都留着 */
 export function pmPeople(d: Db): string[] {
-  return (d.prepare("SELECT name FROM users WHERE role = 'pm' AND disabled = 0 AND deleted_at = 0 ORDER BY id").all() as { name: string }[]).map((r) => r.name);
+  /* 用户表还没有「职位级别」这一列的库(很早的版本、只建了团队培训几张表的测试库):照原来的查法 */
+  if (!d.prepare("SELECT 1 FROM pragma_table_info('users') WHERE name = 'pm_level'").get()) {
+    return (d.prepare("SELECT name FROM users WHERE role = 'pm' AND disabled = 0 AND deleted_at = 0 ORDER BY id").all() as { name: string }[]).map((r) => r.name);
+  }
+  const rows = d.prepare('SELECT name, role, pm_level FROM users WHERE disabled = 0 AND deleted_at = 0 ORDER BY id').all() as { name: string; role: string; pm_level: string | null }[];
+  if (!rows.some((r) => r.pm_level)) return rows.filter((r) => r.role === 'pm').map((r) => r.name);
+  const positions = getPositions(d);
+  const team = pickFlag(d, 'team');
+  return rows.filter((r) => (isEngLevel(positions, r.pm_level || '') ? team : r.role === 'pm')).map((r) => r.name);
 }
 export const membersOf = (rules: TpRules, block: Block, people: string[]): Member[] =>
   (block === 'sz' ? rules.groups.map((g) => ({ id: g.id, zh: g.zh, en: g.en, size: g.size })) : people.map((n) => ({ id: n, zh: n, en: n })));

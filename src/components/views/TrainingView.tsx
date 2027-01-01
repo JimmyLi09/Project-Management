@@ -71,7 +71,7 @@ export default function TrainingView() {
     /* REQ-095:评估与补训 —— 规则、补训对应表、补训一览。数字 = 等我确认的补训建议 */
     fix: [t('评估与补训', 'Assessment & remedial'), (b.fix?.pending || []).length],
     /* REQ-093:入职定级(五步)+ 在职的人做一次测评。数字 = 在等定级的人 + 进行中的测评 */
-    place: [t('入职定级', 'Placement'), (b.place?.rows || []).filter((x) => x.status === 'open').length],
+    place: [t('入职定级', 'Placement'), (b.place?.rows || []).filter((x) => x.status === 'open' && x.kind !== 'eng').length],   // REQ-108:工程师关 E0 多出来的那两步不在这个页签里(在他的关卡里)
     coach: [t('每周带教', 'Weekly coaching')],
     cards: [t('情境卡', 'Scenario cards')],
     matrix: [t('能力矩阵', 'Competency matrix')],

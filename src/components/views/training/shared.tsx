@@ -18,6 +18,7 @@ import type { KbNodes, PosTextView, SideAll } from '@/lib/ladder094';
 import type { FixBundle } from '@/lib/fix095';
 import type { N100 } from '@/lib/notice100';
 import type { EngBundle } from '@/lib/path107';
+import type { PickTable } from '@/lib/picks108';
 import { set100 } from '../../Notice100';
 import { POS_LINES, lineOfPos, type PosLine } from '@/lib/pos085';
 
@@ -110,6 +111,7 @@ export interface Bundle {
   addable: Addable[];
   /* REQ-107:工程师的成长路径(本人在路径上、带着工程师、PD / BD 才有;别的人是 null) */
   eng: EngBundle | null;
+  picks: PickTable | null;   // REQ-108:勾选表(只有 PD / BD 拿得到)
   result?: unknown;
 }
 

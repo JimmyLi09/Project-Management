@@ -131,7 +131,9 @@ export const STEP_LABEL: Record<PlaceStep, { zh: string; en: string }> = {
 export interface PlaceResult { bizs: string[]; levels: Record<string, number>; comment: string; mods: string[] | null; skills: string[] | null; weeks: number | null; plan: number | null; at: number; by: string }
 export interface PlaceView {
   user: string; mentor: string;
-  kind: 'entry' | 'review';                     // entry = 入职定级(五步);review = 在职的人做一次测评(只有案例题 + 选模块)
+  /* entry = 入职定级(五步);review = 在职的人做一次测评(只有案例题 + 选模块);
+     eng = REQ-108:工程师的关 E0 里多出来的那两步(PD 勾了「SOP 基础摸底测验」「管理案例题」才有;不进 PM 的「入职定级」名单) */
+  kind: 'entry' | 'review' | 'eng';
   review: number | null; status: 'open' | 'done' | 'cancelled';
   openedBy: string; openedAt: number | null;    // entry:入职那天;review:谁在哪天发起的
   self: Record<string, string> | null;
@@ -145,7 +147,7 @@ export interface PlaceView {
   hasPlan?: boolean;                            // 他现在有没有没结束的个人计划(有 = 保存后不另建草稿):只给带教人、PD / BD
 }
 /* 我自己还有哪几步没做(「我的待办」的提醒用):摸底测验(题库有题才算)、管理案例题(有可以抽的案例才算) */
-export function pendingMine(list: PlaceView[]): { kind: 'entry' | 'review'; steps: ('probe' | 'case')[] }[] {
+export function pendingMine(list: PlaceView[]): { kind: 'entry' | 'review' | 'eng'; steps: ('probe' | 'case')[] }[] {
   return list.filter((x) => x.status === 'open').map((x) => ({
     kind: x.kind,
     steps: [...(x.probe?.state === 'todo' ? ['probe' as const] : []), ...(x.case.state === 'todo' || x.case.state === 'doing' ? ['case' as const] : [])],

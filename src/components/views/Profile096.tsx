@@ -28,6 +28,8 @@ import { set100 } from '../Notice100';
 import { MyFix, PersonFix } from './training/Fix095';
 import { AddPersonModal } from './training/Positions085';
 import { EngRow } from './training/EngMatrix106';
+import { PickedPanel108 } from './training/Picks108';
+import type { EngAssess } from '@/lib/picks108';
 import { pmStepState, type PmHist } from '@/lib/path107';
 import { LvBadge, fmtDay, trainAct, type Bundle } from './training/shared';
 
@@ -36,6 +38,49 @@ const BAND_COLOR: Record<string, string> = { below: 'var(--danger)', in: 'var(--
 const one: React.CSSProperties = { padding: '14px 18px', fontSize: 13, color: 'var(--text2)' };
 
 /* 每一块的小标题 + 锚点(顶上「跳到」和别处带 #块 的链接用) */
+/* REQ-108 · 工程师版的「评估记录」:哪天、哪一项、结果、谁评的、评语。手机宽度下表格在自己这一块里横向滚动,页面不撑宽 */
+function EngAssessList({ list }: { list: EngAssess[] }) {
+  const { lang, t } = useLang();
+  const [all, setAll] = useState(false);
+  const SRC: Record<EngAssess['src'], [string, string, string, string]> = {
+    place: ['定级', 'Placement', '#e8eef7', '#1f3a66'], eng: ['工程师关卡', 'Engineer stage', '#e6f2ec', '#0f6a48'],
+    level: ['级别变化', 'Level change', '#fbf0dc', '#8a5a00'], pm: ['PM 内容', 'PM content', '#f0eaf8', '#7A4FB5'],
+  };
+  const TONE: Record<EngAssess['tone'], string> = { ok: '#0f6a48', bad: '#98342b', info: 'var(--text)' };
+  const cell: React.CSSProperties = { padding: '8px 12px', fontSize: 12.5, borderTop: '1px solid var(--row-line)', verticalAlign: 'top' };
+  const head: React.CSSProperties = { textAlign: 'left', padding: '8px 12px', fontSize: 11.5, fontWeight: 700, color: 'var(--text2)', whiteSpace: 'nowrap' };
+  const shown = all ? list : list.slice(0, 12);
+  return (
+    <div className="panel clip" data-testid="pf-eng-assess" data-n={list.length}>
+      {list.length === 0
+        ? <div style={{ padding: '14px 18px', fontSize: 13, color: 'var(--text2)' }} data-testid="pf-eng-assess-none">{t('还没有评估记录。工程师关卡的签核、测验、级别变化和 PD 勾选的 PM 内容的评估会记在这里。', 'No assessments yet. Engineer stage sign-offs, quizzes, level changes and assessments of the PM content ticked by PD are listed here.')}</div>
+        : (
+          <div style={{ overflowX: 'auto' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 520 }}>
+              <thead><tr><th style={head}>{t('哪天', 'Date')}</th><th style={head}>{t('哪一项', 'Item')}</th><th style={head}>{t('结果', 'Result')}</th><th style={head}>{t('谁', 'By')}</th></tr></thead>
+              <tbody>
+                {shown.map((x, i) => (
+                  <tr key={i} data-testid="pf-eng-assess-row" data-src={x.src} data-tone={x.tone} data-off={x.off ? '1' : '0'}>
+                    <td style={{ ...cell, whiteSpace: 'nowrap' }}>{new Date(x.at).toLocaleDateString()}</td>
+                    <td style={cell}>
+                      <span className="badge" style={{ background: SRC[x.src][2], color: SRC[x.src][3], marginRight: 6 }}>{lang === 'zh' ? SRC[x.src][0] : SRC[x.src][1]}</span>
+                      {lang === 'zh' ? x.zh : x.en || x.zh}
+                      {x.off && <span className="badge" style={{ background: '#f1efea', color: '#5b564c', marginLeft: 6 }} data-testid="pf-eng-assess-off">{t('现在没勾选', 'Not ticked now')}</span>}
+                      {x.note && <div style={{ fontSize: 12, color: 'var(--text2)', marginTop: 2 }}>{x.note}</div>}
+                    </td>
+                    <td style={{ ...cell, color: TONE[x.tone], fontWeight: 600 }}>{lang === 'zh' ? x.resZh : x.resEn || x.resZh}</td>
+                    <td style={{ ...cell, whiteSpace: 'nowrap' }}>{x.by || '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      {list.length > 12 && <div style={{ padding: '8px 18px', borderTop: '1px solid var(--row-line)' }}><button type="button" className="btn-line sm" data-testid="pf-eng-assess-more" onClick={() => setAll(!all)}>{all ? t('只看最近 12 条', 'Show the latest 12') : t(`看全部 ${list.length} 条`, `Show all ${list.length}`)}</button></div>}
+    </div>
+  );
+}
+
 function Block({ id, title, hint, children }: { id: string; title: string; hint?: string; children: React.ReactNode }) {
   return (
     <section id={`pf-${id}`} data-testid={`pf-block-${id}`} style={{ display: 'flex', flexDirection: 'column', gap: 10, scrollMarginTop: 12 }}>
@@ -149,7 +194,8 @@ export default function ProfileView() {
   /* 带 #块 进来:数据到了以后滚到那一块 */
   useEffect(() => {
     if (!block || !p || !b) return;
-    const el = document.getElementById(`pf-${block}`);
+    /* REQ-108:工程师关 E0 里的管理案例题在「关卡」那一块里打分 —— 从提醒点过来(#score)就滚到关卡 */
+    const el = document.getElementById(`pf-${block}`) || (block === SCORE_HASH && p.ladder.side === 'eng' ? document.getElementById('pf-stages') : null);
     if (el) el.scrollIntoView({ block: 'start' });
   }, [block, p?.user, !!b]);   // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -205,6 +251,11 @@ export default function ProfileView() {
       behavDue: (b.fix?.behav.due || []).map((x) => x.user),
       quarter: quarter.replace('-', ' '),
       notice: b.notice100,   // REQ-100
+      /* REQ-108:工程师相关的 —— 等定级的工程师、工程师题库是空的(哪几份)、学习期到了还没转正的工程师 */
+      engPlacing: (b.eng?.queue || []).filter((q) => q.kind === 'place').map((q) => q.user),
+      engBanks: (b.eng?.banks || []).filter((x) => !x.off && x.n === 0).map((x) => ({ zh: x.zh, en: x.en })),
+      engBankAll: (b.eng?.banks || []).filter((x) => !x.off).length,
+      engLate: (b.probation || []).filter((x) => x.line === 'eng').map((x) => x.user),
     });
   })() : [];
   const todoRow = todos.length > 0 && (
@@ -246,7 +297,16 @@ export default function ProfileView() {
   const hasPlace = !!entry || reviews.length > 0 || myReviews.length > 0;
   /* 没做过入职定级、只做过管理测评的在职的人:这一块叫「管理测评」 */
   const placeTitle: [string, string] = entry ? ['入职定级', 'Placement'] : ['管理测评', 'Management review'];
-  const blocks = PROFILE_BLOCKS.filter((x) => (x.id !== 'kpi' || p.kpi) && (x.id !== 'place' || hasPlace))
+  /* REQ-108 · 工程师版的档案:多一块「PD 勾选的 PM 内容」(没勾任何一项就没有);「团队培训」这一块和「管理行为」那一段,
+     勾选表里对应的项开了才显示(关着的时候,以前留下的记录还在 —— 有记录就照样显示,一条不藏) */
+  const engSide = L.side === 'eng';
+  const picked = engSide && person?.line === 'eng' ? person.picks?.rows || [] : [];
+  const showTeam = !engSide || !!p.engPicks?.team || p.team.todo.length > 0 || p.team.done.length > 0;
+  /* 管理行为:关着的时候这一段不显示(已打的分在「评估记录」的表里,标「现在没勾选」);补训是另一回事 —— 有补训就照样显示 */
+  const fixSeen = self ? !!b.fix && b.fix.mine.length > 0 : !!b.fix && (b.fix.people[user] || []).length > 0;
+  const showBehav = !engSide || !!p.engPicks?.behav || fixSeen;
+  const blocks = PROFILE_BLOCKS.filter((x) => (x.id !== 'kpi' || p.kpi) && (x.id !== 'place' || hasPlace) && (x.id !== 'team' || showTeam))
+    .flatMap((x) => (x.id === 'stages' && picked.length ? [x, { id: 'picked', zh: 'PD 勾选的 PM 内容', en: 'PM content ticked by PD' }] : [x]))
     .map((x) => (x.id === 'place' ? { ...x, zh: placeTitle[0], en: placeTitle[1] } : x))
     /* REQ-097:「提醒」块(要重读的知识库文档)—— 有才显示 */
     .concat(p.reread.length ? [{ id: 'remind', zh: '提醒', en: 'Reminders' }] : [])
@@ -435,6 +495,13 @@ export default function ProfileView() {
             : <div className="panel" style={one}>{t('没有这个人的关卡数据。', 'No stage data for this person.')}</div>}
       </Block>
 
+      {/* ── PD 勾选的 PM 内容(REQ-108:工程师线上的人;勾了的每一项和状态;没勾任何一项时没有这一块)。做和签核在上面「关卡」里 ── */}
+      {picked.length > 0 && person && (
+        <Block id="picked" title={t('PD 勾选的 PM 内容', 'PM content ticked by PD')} hint={t('勾选表对所有工程师一样;没做完不挡工程师自己的关卡和转正', 'The same for every engineer; unfinished items never block the engineer’s own stages or confirmation')}>
+          <PickedPanel108 v={person} self={self} brief onGo={() => document.getElementById('pf-stages')?.scrollIntoView({ behavior: 'smooth', block: 'start' })} />
+        </Block>
+      )}
+
       {/* ── KPI(看不了的人接口不下发,这一块就不出现) ── */}
       {k && (
         <Block id="kpi" title={`KPI · ${k.label}`} hint={t('数字和 KPI 看板是同一份', 'The same numbers as on the KPI board')}>
@@ -514,19 +581,21 @@ export default function ProfileView() {
       </Block>
 
       {/* ── 评估记录:业务级别、管理行为评分、补训 ── */}
-      <Block id="assess" title={t('评估记录', 'Assessments')} hint={t('管理行为评分和补训都不影响过关、级别、晋级条件和 KPI', 'Behaviour scores and remedial items never affect stages, levels, promotion or KPI')}>
+      <Block id="assess" title={t('评估记录', 'Assessments')} hint={engSide ? t('工程师关卡的签核、测验、级别变化;PD 勾选的 PM 内容的评估', 'Engineer stage sign-offs, quizzes and level changes; assessments of the PM content ticked by PD') : t('管理行为评分和补训都不影响过关、级别、晋级条件和 KPI', 'Behaviour scores and remedial items never affect stages, levels, promotion or KPI')}>
+        {/* REQ-108:工程师版 —— 一条 = 一次评估的结果,新的在前;取消勾选以后做过的照样列 */}
+        {engSide && p.engAssess && <EngAssessList list={p.engAssess} />}
         {/* REQ-106:工程师线的人不显示 PM 能力矩阵的级别汇总(他们的级别看上面的工程师能力矩阵) */}
         {L.side !== 'eng' && <div className="panel" style={{ padding: '10px 18px', fontSize: 13 }} data-testid="pf-levels-sum">
           <span style={{ color: 'var(--text2)' }}>{t('业务级别:', 'Service levels: ')}</span>
           {lvCount.length ? lvCount.map(([v, n], i) => <span key={v}>{i > 0 ? ' · ' : ''}<LvBadge v={v} small /> {t(`${n} 个`, `× ${n}`)}</span>) : <span style={{ color: 'var(--text2)' }}>{t('还没有到「了解」的业务。', 'No service at “Aware” yet.')}</span>}
         </div>}
-        {self
+        {showBehav && (self
           ? hasMyFix ? <MyFix b={b} /> : <div className="panel" style={one} data-testid="pf-fix-none">{t('还没有管理行为评分,也没有补训。', 'No management behaviour scores and no remedial items yet.')}</div>
-          : <PersonFix user={user} b={b} run={run} />}
+          : <PersonFix user={user} b={b} run={run} />)}
       </Block>
 
       {/* ── 团队培训 ── */}
-      <Block id="team" title={t('团队培训', 'Team training')}>
+      {showTeam && <Block id="team" title={t('团队培训', 'Team training')}>
         <div className="panel clip" data-testid="pf-team" data-expected={p.team.expected} data-attended={p.team.attended}>
           <div className="panel-head" style={{ flexWrap: 'wrap', gap: 8, justifyContent: 'flex-start' }}>
             <span className="panel-title" data-testid="pf-team-sum">{t(`${p.team.quarter.replace('-', ' ')}:该参加 ${p.team.expected} 场,参加了 ${p.team.attended} 场`, `${p.team.quarter.replace('-', ' ')}: ${p.team.attended} of ${p.team.expected} sessions attended`)}</span>
@@ -538,7 +607,7 @@ export default function ProfileView() {
           {p.team.todo.map(teamLine)}
           {p.team.done.map(teamLine)}
         </div>
-      </Block>
+      </Block>}
 
       {/* ── 提醒:要重读的知识库文档(REQ-097;没有就没有这一块) ── */}
       {p.reread.length > 0 && (

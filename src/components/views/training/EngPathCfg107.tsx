@@ -11,6 +11,7 @@ import { activeDirs, dirLabel } from '@/lib/eng106';
 import { ENG_BANK_EXAM, ENG_BANK_PLACE, eStageName, isDefaultEngPath, type EStageDef, type EngPathCfg } from '@/lib/path107';
 import { BankBackups, BankUploadButtons } from './BankUpload';
 import { DocPicker, QuizEditor } from './Paths';
+import { PickTable108 } from './Picks108';
 import { td, th, trainAct, type Bundle } from './shared';
 
 const RED = '#98342b';
@@ -60,6 +61,8 @@ export function EngPathCfg107({ b, onData }: { b: Bundle; onData: (b: Bundle) =>
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }} data-testid="eng-cfg" data-default={isDefaultEngPath(eng.cfg) ? '1' : '0'}>
+      {/* REQ-108:最上面是勾选表 ——「PM 的内容,工程师要不要做」(只有 PD / BD 拿得到数据) */}
+      <PickTable108 b={b} onData={onData} />
       <div className="panel clip">
         <div className="panel-head" style={{ flexWrap: 'wrap', gap: 8, justifyContent: 'flex-start' }}>
           <span className="panel-title">{t('工程师路径 · 关 E0 – E3、转正', 'Engineer path · Stages E0 – E3 and confirmation')}</span>

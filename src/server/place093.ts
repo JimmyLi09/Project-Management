@@ -156,6 +156,21 @@ export function placeViews(d: Db, cfg: TrainConfig, cases: CaseCfg, v: PersonVie
       ...(full ? { picks: modPicks(v.exit?.mods || [], cv.weak || [], 'entry'), hasPlan: !!openPlan(d, v.user) } : {}),
     });
   }
+  /* REQ-108:工程师线上的人 —— PD 勾了「SOP 基础摸底测验」「管理案例题」时,关 E0 里多这两步(同一份题库、同一批案例、同一套打分,PD / BD 可以跳过)。
+     kind = 'eng':不进 PM 的「入职定级」名单(那里的第 5 步是 PM 的定级结果)。工程师的定级结果填了、或者不在新人期了 = 关上 */
+  const e0 = !st0 && v.line === 'eng' ? v.picks?.e0 : null;
+  if (e0 && (e0.probe || e0.case)) {
+    const closed = !v.eng || !v.eng.live || !!v.eng.place;
+    const skips = skipsOf(d, v.user);
+    const probe = e0.probe ? probeView(d, v.user, skips.probe, getQuiz(d, probeBank(cfg)).questions.length, full) : null;
+    const cv = caseView(cases, entryAns(d, v.user), skips.case, avail, full);
+    const steps: Record<PlaceStep, Step5> = { self: 'na', probe: probeStep(probe), case: e0.case ? caseStep(cv) : 'na', talk: 'na', place: closed ? 'done' : 'todo' };
+    out.push({
+      user: v.user, mentor: v.mentor, kind: 'eng', review: null, status: closed ? 'done' : 'open', openedBy: '', openedAt: v.noviceStart,
+      self: null, steps, probe, case: cv, ...stepsReady(steps), result: null, due: null, overdueDays: 0, levels: v.levels,
+      ...(full ? { picks: [], hasPlan: !!openPlan(d, v.user) } : {}),
+    });
+  }
   const reviews = d.prepare("SELECT * FROM tr_review WHERE user = ? AND status != 'cancelled' ORDER BY (status = 'open') DESC, id DESC LIMIT 6").all(v.user) as ReviewRow[];
   for (const r of reviews) {
     const cv = caseView(cases, reviewAns(d, r.id), undefined, avail, full);
@@ -170,7 +185,7 @@ export function placeViews(d: Db, cfg: TrainConfig, cases: CaseCfg, v: PersonVie
   }
   return out;
 }
-export const entryOf = (list: PlaceView[]) => list.find((x) => x.kind === 'entry') || null;
+export const entryOf = (list: PlaceView[]) => list.find((x) => x.kind === 'entry' || x.kind === 'eng') || null;   // eng:REQ-108 工程师关 E0 里的那两步(一个人不会两种都有)
 
 /* 学员拿摸底测验的题(不带答案)。只有正在等定级、还没考过、没被跳过的人拿得到 */
 export function probeQuestions(d: Db, cfg: TrainConfig, cases: CaseCfg, v: PersonView): { questions: QuizQuestion[] } {

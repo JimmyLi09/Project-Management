@@ -123,14 +123,15 @@ export function BehavDuePanel({ b, run }: { b: Bundle; run: Run }) {
     <div className="panel clip" data-testid="behav-due">
       <div className="panel-head" style={{ flexWrap: 'wrap', gap: 8, justifyContent: 'flex-start' }}>
         <span className="panel-title">{t(`${quarterText(f.quarter)} 还没打管理行为分的人`, `No management behaviour scores yet for ${quarterText(f.quarter)}`)} ({f.behav.due.length})</span>
-        <span style={{ fontSize: 11.5, color: 'var(--text2)' }}>{t('只提醒,不卡任何东西;新人到关 3-2 才开始列', 'A reminder only — it blocks nothing; new joiners are listed from stage 3-2')}</span>
+        <span style={{ fontSize: 11.5, color: 'var(--text2)' }}>{t('只提醒,不卡任何东西;新人到关 3-2 才开始列', 'A reminder only — it blocks nothing; new joiners are listed from stage 3-2')}{f.behav.due.some((x) => x.eng) && t(';工程师从 PD 勾选这一项起列', '; engineers are listed from the day PD ticks this item')}</span>
       </div>
       {f.behav.due.length === 0 && <div style={{ padding: '14px 18px', fontSize: 12.5, color: 'var(--text2)' }} data-testid="behav-due-none">{t('现在没有该打分的人。', 'Nobody is due for scoring right now.')}</div>}
       {f.behav.due.map((x) => (
         <div key={x.user} data-testid="behav-due-row" data-user={x.user} style={{ padding: '10px 18px', borderTop: '1px solid var(--row-line)' }}>
           <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
             <b style={{ fontSize: 13.5 }}>{x.user}</b>
-            {x.novice && <span className="badge" style={{ background: '#fbf0dc', color: AMBER }}>{t('新人 · 关 3-2', 'New joiner · stage 3-2')}</span>}
+            {x.eng ? <span className="badge" data-testid="behav-due-eng" style={{ background: '#e3f1ea', color: '#0f6a48' }}>{t('工程师线', 'Engineer line')}</span>
+              : x.novice && <span className="badge" style={{ background: '#fbf0dc', color: AMBER }}>{t('新人 · 关 3-2', 'New joiner · stage 3-2')}</span>}
             {x.mentor && <span style={{ fontSize: 11.5, color: 'var(--text2)' }}>{t(`带教人 ${x.mentor}`, `mentor ${x.mentor}`)}</span>}
             <div style={{ flex: 1 }} />
             <button className="btn-line sm" data-testid="behav-due-open" onClick={() => setWho(who === x.user ? '' : x.user)}>{who === x.user ? t('收起', 'Close') : t('打分', 'Score')}</button>

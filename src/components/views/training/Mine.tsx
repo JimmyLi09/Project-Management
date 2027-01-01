@@ -8,12 +8,13 @@ import React, { useMemo, useState } from 'react';
 import { useLang } from '@/lib/i18n';
 import { useStore } from '../../store';
 import { INDEPENDENT, TRAIN_BIZ, bizColor, bizLabel, isTrainBiz, stageNo, type Course, type PersonView, type StageView, type StepView } from '@/lib/train';
-import { NoviceBoard } from './Exit068';
+import { ExitPanel, NoviceBoard } from './Exit068';
 import { MyCoach } from '../../Coach080';
 import { MyActs } from '../../Skill081';
 import { DocPeek } from './DocPeek';
 import { QuizModal } from './QuizModal';
 import { EngPath107 } from './EngPath107';
+import { E0Extra108, PickedPanel108 } from './Picks108';
 import { MyExtras } from './Extra087';
 import { PlanBlock, PlanNotice } from './Plan092';
 import { FixTag, MyFix } from './Fix095';
@@ -191,9 +192,13 @@ export function StageDetail({ v, s, b, readOnly, onData }: { v: PersonView; s: S
     <div className="panel" style={{ padding: '14px 18px' }} data-testid="stage-detail" data-key={s.key}>
       <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginBottom: 6 }}>
         <span style={{ fontSize: 15, fontWeight: 700, color: 'var(--navy900)' }}>{stageLabel(s, lang)}</span>
-        <StatusTag s={s} />
+        {/* REQ-108:工程师线的人这里只有 PD 勾选的 PM 的关 —— 状态看上面那一行(还没做 / 进行中 / 通过),这里不再写 PM 的「进行中」(解锁了就叫进行中),免得两个说法不一样 */}
+        {(v.line !== 'eng' || s.status === 'passed' || s.status === 'exempt') && <StatusTag s={s} />}
         <div style={{ flex: 1 }} />
-        <span style={{ fontSize: 12, color: 'var(--text2)' }}>{t('过关后:', 'After this stage: ')}{lang === 'zh' ? s.def.upZh : s.def.upEn || s.def.upZh}</span>
+        {/* REQ-108:工程师做 PD 勾选的关 1 —— 不解锁 PM 的关 2(那是 PM 的路径),只是记下来 */}
+        {v.line === 'eng' && s.track === 'main'
+          ? <span style={{ fontSize: 12, color: 'var(--text2)' }} data-testid="stage-picked-note">{t('PD 勾选的 PM 内容:做完记在这里,不解锁别的关', 'PM content added by PD: recorded here; it unlocks no other stage')}</span>
+          : <span style={{ fontSize: 12, color: 'var(--text2)' }}>{t('过关后:', 'After this stage: ')}{lang === 'zh' ? s.def.upZh : s.def.upEn || s.def.upZh}</span>}
       </div>
       {locked && <div style={{ fontSize: 12.5, color: 'var(--text2)', padding: '6px 0' }} data-testid="locked-note">🔒 {t('还没解锁:可以先看内容,前一关过了才能提交。', 'Locked: you can read ahead, but you can only submit once the previous stage is passed.')}</div>}
       {s.status === 'exempt' && <div style={{ fontSize: 12.5, color: '#7A4FB5', padding: '6px 0' }}>{s.exemptBy === 'placement' ? t('入职定级时已经定到这一级,这一关免修。', 'Your placement already put you at this level, so this stage is exempt.') : t('能力矩阵里已经到这一级,这一关不用再做。', 'The matrix already has you at this level, so this stage is not needed.')}</div>}
@@ -330,8 +335,12 @@ export default function MyTraining({ b, onData, legacy, inProfile }: { b: Bundle
     onData(r.data);
     return true;
   };
+  /* REQ-108:职位级别在工程师线上的人 —— 自己的那一份(PD 勾选的 PM 内容在 picks 里);关 E0 里多出来的那两步在 place.mine 里(kind = 'eng') */
+  const engMe = !v ? [...(b.profile?.more || []), ...b.people].find((x) => x.user === b.me.name && x.line === 'eng') || null : null;
+  const myE0 = engMe ? (b.place?.mine || []).find((x) => x.kind === 'eng') || null : null;
+  const hasPicked = (engMe?.picks?.rows.length || 0) > 0;
   /* REQ-091:我要修的管理模块(M0、M3、M5、M7 在新人期都要修;别的要带教人或 PD / BD 开) */
-  const myMods = <PersonMods user={b.me.name} mods={b.myMods} tasks={b.myTasks} b={b} run={run} title={t('我的管理模块', 'My management modules')} />;
+  const myMods = <PersonMods user={b.me.name} mods={b.myMods} tasks={b.myTasks} b={b} run={run} title={t('我的管理模块', 'My management modules')} eng={!!engMe} />;
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       {/* REQ-092:我的个人计划(按周,只读)放在最上面;定稿 / 被改动的提醒点「知道了」消失。PD / BD 自己没有计划就不显示 */}
@@ -371,11 +380,17 @@ export default function MyTraining({ b, onData, legacy, inProfile }: { b: Bundle
         </>
       ) : b.eng?.mine ? (
         /* REQ-107:职位级别在工程师线上的人 —— 这里是工程师的关 E0 – E3、转正,不是 PM 的关 0 – 关 4 */
-        <EngPath107 v={b.eng.mine} b={b} onData={onData} />
-      ) : (
+        <EngPath107 v={b.eng.mine} b={b} onData={onData} e0Extra={myE0 ? <E0Extra108 pv={myE0} b={b} onData={onData} self /> : null} />
+      ) : hasPicked ? null : (
         <div className="panel" style={{ padding: 26, textAlign: 'center', color: 'var(--text2)', fontSize: 13 }} data-testid="no-novice">
           {t('你现在不在新人期,也没有加开的业务路径。PD / BD 开始新人期、或带教人开下一级路径后,这里会出现你的关卡。', 'You are not in the induction and have no extra service tracks. Your stages appear here once PD / BD start your induction or your mentor opens a track.')}
         </div>
+      )}
+      {/* REQ-108:PD 另外勾选的 PM 内容(勾选表对所有工程师一样)—— PM 的关在这里点开做,评分方式和 PM 一样;没做完不挡工程师自己的关卡和转正 */}
+      {engMe && hasPicked && (
+        <PickedPanel108 v={engMe} self
+          renderStage={(s) => <StageDetail v={engMe} s={s} b={b} onData={onData} />}
+          exit={engMe.exit && engMe.picks?.rows.some((r) => r.kind === 'exit') ? <ExitPanel v={engMe} b={b} run={run} onData={onData} picked /> : undefined} />
       )}
       {/* REQ-091:不在新人期的人 —— 开给我的管理模块放在这里(新人期的人在上面原来「必修模块」的位置) */}
       {!v?.novice && myMods}

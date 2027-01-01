@@ -11,6 +11,7 @@
 import type Database from 'better-sqlite3';
 import { getConfig, getPositions, getProbation, trainUsers, viewOf, type TUser } from './trainStore';
 import { isEngLevel } from '@/lib/pos085';
+import { pickFlag } from './picks108';
 import { readSide } from './ladder094';
 import { asksFor, sideOf, type AskLine } from '@/lib/ladder094';
 import { TrainError, bad, deny } from './trainErr';
@@ -92,6 +93,7 @@ const inNovice = (d: Db, u: TUser) => { if (u.noviceStart == null) return false;
 export function coachees(d: Db, users = trainUsers(d)): Coachee[] {
   const ms = new Map(members(d).map((m) => [m.user, m]));
   const positions = getPositions(d);
+  const coachPick = pickFlag(d, 'coach');
   const out: Coachee[] = [];
   for (const u of users) {
     if (u.deleted || u.disabled) continue;
@@ -100,7 +102,7 @@ export function coachees(d: Db, users = trainUsers(d)): Coachee[] {
     if (m?.mode === 'remove') continue;
     if (!novice && m?.mode !== 'add') continue;
     /* REQ-107:每周带教记录和情境卡是给 PM 的 —— 工程师线上的新人默认不进名单(PD / BD 手动加进来的照旧;以前写的记录都留着) */
-    if (m?.mode !== 'add' && isEngLevel(positions, u.pmLevel)) continue;
+    if (m?.mode !== 'add' && !coachPick && isEngLevel(positions, u.pmLevel)) continue;   // REQ-108:PD 勾了「PM 的每周带教记录和情境卡」= 工程师线上的新人照常进名单
     /* 提醒发给谁:带教人;没有带教人的(PD / BD 手动加的),发给加他的人 */
     out.push({ name: u.name, mentor: u.mentor, position: u.position, pmLevel: u.pmLevel, noviceStart: u.noviceStart, novice, manual: !novice, coach: u.mentor || (m?.mode === 'add' ? m.by : '') });
   }
