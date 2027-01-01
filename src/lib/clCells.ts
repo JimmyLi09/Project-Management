@@ -40,12 +40,13 @@ export const cellOf = (it: ChecklistItem | ClCell): ClCell => {
   };
   if (it.highlight) c.highlight = true;
   if (it.updatedAt) c.updatedAt = it.updatedAt;
+  if ((it.infoShots || []).length) c.infoShots = [...it.infoShots!];   // REQ-103:有图片才带这一位(老数据的样子不变)
   return c;
 };
 export const blankCell = (): ClCell => ({ status: 'pending', date: '', remark: '', received: '', owner: '', shots: [], receipts: [] });
 
 /* 行上 / 格里共有的那几项内容 */
-export type ClFields = Pick<ClCell, 'status' | 'date' | 'remark' | 'received' | 'owner' | 'shots' | 'receipts' | 'highlight' | 'updatedAt'>;
+export type ClFields = Pick<ClCell, 'status' | 'date' | 'remark' | 'received' | 'owner' | 'shots' | 'infoShots' | 'receipts' | 'highlight' | 'updatedAt'>;
 
 const pkgsOf = (p: Pick<Project, 'packages'>, svc: string) => (p.packages || []).filter((x) => x.svc === svc);
 const svcOrder = (p: Pick<Project, 'packages'>) => [...new Set((p.packages || []).map((x) => x.svc))];
@@ -88,6 +89,7 @@ export function mirrorRow(it: ChecklistItem) {
   if (!it.status) it.status = 'pending';
   it.shots = [];
   it.receipts = [];
+  delete row.infoShots;   // REQ-103:Latest Info 的图片和参考图一样只在格里
 }
 
 /* 收成一条时把某一格的内容放回行上(格里没有的星标 / 更新时间也要清掉,不能留着原来第一格的) */
@@ -95,11 +97,12 @@ function applyToRow(it: ChecklistItem, c: ClCell) {
   const row = it as unknown as Record<string, unknown>;
   delete row.highlight;
   delete row.updatedAt;
+  delete row.infoShots;
   Object.assign(it, cellOf(c));
 }
 
 const hasContent = (c: ClFields) => (c.status || 'pending') !== 'pending' || !!(c.receipts || []).length || !!(c.remark || '').trim()
-  || !!(c.received || '').trim() || !!(c.owner || '').trim() || !!(c.shots || []).length;
+  || !!(c.received || '').trim() || !!(c.owner || '').trim() || !!(c.shots || []).length || !!(c.infoShots || []).length;
 
 function pushHistory(it: ChecklistItem, h: ClHistory) {
   it.history = [h, ...(it.history || [])].slice(0, 100);

@@ -9,14 +9,17 @@
    所有格子一律写成字符串:「+65 …」「- 待定」「=…」都原样是文字,不会被当成公式;
    日期也是预览上那串显示文字,不转成 Excel 日期。 */
 import type * as ExcelJSNS from 'exceljs';
+import { imgSize103, layoutImgs103 } from './grid103';
 
 type ExcelJSMod = typeof ExcelJSNS;
 
 /* 预览和 Excel 共用的一格:预览按它出 <td> 的样式,Excel 按它出字体 / 底色 / 对齐 */
 export type XStyle = { align?: 'left' | 'center' | 'right'; bold?: boolean; color?: string; fill?: string; spacing?: boolean; pre?: boolean };
 /* REQ-058:sub = 项名下面一行小号灰字(清单的 a / b 分项);sec = 组内小标题行(只有一格,横跨整行) */
-export type XCell = { v: string; span?: number; st?: XStyle; sub?: string };
-export type XRow = { key: string; cells: XCell[]; sec?: boolean };
+/* REQ-103:imgs = 这一格里的图片(dataURL;清单的 Latest Info 图片、参考图),放在文字下面;
+   XRow.fill = 整行的底色(清单:未收到且过期浅红、需修订浅橙),格子自己有底色的(状态格)用自己的 */
+export type XCell = { v: string; span?: number; st?: XStyle; sub?: string; imgs?: string[] };
+export type XRow = { key: string; cells: XCell[]; sec?: boolean; fill?: string };
 /* w:预览里 <th> 的宽度(百分比);xw:Excel 的列宽 */
 export type XHead = { v: string; w?: string; xw: number };
 /* group:有就先出一行合并的分组标题(清单的分类) */
@@ -93,6 +96,8 @@ function textHeight(text: string, chars: number): number {
 /* 页眉页脚和 PDF 一样:左上项目,左下 Audax Visuals,右下页码。& 在页眉里是控制符,要写成 &&;
    字号码「&8」后面紧跟数字会被连着读成字号(「&8005 · …」= 8005 号字),所以中间隔一个空格 */
 const hf = (s: string) => s.replace(/&/g, '&&');
+/* REQ-103:格子里的图片。Excel 里的位置按 EMU 算:1 像素 = 9525,1 磅 = 12700 */
+const IMG_H = 60, EMU_PX = 9525, EMU_PT = 12700;
 const SMALL = '&8 ';
 
 function drawSheet(wb: ExcelJSNS.Workbook, sh: XSheet, book: XBook) {
@@ -183,10 +188,18 @@ function drawSheet(wb: ExcelJSNS.Workbook, sh: XSheet, book: XBook) {
         }
         r += 1;
         let col = 1;
+        const pics: { col: number; chars: number; text: string; imgs: string[] }[] = [];
+        let textPt = 18;
         row.cells.forEach((c, i) => {
           const last = i === row.cells.length - 1;
           const span = last ? Math.max(1, N - col + 1) : (c.span || 1);
           const st = c.st || {};
+          if (row.cells.some((x) => x.imgs && x.imgs.length)) {
+            const chars = widths.slice(col - 1, col - 1 + span).reduce((a, b) => a + b, 0);
+            const text = c.sub ? `${c.v}\n${c.sub}` : c.v;
+            textPt = Math.max(textPt, textHeight(text, chars));
+            if (c.imgs && c.imgs.length) pics.push({ col, chars, text, imgs: c.imgs });
+          }
           /* REQ-058:有分项就在同一格里换行,小号灰字 */
           const val: string | ExcelJSNS.CellRichTextValue = c.sub
             ? { richText: [
@@ -196,11 +209,33 @@ function drawSheet(wb: ExcelJSNS.Workbook, sh: XSheet, book: XBook) {
             : c.v;
           put(r, col, val, {
             font: { bold: st.bold || undefined, color: st.color ? { argb: argb(st.color) } : undefined },
-            fill: st.fill, border: BOX,
+            fill: st.fill || row.fill, border: BOX,
             alignment: { vertical: 'top', wrapText: true, horizontal: st.align },
           }, span);
           col += span;
         });
+        /* REQ-103:图片放进格子里 —— 在这一格的文字下面排开(每张缩到 60 像素高),行高撑到放得下 */
+        if (pics.length) {
+          let rowPt = textPt;
+          for (const pc of pics) {
+            const cellPx = Math.max(40, Math.floor(pc.chars * 7) - 6);
+            const sizes = pc.imgs.map((d) => imgSize103(d));
+            const lay = layoutImgs103(sizes, cellPx, IMG_H, 4);
+            const topPt = pc.text.trim() ? textHeight(pc.text, pc.chars) : 3;
+            rowPt = Math.max(rowPt, topPt + lay.height * 0.75 + 5);
+            pc.imgs.forEach((d, k) => {
+              const sz = sizes[k];
+              if (!sz) return;   // 读不出格式的(webp)不放,Excel 里不会坏
+              const id = wb.addImage({ base64: d, extension: sz.ext });
+              const b = lay.boxes[k];
+              ws.addImage(id, {
+                tl: { nativeCol: pc.col - 1, nativeColOff: (3 + b.x) * EMU_PX, nativeRow: r - 1, nativeRowOff: Math.round(topPt * EMU_PT) + b.y * EMU_PX },
+                ext: { width: b.w, height: b.h }, editAs: 'oneCell',
+              } as unknown as ExcelJSNS.ImageRange);
+            });
+          }
+          ws.getRow(r).height = Math.ceil(rowPt);
+        }
       }
     });
   });

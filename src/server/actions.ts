@@ -24,6 +24,7 @@ import { isStageRow } from '@/lib/scheduleSync';
 import { localDay } from '@/lib/localDate';
 import { PM_CLOSED_MSG } from '@/lib/closeout';
 import { ACTION_MODULE, PERM_MODULES, type PermModule } from '@/lib/permTable';
+import { isStatus103, PASTE_MAX_ROWS_103, type PasteAdd103, type PasteEdit103 } from '@/lib/grid103';
 import { buildPackage, deriveStatuses, fitWindow, newId, parseISO, isoDate, totalDays } from '@/lib/project';
 import { getBuiltinTemplate, SVC, type Template } from '@/lib/templates';
 import { stagesFromTemplate } from '@/lib/calendarStages';
@@ -115,6 +116,10 @@ export type ProjectAction =
   | { type: 'resetChecklist'; scope: string }
   | { type: 'attachShot'; item: string; data: string; cell?: string }
   | { type: 'removeShot'; item: string; shotIdx?: number; cell?: string }
+  /* REQ-103:Latest Info 的图片(和参考图分开存);从 Excel 粘贴(一次交上来:改哪些格、新加哪几行) */
+  | { type: 'attachInfoShot'; item: string; data: string; cell?: string }
+  | { type: 'removeInfoShot'; item: string; idx: number; cell?: string }
+  | { type: 'pasteCl'; gi: number; svcs?: string[]; edits?: PasteEdit103[]; adds?: PasteAdd103[]; rows?: number; cols?: number }
   | { type: 'setItemSvcs'; item: string; svcs: string[] }
   | { type: 'restoreClItem'; item: string; scope?: string }
   | { type: 'setPkgField'; pkg: number; field: 'start' | 'delivery' | 'owner' | 'resourceLinks'; value: string }
@@ -371,6 +376,49 @@ function pushReceipt(p: Project, by: string, it: ChecklistItem, cell: string | u
 /* 模板里写明的范围(PD 在模板管理里设的)—— 规整分格时用 */
 const tplNamesOf = (p: Project, tplForSvc?: (svc: string) => Template) =>
   tplForSvc ? tplNamesFrom(Object.fromEntries(projectSvcs(p).map((s) => [s, tplForSvc(s)]))) : undefined;
+/* 行上改状态(REQ-042:= 改 Latest 那条;REQ-066:过了约定日期才收到记一条资料逾期)。
+   REQ-103:表格里改一格、从 Excel 粘贴都走这里,规则只有这一份 */
+function clSetStatus(p: Project, by: string, it: ChecklistItem, cell: string | undefined, value: ChecklistStatus, log: boolean) {
+  const t = cellTarget(it, cell);
+  const was = t.status;
+  const before = { status: t.status, date: t.date };
+  t.status = value;
+  syncToLatest(t, by);
+  t.updatedAt = Date.now();
+  mirrorRow(it);
+  if (log) logIt(p, by, 'cl.status', { item: cellName(p, it, cell), clFrom: was, clTo: value });
+  lateCheck(p, by, it, cell, before, t);
+}
+/* 行上改一栏文字:日期 / 备注 / 名字 / 负责人 / 收到内容 */
+function clEditField(p: Project, by: string, it: ChecklistItem, cell: string | undefined, field: string, value: unknown) {
+  if (!['date', 'remark', 'zh', 'en', 'owner', 'received'].includes(field)) throw new ValidationError('无效的栏位');
+  /* 名字是整行的;状态 / 内容 / 备注 / 负责人 / 日期是哪一格的(REQ-050) */
+  const t: Record<string, unknown> & ClFields = field === 'zh' || field === 'en' ? (it as never) : (cellTarget(it, cell) as never);
+  const was = t[field];
+  const before066 = { status: (t as unknown as ClFields).status, date: (t as unknown as ClFields).date };
+  t[field] = String(value ?? '').slice(0, field === 'remark' ? 4000 : 500);
+  /* REQ-013: filling in "received content / file name" auto-advances the
+     item to Received and stamps today's date — but only from Pending and
+     only when the field was previously empty, so a manual Status/Date
+     always wins and editing a remark never changes the status. */
+  if (field === 'received' && !String(was || '').trim() && String(value || '').trim()) {
+    if (t.status === 'pending') t.status = 'received';
+    if (!t.date) t.date = isoDate(new Date());
+  }
+  /* REQ-042: 行上直接改「收到内容 / 日期」时,把改动落到 Latest ——
+     否则行上写着已收到、展开记录却是空的,两套表示会分叉。
+     备注不在其列:清单项备注是对外的,记录备注是内部的,两者不互通。 */
+  if (field === 'received' || field === 'date') syncToLatest(t, by);
+  t.updatedAt = Date.now();
+  mirrorRow(it);
+  if (field === 'received') lateCheck(p, by, it, cell, before066, t as unknown as ClFields);   // REQ-066
+}
+/* REQ-103:Latest Info 的图片 —— 大小、格式、张数和参考图同一套限制 */
+const IMG_RE_103 = /^data:image\/(jpeg|png|webp);base64,/;
+function infoShotsOf(t: ClFields): string[] {
+  if (!Array.isArray(t.infoShots)) t.infoShots = [];
+  return t.infoShots;
+}
 function getGroup(p: Project, gi: unknown) {
   const g = typeof gi === 'number' ? clGroups(p)[gi] : undefined;
   if (!g) throw new ValidationError('无效的清单栏目');
@@ -639,15 +687,7 @@ export function applyAction(u: Identity, p: Project, a: ProjectAction, ctx: Acti
     case 'setClStatus': {
       if (!canEdit(u, p)) throw new PermissionError('无编辑权限');
       const { it } = getItem(p, a.item);
-      const t = cellTarget(it, a.cell);
-      const was = t.status;
-      const before = { status: t.status, date: t.date };
-      t.status = a.value;
-      syncToLatest(t, u.name);   // REQ-042: 行上改状态 = 改 Latest 那条
-      t.updatedAt = Date.now();
-      mirrorRow(it);
-      logIt(p, u.name, 'cl.status', { item: cellName(p, it, a.cell), clFrom: was, clTo: a.value });
-      lateCheck(p, u.name, it, a.cell, before, t);   // REQ-066
+      clSetStatus(p, u.name, it, a.cell, a.value, true);
       break;
     }
     /* ===== REQ-042: 每个信息项的多条收料记录 =====
@@ -695,27 +735,7 @@ export function applyAction(u: Identity, p: Project, a: ProjectAction, ctx: Acti
     case 'editCl': {
       if (!canEdit(u, p)) throw new PermissionError('无编辑权限');
       const { it } = getItem(p, a.item);
-      if (!['date', 'remark', 'zh', 'en', 'owner', 'received'].includes(a.field)) throw new ValidationError('无效的栏位');
-      /* 名字是整行的;状态 / 内容 / 备注 / 负责人 / 日期是哪一格的(REQ-050) */
-      const t: Record<string, unknown> & ClFields = a.field === 'zh' || a.field === 'en' ? (it as never) : (cellTarget(it, a.cell) as never);
-      const was = t[a.field];
-      const before066 = { status: (t as unknown as ClFields).status, date: (t as unknown as ClFields).date };
-      t[a.field] = String(a.value ?? '').slice(0, a.field === 'remark' ? 4000 : 500);
-      /* REQ-013: filling in "received content / file name" auto-advances the
-         item to Received and stamps today's date — but only from Pending and
-         only when the field was previously empty, so a manual Status/Date
-         always wins and editing a remark never changes the status. */
-      if (a.field === 'received' && !String(was || '').trim() && String(a.value || '').trim()) {
-        if (t.status === 'pending') t.status = 'received';
-        if (!t.date) t.date = isoDate(new Date());
-      }
-      /* REQ-042: 行上直接改「收到内容 / 日期」时,把改动落到 Latest ——
-         否则行上写着已收到、展开记录却是空的,两套表示会分叉。
-         备注不在其列:清单项备注是对外的,记录备注是内部的,两者不互通。 */
-      if (a.field === 'received' || a.field === 'date') syncToLatest(t, u.name);
-      t.updatedAt = Date.now();
-      mirrorRow(it);
-      if (a.field === 'received') lateCheck(p, u.name, it, a.cell, before066, t as unknown as ClFields);   // REQ-066
+      clEditField(p, u.name, it, a.cell, a.field, a.value);
       break;
     }
     /* REQ-028: 改项目名。权限沿用 canMeta —— PD/BD/Sales/PM 可改,viewer 只读。
@@ -929,6 +949,85 @@ export function applyAction(u: Identity, p: Project, a: ProjectAction, ctx: Acti
       t.shot = undefined;
       t.updatedAt = Date.now();
       mirrorRow(it);
+      break;
+    }
+    /* ===== REQ-103 ===== */
+    case 'attachInfoShot': {
+      if (!canEdit(u, p)) throw new PermissionError('无编辑权限 / No permission to edit');
+      if (typeof a.data !== 'string' || !IMG_RE_103.test(a.data)) throw new ValidationError('无效的图片数据 / Invalid image data');
+      if (a.data.length > 800_000) throw new ValidationError('图片过大,请压缩后上传 / The image is too large');
+      const { it } = getItem(p, a.item);
+      const t = cellTarget(it, a.cell);
+      if ((t.infoShots || []).length >= 8) throw new ValidationError('每一格最多 8 张图片 / At most 8 images per cell');
+      infoShotsOf(t).push(a.data);
+      t.updatedAt = Date.now();
+      mirrorRow(it);
+      logIt(p, u.name, 'cl.infoShot', { item: cellName(p, it, a.cell) });
+      break;
+    }
+    case 'removeInfoShot': {
+      if (!canEdit(u, p)) throw new PermissionError('无编辑权限 / No permission to edit');
+      const { it } = getItem(p, a.item);
+      const t = cellTarget(it, a.cell);
+      const list = t.infoShots || [];
+      if (typeof a.idx !== 'number' || !Number.isInteger(a.idx) || a.idx < 0 || a.idx >= list.length) throw new ValidationError('找不到这张图片(可能刚被别人删了),请刷新 / Image not found — please refresh');
+      list.splice(a.idx, 1);
+      if (!list.length) delete t.infoShots;
+      t.updatedAt = Date.now();
+      mirrorRow(it);
+      logIt(p, u.name, 'cl.infoShotRemove', { item: cellName(p, it, a.cell) });
+      break;
+    }
+    case 'pasteCl': {
+      /* 从 Excel 粘贴:页面算好「改哪些格、新加哪几行」,这里整份校验后一次写入(有一格不对就全部不写)。
+         每一格走的是和手填一样的规则;同一行里先填内容、再填状态和日期 —— 手动给的状态 / 日期优先 */
+      if (!canEdit(u, p)) throw new PermissionError('无编辑权限 / No permission to edit');
+      const edits = Array.isArray(a.edits) ? a.edits : [];
+      const adds = Array.isArray(a.adds) ? a.adds : [];
+      if (!edits.length && !adds.length) throw new ValidationError('没有要填的内容 / Nothing to paste');
+      if (edits.length > PASTE_MAX_ROWS_103 * 8 || adds.length > PASTE_MAX_ROWS_103) throw new ValidationError(`一次最多粘贴 ${PASTE_MAX_ROWS_103} 行 / At most ${PASTE_MAX_ROWS_103} rows per paste`);
+      const FIELDS = ['zh', 'en', 'status', 'received', 'date', 'remark', 'owner'];
+      const ORDER = ['zh', 'en', 'received', 'status', 'date', 'remark', 'owner'];
+      const badDate = (v: unknown) => typeof v !== 'string' || (v !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(v));
+      const checkValue = (field: string, value: unknown) => {
+        if (!FIELDS.includes(field) || typeof value !== 'string') throw new ValidationError('无效的栏位 / Invalid column');
+        if (field === 'status' && !isStatus103(value)) throw new ValidationError('无效的状态 / Invalid status');
+        if (field === 'date' && badDate(value)) throw new ValidationError('无效的日期 / Invalid date');
+        if ((field === 'zh' || field === 'en') && !value.trim()) throw new ValidationError('信息项的名字不能是空的 / The item name cannot be empty');
+      };
+      /* 先全部看一遍,再动手 */
+      const todo = edits.map((e) => {
+        if (!e || typeof e !== 'object') throw new ValidationError('无效的粘贴内容 / Invalid paste');
+        checkValue(e.field, e.value);
+        const { it } = getItem(p, e.item);
+        if (e.field !== 'zh' && e.field !== 'en') cellTarget(it, e.cell);
+        return { it, cell: typeof e.cell === 'string' && e.cell ? e.cell : undefined, field: e.field as string, value: e.value };
+      });
+      for (const x of adds) {
+        if (!x || typeof x !== 'object') throw new ValidationError('无效的粘贴内容 / Invalid paste');
+        for (const f of FIELDS) { const v = (x as Record<string, unknown>)[f]; if (v !== undefined && v !== '' ) checkValue(f, v); }
+      }
+      const g = adds.length ? getGroup(p, a.gi) : null;
+      const svcs = adds.length ? pickSvcs(p, a.svcs, projectSvcs(p)) : [];
+      todo.sort((x, y) => ORDER.indexOf(x.field) - ORDER.indexOf(y.field));
+      for (const e of todo) {
+        if (e.field === 'status') clSetStatus(p, u.name, e.it, e.cell, e.value as ChecklistStatus, false);
+        else clEditField(p, u.name, e.it, e.cell, e.field, e.value);
+      }
+      for (const x of adds) {
+        const zh = String(x.zh || '').trim().slice(0, 200), en = String(x.en || '').trim().slice(0, 200);
+        const it: ChecklistItem = { id: newId(), zh: zh || en || '新信息项', en: zh || en ? en : 'New item', status: 'pending', date: '', remark: '', owner: '', shots: [], receipts: [], svcs: [...svcs] };
+        g!.items.push(it);
+        for (const f of ORDER.slice(2)) {
+          const v = (x as Record<string, unknown>)[f];
+          if (typeof v !== 'string' || !v) continue;
+          if (f === 'status') clSetStatus(p, u.name, it, undefined, v as ChecklistStatus, false);
+          else clEditField(p, u.name, it, undefined, f, v);
+        }
+      }
+      if (adds.length) syncCells(p, { by: u.name, tplNames: tplNamesOf(p, tplForSvc) });
+      const touched = new Set([...todo.map((e) => `${e.it.id}:${e.cell || ''}`)]).size + adds.length;
+      logIt(p, u.name, 'cl.paste', { n: Number(a.rows) > 0 ? Math.min(Number(a.rows), PASTE_MAX_ROWS_103) : touched, cols: Number(a.cols) > 0 ? Math.min(Number(a.cols), 8) : 0, added: adds.length });
       break;
     }
     case 'setPkgField': {

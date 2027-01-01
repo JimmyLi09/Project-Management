@@ -136,6 +136,7 @@ export const ACTION_MODULE: Record<string, PermModule> = {
   renameGroup: 'checklist', removeGroup: 'checklist', setNoCategories: 'checklist', toggleHighlight: 'checklist', addItem: 'checklist',
   removeItem: 'checklist', moveItem: 'checklist', reorderItem: 'checklist', addGroup: 'checklist', resetChecklist: 'checklist',
   setItemSvcs: 'checklist', restoreClItem: 'checklist', attachShot: 'checklist', removeShot: 'checklist',
+  attachInfoShot: 'checklist', removeInfoShot: 'checklist', pasteCl: 'checklist',   // REQ-103
   // 项目列表(项目本身)
   renameProject: 'projects', setQuotationNo: 'projects', setClient: 'projects',
   // 项目档案 / Job Record

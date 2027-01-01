@@ -29,8 +29,9 @@ export const shortStage = (name: string) => (name.split(/[：:]/)[0] || name).tr
 const chip: React.CSSProperties = { fontSize: 11, padding: '1px 7px', borderRadius: 9, background: 'var(--hover-bg)', color: 'var(--text2)', whiteSpace: 'nowrap' };
 
 /* 行上:版本标签、未处理的标记、按钮、处理之后的跟进(客户回复 / Sales 报价) */
-export function MatBar({ p, it, c, cell, canEd, open, onToggle }: {
-  p: Project; it: ChecklistItem; c: ClFields; cell?: string; canEd: boolean; open: boolean; onToggle: () => void;
+/* REQ-103:compact = 放在清单表格的格子里 —— 版本只写 v1、v2(日期和文件名在鼠标提示里,最新日期表格里另有一栏),按钮的字短一点,一行放得下 */
+export function MatBar({ p, it, c, cell, canEd, open, onToggle, compact }: {
+  p: Project; it: ChecklistItem; c: ClFields; cell?: string; canEd: boolean; open: boolean; onToggle: () => void; compact?: boolean;
 }) {
   const { me, dispatch, setToast } = useStore();
   const { t } = useLang();
@@ -47,9 +48,9 @@ export function MatBar({ p, it, c, cell, canEd, open, onToggle }: {
       {vs.length > 0 && (
         <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }} data-testid={`mat-versions-${k}`}>
           {vs.map((v, i) => (
-            <span key={v.rc} data-testid="mat-ver" title={v.file || undefined}
+            <span key={v.rc} data-testid="mat-ver" title={compact ? [v.date, v.file].filter(Boolean).join(' · ') || undefined : v.file || undefined}
               style={i === vs.length - 1 ? { ...chip, background: 'var(--navy900)', color: '#fff' } : chip}>
-              v{v.n}{v.date ? ` · ${v.date.slice(5)}` : ''}
+              v{v.n}{v.date && !compact ? ` · ${v.date.slice(5)}` : ''}
             </span>
           ))}
         </div>
@@ -60,8 +61,9 @@ export function MatBar({ p, it, c, cell, canEd, open, onToggle }: {
         </span>
       )}
       {canMat && (pend || c.status === 'confirmed') && (
-        <button className={pend ? 'btn-navy sm' : 'btn-line sm'} data-testid={`mat-btn-${k}`} onClick={onToggle}>
-          {open ? t('收起', 'Close') : pend ? t('处理这个新版本', 'Handle this revision') : t('收到新版本', 'New revision received')}
+        <button className={pend ? 'btn-navy sm' : 'btn-line sm'} data-testid={`mat-btn-${k}`} onClick={onToggle}
+          title={compact ? (pend ? t('处理这个新版本', 'Handle this revision') : t('收到新版本', 'New revision received')) : undefined}>
+          {open ? t('收起', 'Close') : pend ? (compact ? t('处理新版本', 'Handle') : t('处理这个新版本', 'Handle this revision')) : compact ? t('新版本', 'New rev.') : t('收到新版本', 'New revision received')}
         </button>
       )}
       {last?.done?.how === 'keep' && (

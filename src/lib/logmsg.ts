@@ -239,6 +239,10 @@ export const LOG_MSG: Record<string, [string, string]> = {
   'cl.grouped': ['清单恢复分区模式', 'Checklist sections restored'],
   'cl.reset': ['恢复默认信息清单', 'Checklist reset to the default'],
   'cl.shot': ['上传资料截图:{item}', 'Reference image uploaded: {item}'],
+  /* REQ-103 */
+  'cl.infoShot': ['清单「{item}」:Latest Info 贴了一张图', 'Checklist “{item}”: image added to Latest Info'],
+  'cl.infoShotRemove': ['清单「{item}」:删掉了 Latest Info 的一张图', 'Checklist “{item}”: image removed from Latest Info'],
+  'cl.paste': ['清单:从 Excel 粘贴了 {n} 行(新加 {added} 行)', 'Checklist: pasted {n} rows from Excel ({added} new)'],
   /* REQ-044 共用信息清单 */
   'cl.svcs': ['信息项「{item}」适用服务:{svcs}', 'Checklist “{item}” now applies to: {svcs}'],
   'cl.removeItem': ['移除信息项「{item}」(可在「已移除的项」恢复)', 'Checklist item “{item}” removed (restorable)'],

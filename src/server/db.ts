@@ -35,6 +35,7 @@ import { ensure095, rename095 } from './fix095';
 import { ensure100, rename100 } from './notice100';
 import { migrate101, rename101 } from './scope101';
 import { migrate102 } from './qty102';
+import { ensure103 } from './grid103';
 import { syncLock102 } from '@/lib/qty102';
 import { ensure097, rename097 } from './kb097store';
 import { ensure098, rename098 } from './kpi098store';
@@ -1135,6 +1136,7 @@ function migrateSchema(d: Database.Database) {
   ensure097(d);   // REQ-097:kb_reads 加 2 个字段(版本、最近打开时间)、情境卡加 1 个字段(挂的文档)、提醒重读一张表。只加
   ensure098(d);   // REQ-098:建议补训点过的结果、改进项多出来的(对应模块、改善了没有)。只加 2 张表
   ensure100(d, Date.now());   // REQ-100:管理案例题「已打分」本人看过没有(只加 1 张小表)+ 记这个功能上线的时间
+  ensure103(d);   // REQ-103:信息清单表格「多显示哪几栏」的个人设置(只加 1 张小表)
   /* REQ-101:团队培训规划的负责人只能是 PD / BD —— 不是 PD / BD 的那一块改成唯一的总监 PD(没有 / 有多个 = 留空)。
      只跑一次,原值留在 meta,报告写到 data/migrations;不加表、不加字段 */
   try { migrate101(d, DATA_DIR, Date.now()); } catch (e) { console.warn('[REQ-101] 团队培训负责人的升级没做成(下次启动再试):', e); }
