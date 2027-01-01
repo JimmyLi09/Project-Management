@@ -45,6 +45,7 @@ import TeamTrainView from './views/TeamTrainView';
 import KpiView from './views/KpiView';
 import ProfileView from './views/Profile096';
 import GrowthTabs from './GrowthTabs';
+import { BellRows100, bellCount100, useNotice100 } from './Notice100';
 import { growthTabs, growthView, hasProfile, inGrowth } from '@/lib/growth090';
 import ProjectDetail from './views/ProjectDetail';
 import AvFlow, { stepOf } from './views/AvFlow';
@@ -115,6 +116,7 @@ function Shell() {
   /* force a password change when the account is flagged (first login / after reset) */
   const [mustChange, setMustChange] = useState(!!user.mustChangePassword);
   /* bell shows only the current person's overdue items (A5 scoping) */
+  const n100 = useNotice100(true);   // REQ-100:管理案例题等我打分 / 等我填结果(每分钟、切回窗口时再拿一次)
   const overdue = useMemo(() => (canSeeModule(me, 'schedule') ? allOverdue(projects.filter((p) => !isArchivedFor(p, me) && isMyProject(p, me))) : []), [projects, me]);
 
   useEffect(() => {
@@ -339,7 +341,7 @@ function Shell() {
           </button>
           <button className="icon-btn bell-btn" aria-label="Notifications" onClick={(e) => { e.stopPropagation(); setNotifOpen(!notifOpen); }}>
             <Icon name="bell" />
-            {overdue.length > 0 && <span className="dot-badge" />}
+            {(overdue.length > 0 || bellCount100(n100) > 0) && <span className="dot-badge" data-testid="bell-dot" />}
           </button>
           {canCreate(me) && (
             <button className="btn-navy" onClick={() => setShowNew(true)}>
@@ -350,7 +352,16 @@ function Shell() {
 
         {notifOpen && (
           <div className="notif-pop panel" style={{ position: 'absolute', top: 86, right: 32, width: 380, maxWidth: 'calc(100vw - 40px)', zIndex: 50, boxShadow: 'var(--shadow-lg)', overflow: 'hidden' }}>
-            <div className="panel-head" style={{ padding: '14px 18px' }}>
+            {/* REQ-100:有人交了管理案例题等我打分 / 等我填结果 —— 排在逾期项的上面;没有就不出这一段 */}
+            {bellCount100(n100) > 0 && (
+              <div data-testid="bell-training">
+                <div className="panel-head" style={{ padding: '14px 18px' }}>
+                  <span className="panel-title" style={{ fontSize: 14 }}>{t('培训 · 等我处理', 'Training · waiting on me')} <span className="tnum" style={{ color: '#8a5a08' }}>{bellCount100(n100)}</span></span>
+                </div>
+                <BellRows100 n={n100} onPick={() => setNotifOpen(false)} />
+              </div>
+            )}
+            <div className="panel-head" style={{ padding: '14px 18px', borderTop: bellCount100(n100) > 0 ? '1px solid var(--row-line)' : undefined }}>
               <span className="panel-title" style={{ fontSize: 14 }}>{t('逾期提醒', 'Overdue')} <span className="tnum" style={{ color: 'var(--danger)' }}>{overdue.length}</span></span>
             </div>
             <div style={{ maxHeight: 340, overflow: 'auto' }}>

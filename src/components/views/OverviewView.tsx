@@ -18,6 +18,7 @@ import RevQuoteList from '../RevQuoteList';
 import { MatQuoteList, RiskBoard } from '../RiskBoard';
 import MonthNumbers from '../MonthNumbers';
 import { WaitingOnMe, WaitingOnOthers } from '../MyQueue';
+import { Panel100 } from '../Notice100';
 import { OverduePanel } from '../Overdue075';
 import { staleOf, useWeekly } from '../Weekly076';
 import { stageCounts } from '@/lib/overdue075';
@@ -124,6 +125,8 @@ export default function OverviewView() {
 
       {/* REQ-074:「等我处理」只放等自己的步骤(原「需要我处理(工作流)」);PD / BD 另有「等别人 · 我可以代办」(默认收起) */}
       <WaitingOnMe />
+      {/* REQ-100:有人交了管理案例题等我打分 / 等我填结果(没有就不画) */}
+      <Panel100 />
       <WaitingOnOthers />
       {/* REQ-075:逾期未更新的阶段(替换原来点卡片弹出的「未解决风险」列表);PD / BD 按 PM / 项目分组,PM 只看自己的 */}
       <OverduePanel active={active} />

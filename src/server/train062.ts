@@ -45,6 +45,8 @@ import { lateRows, mondayOf, type PlanView } from '@/lib/plan092';
 import { OPS_093, act093, entryOf, needReady, parseExtras, placeStepName, placeViews, probeQuestions, readCases, saveEntryExtras, type PlaceExtras } from './place093';
 import { OPS_094, act094, kbNodes, readPosInfo, readSide } from './ladder094';
 import { OPS_095, act095, bundle095, onQuiz095, onRubric095, srcFixes, type Ctx095 } from './fix095';
+import { markSeen100, notices100 } from './notice100';
+import type { N100 } from '../lib/notice100';
 import { k98For, type Ctx098 } from './kpi098';
 import { identityOf } from '@/lib/permissions';
 import { posTextOf, redactSide, sideAll } from '@/lib/ladder094';
@@ -331,6 +333,8 @@ export function bundle(user: Pick<User, 'name' | 'role'>, now = Date.now()) {
     /* REQ-099:带教人做过关检查时的提示 —— 这个人参加过的、挂了这个模块的团队培训(只给我能评估的人的) */
     t99: Object.fromEntries(reviewable.map((v) => [v.user, hints099(d, v.user)] as const).filter(([, h]) => Object.keys(h).length)),
     fix: bundle095(d, ctx095(d, me, cfg, now, (n) => (n === me.name ? myView : views.find((x) => x.user === n) || view(n))), { reviewable: reviewable.map((v) => v.user), now }),   // REQ-095:管理行为评分、补训(建议 / 已加)、补训对应表
+    /* REQ-100:管理案例题的提醒 —— 等我打分的、等我填结果的、我自己被打完分还没看的。现算,不存 */
+    notice100: notices100(d, me, now, new Set(people.map((u) => u.name)), cfg),
     /* REQ-093 入职定级:
        rows   我能评估的人的五步 / 在职测评(带教人:自己带的人;PD / BD:所有人)
        mine   我自己的(没有每题对错、没有弱项对应的模块)
@@ -407,6 +411,12 @@ function studentView(d: Database.Database, name: string, now: number): PersonVie
 function stepOf(v: PersonView, key: string): StepView | undefined {
   for (const st of v.stages) { const x = [...st.steps, ...st.gate].find((y) => y.key === key); if (x) return x; }
   return undefined;
+}
+
+/* REQ-100:只要提醒那一小份(铃铛、总览用;不拼整个大包) */
+export function notices(user: Pick<User, 'name' | 'role'>, now = Date.now()): N100 {
+  const d = getDb();
+  return notices100(d, meOf(d, user), now, new Set(matrixPeople(d, trainUsers(d)).map((u) => u.name)));
 }
 
 export function act(user: Pick<User, 'name' | 'role'>, b: Body, now = Date.now()): { ok: true; result?: unknown } {
@@ -781,6 +791,10 @@ export function act(user: Pick<User, 'name' | 'role'>, b: Body, now = Date.now()
           inMatrix: (w) => matrixPeople(d, all).some((x) => x.name === w && !x.disabled && !x.deleted),
           draft: draftFor,
         }, op, b, now);
+        break;
+      }
+      if (op === 'caseSeen') {   // REQ-100:本人打开了自己的成长档案 →「已打分」那一行记成看过了。只动自己的,谁都可以调
+        result = { seen: markSeen100(d, me.name, now) };
         break;
       }
       if (OPS_094.has(op)) {   // REQ-094:每关并排的管理模块 / 1 对 1 提问 / 案例、晋级路线每级 4 段说明。只有 PD / BD;不 reconcile:只是说明文字,不改过关、级别

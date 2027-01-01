@@ -22,6 +22,9 @@ import { PersonStages } from './training/Person096';
 import { PlanBlock, PlanNotice } from './training/Plan092';
 import { ImproveRows, SugList } from './Kpi098';
 import { MyReviews, StepChips } from './training/Place093';
+import { CaseBox100, mainAction, type Open100 } from './training/Case100';
+import { RESULT_HASH, SCORE_HASH } from '@/lib/notice100';
+import { set100 } from '../Notice100';
 import { MyFix, PersonFix } from './training/Fix095';
 import { AddPersonModal } from './training/Positions085';
 import { LvBadge, fmtDay, trainAct, type Bundle } from './training/shared';
@@ -65,7 +68,7 @@ export default function ProfileView() {
     return i >= 0 ? [raw.slice(0, i), raw.slice(i + 1)] : [raw, ''];   // 「#块」不带名字 = 自己的档案里的那一块
   }, [raw, names]);
 
-  const onData = useCallback((x: Bundle) => { setTrainBiz(x?.config?.bizx); setB(x); setRev((n) => n + 1); }, [setTrainBiz]);
+  const onData = useCallback((x: Bundle) => { setTrainBiz(x?.config?.bizx); set100(x?.notice100); setB(x); setRev((n) => n + 1); }, [setTrainBiz]);
   useEffect(() => {
     let off = false;
     (async () => {
@@ -73,7 +76,7 @@ export default function ProfileView() {
       if (off) return;
       if (!r.ok) { setErr((await r.json().catch(() => ({}))).error || t('加载失败', 'Could not load')); return; }
       const x = (await r.json()) as Bundle;
-      setTrainBiz(x?.config?.bizx); setB(x);
+      setTrainBiz(x?.config?.bizx); set100(x?.notice100); setB(x);
     })();
     return () => { off = true; };
   }, [t, setTrainBiz]);
@@ -106,6 +109,10 @@ export default function ProfileView() {
     onData(r.data);
     return true;
   }, [onData, setToast]);
+
+  /* REQ-100:本人打开了自己的成长档案 →「管理案例题已打分」那一行记成看过了(我的待办里就不再出现) */
+  const unseen = p?.self && b ? (b.notice100?.scored || []).length : 0;
+  useEffect(() => { if (unseen > 0) void run({ op: 'caseSeen' }); }, [unseen, run]);
 
   if (err) return <div className="panel" style={{ padding: 30, color: 'var(--danger)' }}>{err}</div>;
   if (!b || (!p && !denied)) return <div className="panel" style={{ padding: 34, textAlign: 'center', color: 'var(--text2)', fontSize: 13 }}>{t('加载中…', 'Loading…')}</div>;
@@ -142,6 +149,7 @@ export default function ProfileView() {
       teamOpen: p?.teamOpen || 0,
       behavDue: (b.fix?.behav.due || []).map((x) => x.user),
       quarter: quarter.replace('-', ' '),
+      notice: b.notice100,   // REQ-100
     });
   })() : [];
   const todoRow = todos.length > 0 && (
@@ -175,6 +183,10 @@ export default function ProfileView() {
   const entry = (self ? b.place?.mine : b.place?.rows)?.find((x) => x.kind === 'entry' && x.user === user) || null;
   const reviews = self ? [] : (b.place?.rows || []).filter((x) => x.kind === 'review' && x.user === user);
   const myReviews = self ? (b.place?.mine || []).filter((x) => x.kind === 'review') : [];
+  /* REQ-100:从提醒点过来(网址 ?v=profile&s=<名字>#score / #result)→ 第一条对得上的那一份直接打开面板 */
+  const want: Open100 = block === SCORE_HASH ? 'score' : block === RESULT_HASH ? 'result' : '';
+  const autoPv = want && !self ? [...(entry ? [entry] : []), ...reviews].find((x) => mainAction(x) === want && (want === 'score' || x.kind === 'review')) : undefined;
+  const autoFor = (pv: { kind: string; review: number | null }): Open100 => (autoPv && autoPv.kind === pv.kind && autoPv.review === pv.review ? want : '');
   /* 「入职定级」这一块只给做过或正在做定级(或管理测评)的人,文档 2.3 第 5 项;KPI 这一块看不到就整块没有(2.4) */
   const hasPlace = !!entry || reviews.length > 0 || myReviews.length > 0;
   /* 没做过入职定级、只做过管理测评的在职的人:这一块叫「管理测评」 */
@@ -311,6 +323,8 @@ export default function ProfileView() {
         {entry ? (
           <div className="panel" style={{ padding: '12px 18px', display: 'flex', flexDirection: 'column', gap: 8 }} data-testid="pf-place" data-status={entry.status}>
             <StepChips pv={entry} />
+            {/* REQ-100:管理案例题那一步 —— 能给他打分的人在这里直接打分 / 看打分;结果回到「入职定级」那一步填 */}
+            {!self && <CaseBox100 pv={entry} b={b} run={run} auto={autoFor(entry)} onPlace={() => go({ name: 'training', sub: 'place' })} />}
             {entry.result ? (
               <div style={{ fontSize: 12.5 }} data-testid="pf-place-result">
                 <b>{t('定级结果', 'Result')}</b> · {t('主业务:', 'Main services: ')}{(entry.result.bizs || []).map((x) => bizLabel(x, lang)).join(lang === 'zh' ? '、' : ', ') || t('没选', 'none')}
@@ -335,8 +349,12 @@ export default function ProfileView() {
           <div className="panel" style={{ padding: '12px 18px', display: 'flex', flexDirection: 'column', gap: 8 }} data-testid="pf-reviews">
             <b style={{ fontSize: 12.5 }}>{t('管理测评', 'Management reviews')}</b>
             {reviews.map((pv) => (
-              <div key={pv.review} style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', fontSize: 12.5 }}>
-                <span style={{ color: 'var(--text2)' }}>{t(`${pv.openedBy} 在 ${fmtDay(pv.openedAt)} 发起`, `Started by ${pv.openedBy} on ${fmtDay(pv.openedAt)}`)}</span><StepChips pv={pv} />
+              <div key={pv.review} data-testid="pf-review" data-review={pv.review ?? ''} data-status={pv.status} style={{ display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0 }}>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', fontSize: 12.5 }}>
+                  <span style={{ color: 'var(--text2)' }}>{t(`${pv.openedBy} 在 ${fmtDay(pv.openedAt)} 发起`, `Started by ${pv.openedBy} on ${fmtDay(pv.openedAt)}`)}</span><StepChips pv={pv} />
+                </div>
+                {/* REQ-100:打分 / 填结果 / 看打分 —— 就在这一页 */}
+                <CaseBox100 pv={pv} b={b} run={run} auto={autoFor(pv)} onPlace={() => go({ name: 'training', sub: 'place' })} />
               </div>
             ))}
           </div>
