@@ -259,8 +259,10 @@ export default function ProfileView() {
 
       {/* ── 晋级路线 ── */}
       <Block id="ladder" title={t('晋级路线', 'Career ladder')} hint={t('系统只列条件满足没有,不自动晋级;级别由 PD / BD 设', 'The system only shows whether each condition is met; levels are set by PD / BD')}>
-        <div className="panel" style={{ padding: '14px 18px', display: 'flex', flexDirection: 'column', gap: 12 }} data-testid="pf-ladder" data-state={L.state}>
+        <div className="panel" style={{ padding: '14px 18px', display: 'flex', flexDirection: 'column', gap: 12 }} data-testid="pf-ladder" data-state={L.state} data-side={L.side}>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+            {/* REQ-105:每个人只看到自己那条线 */}
+            <span className="badge" data-testid="pf-line" data-side={L.side} style={{ background: L.side === 'eng' ? '#e6f2ec' : '#e7effa', color: L.side === 'eng' ? '#0f6a48' : '#2c5aa0', fontSize: 11, marginRight: 4 }}>{L.side === 'eng' ? t('工程师线', 'Engineer line') : t('PM 线', 'PM line')}</span>
             {L.steps.filter((s) => s.line).map((s, i) => (
               <React.Fragment key={s.key}>
                 {i > 0 && <span style={{ color: GREY }}>→</span>}
@@ -285,6 +287,7 @@ export default function ProfileView() {
               {L.decideZh && <div><div style={{ color: 'var(--text2)', marginBottom: 2 }}>{t('能自己决定什么', 'What they can decide alone')}</div><div style={{ whiteSpace: 'pre-wrap' }}>{lang === 'zh' ? L.decideZh : L.decideEn || L.decideZh}</div></div>}
             </div>
           )}
+          {L.side === 'eng' && <div style={{ fontSize: 12, color: 'var(--text2)' }} data-testid="pf-eng-note">{t('工程师线不进 PM 的 KPI:这一页没有 KPI 这一块;晋级条件里也没有 KPI 分数。', 'The engineer line is not part of the PM KPI: this page has no KPI section and the promotion conditions include no KPI score.')}</div>}
           {L.state === 'top' && <div style={{ fontSize: 13, color: 'var(--text2)' }} data-testid="pf-top">{t('已经是晋级路线上的最高一级。', 'Already at the top of the ladder.')}</div>}
           {L.state === 'off' && <div style={{ fontSize: 13, color: 'var(--text2)' }} data-testid="pf-off">{t('这个职位不在晋级路线上,没有晋级条件。', 'This position is not on the career ladder, so there are no promotion conditions.')}</div>}
           {L.state === 'empty' && <div style={{ fontSize: 13, color: AMBER }} data-testid="pf-empty-promo">{t(`晋到「${L.nextName}」的条件还没填(PD / BD 在「路径与评分表 · 晋级路线」里填)。`, `The conditions for moving up to “${L.nextName}” are not filled in yet (PD / BD do that under Paths & rubrics · Ladder).`)}</div>}

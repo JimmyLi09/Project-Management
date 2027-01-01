@@ -14,13 +14,22 @@ import { validateKpiRules, type KpiRules } from '@/lib/kpi';
 import { localDay } from '@/lib/localDate';
 import type { Promo, TrainConfig } from '@/lib/train';
 import {
-  canMentorBy, cleanBands, cleanPositions, isBuiltinPos, isPosKey, posName, posNext, promoStateOf, sameBands,
+  canMentorBy, cleanBands, cleanPositions, crossesLine, isBuiltinPos, isPosKey, lineLabel, posName, posNext, promoStateOf, sameBands, sideOf,
   type Band, type Position, type PromoState,
 } from '@/lib/pos085';
 
 type Db = Database.Database;
 const s = (x: unknown, n = 200) => String(x ?? '').trim().slice(0, n);
 const asBad = (e: unknown) => new TrainError(String((e as Error).message), 400);   // lib 里的报错已经是「中文 / English」
+
+/* REQ-105:把一个人的职位级别换到另一条线上(转岗)要二次确认。没选职位级别算 PM 这边。
+   页面先问一遍,确认了才带 confirm;不带就不改(接口直接调也一样)。原来那条线上的记录都留着,换回来就又看得到 */
+export function needLineConfirm(list: Position[], who: string, from: string, to: string, confirmed: boolean) {
+  if (!crossesLine(list, from, to) || confirmed) return;
+  const a = sideOf(list, from), b = sideOf(list, to);
+  throw bad(`把 ${who} 的职位级别从${lineLabel(a, 'zh')}(${posName(list, from) || '没选'})换到${lineLabel(b, 'zh')}(${posName(list, to) || '没选'})是转岗，要二次确认`,
+    `Moving ${who} from the ${lineLabel(a, 'en')} (${posName(list, from) || 'no level'}) to the ${lineLabel(b, 'en')} (${posName(list, to) || 'no level'}) is a change of track and needs a second confirmation`);
+}
 
 export interface PositionInfo extends Position { band: Band | null; users: string[]; promo: PromoState }
 /* 「管理职位」要的:每个职位现在的区间(今天生效的 KPI 规则)、谁在用(已删除的账号不算)、晋级条件填了没有 */
@@ -48,6 +57,18 @@ export function savePositions(d: Db, by: string, body: Record<string, unknown>, 
     if (using.length) {
       throw bad(`「${p.name}」还有 ${using.length} 人在用(${using.slice(0, 8).join('、')}),不能删。先把他们的职位级别改成别的`,
         `“${p.name}” is still used by ${using.length} people (${using.slice(0, 8).join(', ')}) and cannot be deleted. Change their position level first`);
+    }
+  }
+  /* REQ-105:有人在用的职位换线 = 这些人一起转到另一条线上(工程师线的人不进 PM 的 KPI),要二次确认 */
+  if (body.confirm !== true) {
+    for (const p of list) {
+      const old = prev.find((x) => x.key === p.key);
+      if (!old || old.line === p.line) continue;
+      const using = users.filter((u) => !u.deleted && u.pmLevel === p.key).map((u) => u.name);
+      if (using.length) {
+        throw bad(`「${p.name}」还有 ${using.length} 人在用(${using.slice(0, 8).join('、')})，把它从${lineLabel(old.line, 'zh')}挪到${lineLabel(p.line, 'zh')} = 这些人一起转过去，要二次确认`,
+          `“${p.name}” is used by ${using.length} people (${using.slice(0, 8).join(', ')}); moving it from the ${lineLabel(old.line, 'en')} to the ${lineLabel(p.line, 'en')} moves them too and needs a second confirmation`);
+      }
     }
   }
   const names = Object.fromEntries(list.map((p) => [p.key, p.name]));
@@ -120,6 +141,7 @@ export function addPerson(d: Db, cfg: TrainConfig, body: Record<string, unknown>
   if (!isPosKey(positions, level)) throw bad('职位级别不对', 'Invalid position level');
   if (!mentor) throw bad('请选带教人', 'Choose a mentor');
   checkMentor(d, cfg, who, mentor, positions);
+  if (level !== u.pmLevel) needLineConfirm(positions, who, u.pmLevel, level, body.confirm === true);   // REQ-105:转岗要二次确认
   d.transaction(() => {
     if (level !== u.pmLevel) setPmLevel(d, who, level);
     setMentor(d, who, mentor);

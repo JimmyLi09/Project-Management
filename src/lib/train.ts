@@ -122,12 +122,18 @@ export interface Course {
   participants: string[];                       // 学员名单:PD / BD 每门课手动选
 }
 export interface PromoReq { bizs: string[]; level: Lv; need: number }
+/* REQ-105:工程师线的职位的晋级条件(附录 B)。没有 KPI 分数、不看 PM 的能力矩阵。
+   dirs    技术方向里至少 need 个到 level(REQ-106 的工程师能力矩阵上线前,由 PD / BD 手动确认)
+   mentees 名下带教的工程师线的人至少几个(自动算;0 = 不要求)
+   exam    要不要「技术测验通过」(REQ-107 上线前由 PD / BD 手动确认) */
+export interface PromoEng { dirs: { level: Lv; need: number }[]; mentees: number; exam: boolean }
 export interface Promo {
   id: string; from: string; to: string;   // 职位的 key(REQ-085 起不只原来的 4 个)
   matrix: PromoReq[];            // 能力矩阵条件(每条:这几个业务里至少 need 个到 level)
   mentees: number;               // 带教几名新人走完新人期
   kpi: { min: number; quarters: number } | null;   // 连续几个季度项目分值 ≥ min(REQ-063)
   manual: { id: string; zh: string; en: string }[];   // PD / BD 手动勾
+  eng?: PromoEng;                // REQ-105:只有工程师线的职位有(有这一项时 matrix 空、mentees 0、kpi 没有)
 }
 export interface TrainConfig {
   main: TStage[];                       // 关 0、关 1
@@ -492,11 +498,41 @@ export function coverageGaps(svcs: string[], owners: { name: string; role: strin
   return projectBizs(svcs).filter((b) => !owners.some((o) => isFullRole(o.role) || (o.levels[b] || 0) >= ASSIST));
 }
 
+/* REQ-105 · 工程师线出厂的晋级条件(附录 B)。只在升级时写进库里的 promo(那个职位还没有晋级条件时),之后 PD / BD 在平台上改 */
+export const ENG_PROMO_105: Omit<Promo, 'from' | 'to'>[] = [
+  { id: 'jr-engineer', matrix: [], mentees: 0, kpi: null,
+    eng: { dirs: [{ level: 3, need: 2 }], mentees: 0, exam: true },
+    manual: [{ id: 'survey2', zh: '独立完成 2 个项目的勘测 + 图纸(带教人只审不改)', en: 'Completed the site survey and drawings for 2 projects on their own (the mentor reviews but does not rework)' }] },
+  { id: 'engineer-sr', matrix: [], mentees: 0, kpi: null,
+    eng: { dirs: [{ level: 3, need: 3 }, { level: 4, need: 1 }], mentees: 1, exam: false },
+    manual: [
+      { id: 'nonstd', zh: '完成 1 个非标项目(融合 / 异形屏 / 多系统联动)', en: 'Completed 1 non-standard project (blending / irregular screen / multi-system integration)' },
+      { id: 'pdreview', zh: 'PD 评审', en: 'PD review' },
+    ] },
+];
+/* 工程师线晋级条件里每一条的文字(晋级路线页、能力矩阵页、成长档案都用这一份) */
+export const engDirText = (r: { level: number; need: number }, lang: 'zh' | 'en') => (lang === 'zh'
+  ? `技术方向里至少 ${r.need} 个「${lvName(r.level as Lv, 'zh')}」`
+  : `At least ${r.need} technical direction${r.need > 1 ? 's' : ''} at “${lvName(r.level as Lv, 'en')}”`);
+export const engMenteesText = (n: number, lang: 'zh' | 'en') => (lang === 'zh'
+  ? `带过 ${n} 名工程师线的人(名下带教的工程师线的人 ≥ ${n})`
+  : `Has mentored at least ${n} ${n > 1 ? 'people' : 'person'} on the engineer line`);
+export const engExamText = (lang: 'zh' | 'en') => (lang === 'zh' ? '技术测验通过' : 'Passed the technical test');
+
 /* ── 晋级条件清单 ── */
 export interface PromoItem { id: string; zh: string; en: string; met: boolean | null; auto: boolean }
-/* quarters:REQ-063 接上的季度项目分值(最近的在前,只算已结束的季度)。不传 = 还没接上,显示「待 KPI 接入」 */
-export function promoChecklist(p: Promo, o: { levels: Record<string, number>; menteesDone: number; manual: Record<string, boolean>; quarters?: { label: string; points: number }[] }): PromoItem[] {
+/* quarters:REQ-063 接上的季度项目分值(最近的在前,只算已结束的季度)。不传 = 还没接上,显示「待 KPI 接入」
+   REQ-105(工程师线):engMentees = 名下带教的工程师线的人数(自动);「技术方向」和「技术测验」这两条现在由 PD / BD 手动确认
+   (和 manual 存在同一个地方,key 是 d0 / d1 … 和 exam;REQ-106 / 107 上线后改成自动算)。 */
+export function promoChecklist(p: Promo, o: { levels: Record<string, number>; menteesDone: number; manual: Record<string, boolean>; quarters?: { label: string; points: number }[]; engMentees?: number }): PromoItem[] {
   const items: PromoItem[] = [];
+  if (p.eng) {
+    p.eng.dirs.forEach((r, i) => items.push({ id: `x.d${i}`, auto: false, met: !!o.manual[`d${i}`], zh: engDirText(r, 'zh'), en: engDirText(r, 'en') }));
+    if (p.eng.mentees > 0) items.push({ id: 'engMentees', auto: true, met: (o.engMentees || 0) >= p.eng.mentees, zh: engMenteesText(p.eng.mentees, 'zh'), en: engMenteesText(p.eng.mentees, 'en') });
+    for (const m of p.manual) items.push({ id: `x.${m.id}`, auto: false, met: !!o.manual[m.id], zh: m.zh, en: m.en });
+    if (p.eng.exam) items.push({ id: 'x.exam', auto: false, met: !!o.manual.exam, zh: engExamText('zh'), en: engExamText('en') });
+    return items;
+  }
   p.matrix.forEach((r, i) => {
     const names = r.bizs.map((b) => bizLabel(b, 'zh')).join(' / '), namesEn = r.bizs.map((b) => bizLabel(b, 'en')).join(' / ');
     const got = r.bizs.filter((b) => (o.levels[b] || 0) >= r.level).length;

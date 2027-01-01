@@ -8,7 +8,13 @@
      scripts\req090-snapshot.bat --like <旧.json>   导出一份,按旧那份的时间点算(「第几周」「超过几天」才比得了),然后直接和它比
      scripts\req090-snapshot.bat --compare A B      只比两份已经导出的
    建议的做法(每上线一批做一次):更新前跑一次 → 更新(scripts\update.bat)→ 再跑一次,带 --like <更新前那份>。
-   结果「完全一样」才算通过;有不一样的会一行一行列出来(谁、哪一项、之前 → 之后)。 */
+   结果「完全一样」才算通过;有不一样的会一行一行列出来(谁、哪一项、之前 → 之后)。
+
+   REQ-105(职位分两条线)起:职位级别在工程师线上的人不进 PM 的 KPI,他们的晋级条件也换成工程师线的 —— 这是预期的变化。
+   所以对比分两类列:
+     ① 工程师线的人:KPI 那一行没有了、晋级条件变了 —— 单独列出来,标「预期」,不算不一样;
+     ② 其余的(PM 线的人、没选职位级别的人的任何一项;工程师线的人的关卡、业务级别、带教人)—— 必须完全一样。
+   另外列出因此变了的汇总数(之前 → 之后):KPI 看板行数、团队质量分平均值(只算账号角色是 PM、算得出质量分的人)。 */
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -23,7 +29,9 @@ const DATA = process.env.AUDAX_DATA_DIR || path.join(process.cwd(), 'data');
 const args = process.argv.slice(2);
 const flag = (n: string) => { const i = args.indexOf(n); return i >= 0 ? args.slice(i + 1).filter((a) => !a.startsWith('--')) : null; };
 
-type Snap = { at: string; now: number; db: string; people: Record<string, unknown>; kpi: Record<string, unknown>; quarter: string };
+type Snap = { at: string; now: number; db: string; people: Record<string, unknown>; kpi: Record<string, unknown>; quarter: string;
+  eng?: string[];                    // REQ-105 起:职位级别在工程师线上的人(旧版本导出的没有这一项)
+  roles?: Record<string, string> };  // REQ-105 起:每个账号的角色(算团队平均值要用;升级不改账号角色,所以之前那份没有时用之后那份的)
 
 /* 把两份快照摊平成「路径 → 值」再比 */
 function flat(v: unknown, pre: string, out: Map<string, string>) {
@@ -44,13 +52,44 @@ function compare(a: Snap, b: Snap): string[] {
   }
   return out;
 }
+/* 团队质量分平均值:和平台「团队培训规划」顶上那个数同一个算法 —— 账号角色是 PM、算得出质量分的人,四舍五入 */
+function teamAvg(s: Snap, roles: Record<string, string>): number | null {
+  const xs = Object.entries(s.kpi).filter(([n, r]) => roles[n] === 'pm' && (r as { total: number | null }).total != null).map(([, r]) => (r as { total: number }).total);
+  return xs.length ? Math.round(xs.reduce((x, y) => x + y, 0) / xs.length) : null;
+}
 function report(a: Snap, b: Snap, an: string, bn: string): number {
-  const diff = compare(a, b);
+  const all = compare(a, b);
+  /* REQ-105:工程师线的人 —— KPI 那一行、晋级条件的变化是预期的,单独列 */
+  const eng = [...new Set([...(a.eng || []), ...(b.eng || [])])].sort();
+  const expected = (line: string) => eng.some((n) => line.startsWith(`kpi › ${n} › `) || line.startsWith(`kpi › ${n}:`) || line.startsWith(`people › ${n} › promo`));
+  const engDiff = all.filter(expected), diff = all.filter((l) => !expected(l));
   console.log(`之前:${an}(${a.at})`);
   console.log(`之后:${bn}(${b.at})`);
   if (a.now !== b.now) console.log('注意:两份不是按同一个时间点算的,「第几周」「超过几天」「本季度」可能因为日子不同而不一样。用 --like <之前那份> 重新导出再比。');
   console.log(`人数:${Object.keys(a.people).length} → ${Object.keys(b.people).length};KPI 行数:${Object.keys(a.kpi).length} → ${Object.keys(b.kpi).length}`);
-  if (!diff.length) { console.log('结果:完全一样 ✓'); return 0; }
+  if (eng.length) {
+    console.log('');
+    console.log(`① 工程师线的人(职位级别在工程师线上,${eng.length} 人:${eng.join('、')})—— 不进 PM 的 KPI、晋级条件换成工程师线的,属于预期:`);
+    for (const n of eng) {
+      const mine = engDiff.filter((l) => l.startsWith(`kpi › ${n} › `) || l.startsWith(`kpi › ${n}:`) || l.startsWith(`people › ${n} › `));
+      const had = n in a.kpi, has = n in b.kpi;
+      console.log(`  ${n}:KPI 那一行 ${had ? '有' : '没有'} → ${has ? '有' : '没有'}${had && !has ? '(从 PM 的 KPI 里消失;库里的 KPI 记录没有删)' : ''};晋级条件变了 ${mine.filter((l) => l.startsWith('people')).length} 处`);
+    }
+    if (args.includes('--verbose')) engDiff.forEach((l) => console.log(`    ${l}`));
+    else if (engDiff.length) console.log(`  (一共 ${engDiff.length} 处;加 --verbose 逐项列出)`);
+    /* 因此变了的汇总数 */
+    const roles = b.roles || a.roles || null;
+    console.log('  汇总数(之前 → 之后):');
+    console.log(`    KPI 看板行数:${Object.keys(a.kpi).length} → ${Object.keys(b.kpi).length}`);
+    if (roles) {
+      const x = teamAvg(a, roles), y = teamAvg(b, roles);
+      const gone = eng.filter((n) => roles[n] === 'pm' && n in a.kpi && !(n in b.kpi));
+      console.log(`    团队质量分平均值(账号角色是 PM、算得出质量分的人):${x ?? '—'} → ${y ?? '—'}${x === y ? '(没变)' : gone.length ? `(少算了 ${gone.join('、')})` : ''}`);
+    } else console.log('    团队质量分平均值:这两份快照里没有账号角色,算不了(用新版脚本重新导出「之后」那份)');
+    console.log('');
+    console.log('② 其余的(PM 线的人、没选职位级别的人;工程师线的人的关卡、业务级别、带教人):');
+  }
+  if (!diff.length) { console.log(eng.length ? '结果:完全一样 ✓(工程师线的人的变化见 ①,属于预期)' : '结果:完全一样 ✓'); return 0; }
   console.log(`结果:有 ${diff.length} 处不一样 ✗`);
   diff.slice(0, 400).forEach((l) => console.log(`  ${l}`));
   if (diff.length > 400) console.log(`  …… 还有 ${diff.length - 400} 处`);
@@ -109,9 +148,13 @@ async function take(now: number): Promise<Snap> {
   const kb = bundle070(d, pd, { now }) as unknown as { rows: Row[]; quarter: string };
   const kpi: Record<string, unknown> = {};
   for (const r of kb.rows) kpi[r.name] = { level: r.level, novice: r.novice, total: r.total, scores: r.scores, quarter: r.quarter, promo: r.promo, suggest: r.suggest, review: r.review?.result ?? null };
+  /* REQ-105:谁在工程师线上(只看职位级别)、每个账号的角色 */
+  const { engNames } = await import('../src/server/trainStore.ts');
+  const eng = [...engNames(d)].sort();
+  const roles = Object.fromEntries((d.prepare('SELECT name, role FROM users WHERE COALESCE(deleted_at, 0) = 0 ORDER BY id').all() as { name: string; role: string }[]).map((u) => [u.name, u.role]));
   try { d.close(); } catch { /* ignore */ }
   try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* 临时目录删不掉不要紧 */ }
-  return { at: new Date().toISOString(), now, db: src, people, kpi, quarter: kb.quarter };
+  return { at: new Date().toISOString(), now, db: src, people, kpi, quarter: kb.quarter, eng, roles };
 }
 
 async function main() {
@@ -128,7 +171,7 @@ async function main() {
   const file = path.join(outDir, `090-snapshot-${stamp}.json`);
   fs.writeFileSync(file, JSON.stringify(snap, null, 1));
   console.log(`已导出:${file}`);
-  console.log(`培训名单 ${Object.keys(snap.people).length} 人;KPI ${Object.keys(snap.kpi).length} 行(${snap.quarter})。没有改数据库。`);
+  console.log(`培训名单 ${Object.keys(snap.people).length} 人;KPI ${Object.keys(snap.kpi).length} 行(${snap.quarter});工程师线 ${snap.eng?.length || 0} 人${snap.eng?.length ? `(${snap.eng.join('、')})` : ''}。没有改数据库。`);
   if (base) { console.log(''); process.exit(report(base, snap, like!, file)); }
   console.log('更新之后再跑一次:scripts\\req090-snapshot.bat --like "<这份文件>"');
 }

@@ -13,5 +13,5 @@ export async function GET() {
   if (!isFull(identityOf(user))) return NextResponse.json({ error: '只有 PD / BD 能看 / PD / BD only' }, { status: 403 });
   const levels = Object.fromEntries(trainUsers(getDb()).filter((u) => !u.deleted).map((u) => [u.name, u.pmLevel]));
   /* REQ-085:职位清单(名字、下一级)—— 级别下拉、区间横条、区间说明表都按它来 */
-  return NextResponse.json({ levels, positions: getPositions(getDb()).map((p) => ({ key: p.key, name: p.name, next: p.next })) });
+  return NextResponse.json({ levels, positions: getPositions(getDb()).map((p) => ({ key: p.key, name: p.name, next: p.next, line: p.line })) });   // REQ-105:带上线(工程师线的人不列在 PM 的 KPI 里)
 }

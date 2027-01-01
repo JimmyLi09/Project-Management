@@ -18,11 +18,24 @@ import type { KbNodes, PosTextView, SideAll } from '@/lib/ladder094';
 import type { FixBundle } from '@/lib/fix095';
 import type { N100 } from '@/lib/notice100';
 import { set100 } from '../../Notice100';
+import { POS_LINES, lineOfPos, type PosLine } from '@/lib/pos085';
+
+/* REQ-105:选职位的下拉,按线分两组(PM 线 / 工程师线)。只有一条线有职位时不分组 */
+export function PosOptions({ positions }: { positions: { key: string; name: string; line?: unknown }[] }) {
+  const { lang } = useLang();
+  const groups = POS_LINES.map((l) => ({ l, list: positions.filter((p) => lineOfPos(p) === l.key) })).filter((g) => g.list.length);
+  if (groups.length < 2) return <>{positions.map((p) => <option key={p.key} value={p.key}>{p.name}</option>)}</>;
+  return <>{groups.map((g) => (
+    <optgroup key={g.l.key} label={lang === 'zh' ? g.l.zh : g.l.en}>
+      {g.list.map((p) => <option key={p.key} value={p.key}>{p.name}</option>)}
+    </optgroup>
+  ))}</>;
+}
 
 export interface TUserLite { name: string; role: string; pmLevel?: string; eligible: boolean }
 /* REQ-085:职位清单。key、名字谁都有;可当带教人、下一级、区间、谁在用、晋级条件填了没有只给 PD / BD(「管理职位」用) */
 export type PromoState = 'unset' | 'nonext' | 'todo' | 'ok';
-export interface PosInfo { key: string; name: string; mentor?: boolean; next?: string; builtin?: boolean; band?: { lo: number; hi: number } | null; users?: string[]; promo?: PromoState }
+export interface PosInfo { key: string; name: string; mentor?: boolean; next?: string; builtin?: boolean; band?: { lo: number; hi: number } | null; users?: string[]; promo?: PromoState; line?: PosLine }
 export interface Addable { name: string; role: string; position: string; pmLevel: string }
 export interface QueueItem { user: string; kind: string; stage: string; key: string; id?: number; title: { zh: string; en: string }; at: number; project?: string; note?: string; ready?: boolean; self?: Record<string, string> | null }
 export interface MatrixRow {

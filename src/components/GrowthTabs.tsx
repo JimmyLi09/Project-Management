@@ -15,7 +15,7 @@ export default function GrowthTabs({ active }: { active: GrowthTab | null }) {
   const { me, kpiScope, growthProfile, growthMentor, growthLegacy, setView } = useStore();
   const { lang } = useLang();
   return (
-    <div className="growth-tabs" data-testid="growth-tabs" role="tablist" aria-label={lang === 'zh' ? 'PM 成长' : 'PM Growth'}>
+    <div className="growth-tabs" data-testid="growth-tabs" role="tablist" aria-label={lang === 'zh' ? '成长与培训' : 'Growth & Training'}>
       {growthTabs(me, kpiScope, { profile: hasProfile(me, !!growthProfile), mentor: !!growthMentor, legacy: !!growthLegacy }).map((x) => (
         <button key={x.view} type="button" role="tab" aria-selected={active === x.view}
           className={`growth-tab${active === x.view ? ' active' : ''}`} data-testid={`growth-tab-${x.view}`} onClick={() => setView(x.sub ? { name: x.view, sub: x.sub } : { name: x.view })}>

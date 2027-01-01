@@ -11,9 +11,9 @@ import React, { useEffect, useState } from 'react';
 import { useLang } from '@/lib/i18n';
 import { useStore } from '../../store';
 import { LEVELS, bizLabel, bizList } from '@/lib/train';
-import { posName } from '@/lib/pos085';
+import { crossesLine, lineChangeAsk, posName, sideOf } from '@/lib/pos085';
 import { AddPersonModal, PositionsModal } from './Positions085';
-import { LvBadge, ScoreLine, card, fmtDay, sourceName, td, th, trainAct, type Bundle, type MatrixRow } from './shared';
+import { LvBadge, PosOptions, ScoreLine, card, fmtDay, sourceName, td, th, trainAct, type Bundle, type MatrixRow } from './shared';
 import { ActsPanel, cellOf, useSkill } from '../../Skill081';
 import { hasActs } from '@/lib/skill081';
 import { lvName } from '@/lib/train';
@@ -189,9 +189,15 @@ export default function Matrix({ b, onData, focus }: { b: Bundle; onData: (b: Bu
                   <td style={{ ...td, minWidth: 110 }}><b>{r.name}</b>{r.position && <div style={{ fontSize: 11, color: 'var(--text2)' }}>{t('职位:', 'Title: ')}{r.position}</div>}</td>
                   <td style={td}>
                     {admin
-                      ? <select className="in sm" style={{ width: 'auto', minWidth: 120 }} value={r.pmLevel} data-testid="pm-level" onChange={(e) => run({ op: 'setPmLevel', user: r.name, level: e.target.value })}>
+                      ? <select className="in sm" style={{ width: 'auto', minWidth: 120 }} value={r.pmLevel} data-testid="pm-level" data-side={sideOf(b.positions, r.pmLevel)}
+                          onChange={(e) => {
+                            /* REQ-105:换到另一条线 = 转岗,先问一句;接口也要 confirm 才改 */
+                            const to = e.target.value, cross = crossesLine(b.positions, r.pmLevel, to);
+                            if (cross && !window.confirm(lineChangeAsk(b.positions, r.name, r.pmLevel, to, lang))) return;
+                            run({ op: 'setPmLevel', user: r.name, level: to, ...(cross ? { confirm: true } : {}) });
+                          }}>
                           <option value="">—</option>
-                          {b.positions.map((p) => <option key={p.key} value={p.key}>{p.name}</option>)}
+                          <PosOptions positions={b.positions} />
                         </select>
                       : (posName(b.positions, r.pmLevel) || '—')}
                   </td>

@@ -215,7 +215,9 @@ test('准备:职位、带教关系、新人期;Engineer 用「添加人员」加
   for (const [who, lv] of [['JM', 'senior'], ['Skye', 'senior'], ['Rex', 'pm'], ['Alice', 'coord'], ['Kai', 'coord']] as const) assert.equal(status(() => run(PD, { op: 'setPmLevel', user: who, level: lv })), 200, who);
   for (const who of ['Alice', 'Kai']) assert.equal(status(() => run(PD, { op: 'setMentor', user: who, mentor: 'JM' })), 200, who);
   for (const who of ['Alice', 'Kai']) assert.equal(status(() => run(PD, { op: 'startNovice', user: who })), 200, who);
-  assert.equal(status(() => run(PD, { op: 'addPerson', user: 'Eva', level: 'engineer', mentor: 'Skye' })), 200, 'Eva 进名单');
+  /* REQ-105:给没选过级别的人选工程师线上的职位 = 转岗,接口要二次确认(不带 confirm → 400) */
+  assert.equal(status(() => run(PD, { op: 'addPerson', user: 'Eva', level: 'engineer', mentor: 'Skye' })), 400, '不带确认不加');
+  assert.equal(status(() => run(PD, { op: 'addPerson', user: 'Eva', level: 'engineer', mentor: 'Skye', confirm: true })), 200, 'Eva 进名单');
   for (const [biz, lv] of [['persp', 3], ['anim', 3], ['led', 4]] as const) assert.equal(status(() => run(PD, { op: 'setLevel', user: 'Rex', biz, level: lv, reason: '已在岗' })), 200);
   for (const o of ['JM', 'JM', 'Rex', 'Skye']) proj(o);
 });
@@ -301,9 +303,12 @@ test('验收 ③:基本信息 + 晋级路线 —— 当前级别标出来;每一
   const dy = prof(PD, 'Dylan');
   assert.deepEqual([dy.basic.pmLevel, dy.basic.levelName, dy.ladder.state, dy.ladder.items.length], ['', '', 'nolevel', 0]);
   assert.ok(dy.ladder.steps.every((s) => !s.cur));
-  /* Eva:Engineer 不在晋级线上 */
+  /* Eva:Engineer。REQ-105 起 Engineer 在工程师线上(Junior Engineer → Engineer → Senior Engineer),有出厂的晋级条件(附录 B,5 行);
+     以前是「不在晋级线上」(off、0 条)。她只看到工程师线,看不到 PM 线的职位 */
   const eva = prof(PD, 'Eva');
-  assert.deepEqual([eva.basic.levelName, eva.ladder.state, eva.ladder.items.length], ['Engineer', 'off', 0]);
+  assert.deepEqual([eva.basic.levelName, eva.ladder.state, eva.ladder.items.length, eva.ladder.side], ['Engineer', 'ok', 5, 'eng']);
+  assert.deepEqual(eva.ladder.steps.map((s) => [s.key, s.cur]), [['jr_engineer', false], ['engineer', true], ['sr_engineer', false]]);
+  assert.equal(rex.ladder.side, 'pm'); assert.ok(rex.ladder.steps.every((s) => !/engineer/.test(s.key)), 'PM 线的人只看到 PM 线');
   /* 能力矩阵那一行:每个业务一个级别,和矩阵页一样;7 个内置业务可以点到知识库 */
   assert.deepEqual(Object.fromEntries(rex.levels.map((l) => [l.biz, l.level])), matrix.find((r) => r.name === 'Rex')!.levels);
   assert.equal(rex.levels.length, 7);
@@ -355,8 +360,8 @@ test('验收 ④:KPI —— 数字和 KPI 看板一样;开关关着本人、带�
   assert.equal(prof(EVA).kpi, null);
   /* Eva、Dylan 这个季度没有算进来的项目 → KPI 看板上没有他们那一行;档案里是「还没有算进来的项目」(has = false),不是一行 0 分 */
   assert.ok(!board.rows.some((x) => x.name === 'Eva' || x.name === 'Dylan'));
-  const eva = prof(SKYE, 'Eva').kpi!;
-  assert.deepEqual([eva.state, eva.has, eva.total, eva.points], ['ok', false, null, 0]);
+  /* REQ-105:Eva 的职位级别在工程师线上 —— 不进 PM 的 KPI,她的档案里没有 KPI 这一块(带教人、PD 看也没有;以前是「还没有算进来的项目」) */
+  assert.equal(prof(SKYE, 'Eva').kpi, null); assert.equal(prof(PD, 'Eva').kpi, null);
   assert.equal(prof(PD, 'Dylan').kpi!.state, 'ok');
   assert.equal(prof(PD, 'Dylan').kpi!.band, 'none', '没选职位级别:没有积分区间(和看板一样)');
   assert.equal(status(() => prof(CANDY)), 403);

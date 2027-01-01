@@ -16,13 +16,13 @@ import type Database from 'better-sqlite3';
 import {
   DAY, DEFAULT_COURSES_NOTE, LEVELS, RUBRIC_KEYS, STAGE_TARGET, TRAIN_BIZ_KEYS, defaultBizStages, defaultConfig, isTrainBiz,
   personView, pmLevelFromPosition, readyToPass, rotStage, setBizNames,
-  type Assess, type Course, type KbIndex, type PersonView, type Placement, type Promo, type QuizInfo, type StageId, type StepKind,
+  type Assess, type Course, type KbIndex, type Lv, type PersonView, type Placement, type Promo, type PromoEng, type QuizInfo, type StageId, type StepKind,
   type TStage, type TStep, type TrainConfig, type TrainData,
 } from '@/lib/train';
 import { BANK_SETS, bankKeyOf, exitView, type ExamAttempt, type ExitData, type PanelScore, type ProbStatus, type Probation } from '@/lib/train068';
 import { DEFAULT_ASSESSORS, DEFAULT_EXIT, DEFAULT_MODULES, type Assessors, type Bi, type ExitCfg, type RubricX, type TModule } from '@/lib/train068cfg';
 import type { QuizQuestion } from '@/lib/training';
-import { ENGINEER, defaultPositions, normPositions, posName, posNext, type Position } from '@/lib/pos085';
+import { ENGINEER, defaultPositions, isEngLevel, normPositions, posName, posNext, type Position } from '@/lib/pos085';
 import { loadMods, readMods } from './mods091';
 import { activePlan, autoEndPlan, planSrc } from './plan092';
 import { stageDues } from '@/lib/plan092';
@@ -268,6 +268,20 @@ export function cleanPart(part: ConfigPart, v: unknown, positions: Position[] = 
         froms.add(from);
         /* to 以职位清单里的「下一级」为准。这个职位现在没有下一级(条目留着不用):to 留原来的;原来指的职位已经删了就清空 */
         const to = posNext(positions, from) || (ok.has(String(p.to)) ? String(p.to) : '');
+        /* REQ-105:工程师线的职位 —— 没有 KPI 分数、不看 PM 的能力矩阵;条件是技术方向、带过几名工程师、手动确认项、技术测验 */
+        if (isEngLevel(positions, from)) {
+          const e = (p.eng || {}) as Partial<PromoEng>;
+          return {
+            id: str(p.id, 30) || `${from}-${to}`, from, to, matrix: [], mentees: 0, kpi: null,
+            /* 手动确认项的 id 不能和「技术方向」「技术测验」那两种手动确认的记号(d0、d1…、exam)撞上 */
+            manual: (Array.isArray(p.manual) ? p.manual : []).slice(0, 10).map((m, i) => { const id = str(m?.id, 20) || `m${i}`; return { id: /^(d\d+|exam)$/.test(id) ? `m_${id}`.slice(0, 20) : id, zh: str(m?.zh, 120), en: str(m?.en, 120) }; }).filter((m) => m.zh || m.en),
+            eng: {
+              dirs: (Array.isArray(e.dirs) ? e.dirs : []).slice(0, 4).map((r) => ({ level: Math.max(1, Math.min(4, Math.round(Number(r?.level) || 3))) as Lv, need: Math.max(1, Math.min(20, Math.round(Number(r?.need) || 1))) })),
+              mentees: Math.max(0, Math.min(10, Math.round(Number(e.mentees) || 0))),
+              exam: !!e.exam,
+            },
+          } as Promo;
+        }
         return {
           id: str(p.id, 30) || `${from}-${to}`, from, to,
           matrix: (Array.isArray(p.matrix) ? p.matrix : []).slice(0, 10).map((r) => {
@@ -432,8 +446,11 @@ export function getPositions(d: Db): Position[] {
 }
 export function putPositions(d: Db, list: Position[], by: string, now: number) {
   d.prepare('INSERT INTO tr_config (key, value, updated_at, updated_by) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at, updated_by = excluded.updated_by')
-    .run(POS_KEY, JSON.stringify(list.map((p) => ({ key: p.key, name: p.name, mentor: p.mentor, next: p.next }))), now, by);
+    .run(POS_KEY, JSON.stringify(list.map((p) => ({ key: p.key, name: p.name, mentor: p.mentor, next: p.next, line: p.line }))), now, by);   // REQ-105:多存一项 line
 }
+/* REQ-105:职位级别在工程师线上的人(名字)。这些人不进 PM 的 KPI、建议补训、管理行为打分名单;没选职位级别的人不算 */
+export const engNames = (d: Db, users: { name: string; pmLevel: string }[] = trainUsers(d), positions: Position[] = getPositions(d)): Set<string> =>
+  new Set(users.filter((u) => isEngLevel(positions, u.pmLevel)).map((u) => u.name));
 export function ensure085(d: Db, now = Date.now()): boolean {
   if (d.prepare('SELECT 1 FROM tr_config WHERE key = ?').get(POS_KEY)) return false;
   putPositions(d, [...defaultPositions(), { ...ENGINEER }], '系统 System', now);

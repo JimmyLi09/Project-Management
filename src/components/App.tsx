@@ -87,12 +87,12 @@ const PAGE_META: Record<string, { title: [string, string]; sub: [string, string]
   ledstudio: { title: ['LED 方案配置', 'LED Configuration'], sub: ['LED 词条 · 公式引擎 · 箱体拼接与线路出图', 'LED fields · formula engine · cabinet layout & wiring drawing'] },
   finance: { title: ['收款看板', 'Collections'], sub: ['开票与收款全局视图 · 逾期预警 · 可导出', 'Invoicing & payment across projects · overdue alerts · exportable'] },
   users: { title: ['用户与权限', 'Users & permissions'], sub: ['账号、角色与访问权限 · 只有 PD / BD 可以修改', 'Accounts, roles and access · PD / BD only'] },
-  knowledge: { title: ['PM 成长 · 知识库', 'PM Growth · Knowledge base'], sub: ['公司制度 / SOP / 培训资料 —— 可编辑、留版本、可导入导出', 'Company policies, SOPs and training material — versioned, importable and exportable'] },
-  training: { title: ['PM 成长 · 培训', 'PM Growth · Training'], sub: ['分阶段过关 · 带教人评估 · 能力矩阵(教材来自知识库)', 'Staged induction · mentor assessments · competency matrix — material lives in the knowledge base'] },
-  teamtrain: { title: ['PM 成长 · 团队培训规划', 'PM Growth · Team training plan'], sub: ['深圳制作团队 · 新加坡 PM 团队:要求 → 计划 → 进展 → 每月反馈', 'Shenzhen production · Singapore PMs: requests → plan → progress → monthly feedback'] },
+  knowledge: { title: ['成长与培训 · 知识库', 'Growth & Training · Knowledge base'], sub: ['公司制度 / SOP / 培训资料 —— 可编辑、留版本、可导入导出', 'Company policies, SOPs and training material — versioned, importable and exportable'] },
+  training: { title: ['成长与培训 · 培训', 'Growth & Training · Training'], sub: ['分阶段过关 · 带教人评估 · 能力矩阵(教材来自知识库)', 'Staged induction · mentor assessments · competency matrix — material lives in the knowledge base'] },
+  teamtrain: { title: ['成长与培训 · 团队培训规划', 'Growth & Training · Team training plan'], sub: ['深圳制作团队 · 新加坡 PM 团队:要求 → 计划 → 进展 → 每月反馈', 'Shenzhen production · Singapore PMs: requests → plan → progress → monthly feedback'] },
   /* REQ-096:成长档案 / 我的成长(标题跟着页签的名字走) */
-  profile: { title: ['PM 成长 · 成长档案', 'PM Growth · Growth profiles'], sub: ['一个人一页:级别、关卡、KPI、个人计划、评估记录、团队培训', 'One page per person: level, stages, KPI, personal plan, assessments and team training'] },
-  kpi: { title: ['PM 成长 · KPI 看板', 'PM Growth · KPI Board'], sub: ['每月看 3 个数 · 项目分值(量)和质量分(质,5 个指标按原因算)· 可点开看每一分怎么来的', 'Three monthly numbers · project score (volume) and quality score (5 cause-based indicators) — click through to see how each score is derived'] },
+  profile: { title: ['成长与培训 · 成长档案', 'Growth & Training · Growth profiles'], sub: ['一个人一页:级别、关卡、KPI、个人计划、评估记录、团队培训', 'One page per person: level, stages, KPI, personal plan, assessments and team training'] },
+  kpi: { title: ['成长与培训 · KPI 看板', 'Growth & Training · KPI Board'], sub: ['每月看 3 个数 · 项目分值(量)和质量分(质,5 个指标按原因算)· 可点开看每一分怎么来的', 'Three monthly numbers · project score (volume) and quality score (5 cause-based indicators) — click through to see how each score is derived'] },
   rules: { title: ['规则设置', 'Rules'], sub: ['积分规则:按业务分档、可改、留版本(来源《项目积分算法》)', 'Points rules: tiers per service, editable, versioned'] },
   templates: { title: ['模板管理', 'Templates'], sub: ['编辑生产排期与信息清单模板(仅影响之后新建的项目)', 'Edit schedule & checklist templates (affects new projects only)'] },
 };
@@ -147,7 +147,7 @@ function Shell() {
   /* REQ-090:「PM 成长」里的页,标题 = PM 成长 · 页签的名字(PD / BD 的培训叫「培训管理」),副标题还是那一页原来的 */
   const growthMeta = growth && PAGE_META[growth.tab] ? (() => {
     const tab = growthTabs(me, kpiScope, growthFlags).find((x) => x.view === growth.tab);
-    return tab ? { title: [`PM 成长 · ${tab.zh}`, `PM Growth · ${tab.en}`] as [string, string], sub: PAGE_META[growth.tab].sub } : PAGE_META[growth.tab];
+    return tab ? { title: [`成长与培训 · ${tab.zh}`, `Growth & Training · ${tab.en}`] as [string, string], sub: PAGE_META[growth.tab].sub } : PAGE_META[growth.tab];
   })() : null;
   const meta = growthMeta
     || (view.name === 'avcostquote' && view.sub === 'quote' && PAGE_META.avcostquote_quote)
@@ -265,7 +265,7 @@ function Shell() {
           {/* REQ-090:知识库 / 新人培训 / 团队培训规划 / KPI 看板四项合成「PM 成长」一项,进去以后顶上一排页签(GrowthTabs) */}
           <button className={`side-item ${inGrowth(view.name) ? 'active' : ''}`} onClick={() => go('growth')} data-testid="nav-growth">
             <Icon name="book" size={17} />
-            <span className="grow">{t('PM 成长', 'PM Growth')}</span>
+            <span className="grow">{t('成长与培训', 'Growth & Training')}</span>
           </button>
           {isFull(me) && navItem('rules', 'settings', t('规则设置', 'Rules'))}
           {isFull(me) && navItem('templates', 'layers', t('模板管理', 'Templates'))}

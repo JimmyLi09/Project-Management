@@ -8,7 +8,7 @@ import { todos100, type N100 } from './notice100';
 import type { Reread } from './kb097';
 import type { Improve, KpiSug } from './kpi098';
 import type { BandState } from './kpi';
-import type { Promo } from './train';
+import { engDirText, engExamText, engMenteesText, type Promo } from './train';
 import type { QKey } from './qualityRules';
 import type { ReviewResult } from './quality';
 
@@ -39,9 +39,20 @@ export interface PromoNowIn {
   novice: boolean;
   bizName: (k: string, lang: 'zh' | 'en') => string;
   levelName: (v: number, lang: 'zh' | 'en') => string;
+  /* REQ-105 · 工程师线:名下带教的工程师线的人数 */
+  engMentees?: number;
 }
 export function promoNow(p: Promo, o: PromoNowIn): PromoNow[] {
   const out: PromoNow[] = [];
+  /* REQ-105 · 工程师线的晋级条件(没有 KPI、不看 PM 的能力矩阵)。「技术方向」「技术测验」现在由 PD / BD 手动确认 */
+  if (p.eng) {
+    const tick = (k: string) => ({ met: !!o.manual[k], nowZh: o.manual[k] ? 'PD / BD 已确认' : 'PD / BD 还没确认', nowEn: o.manual[k] ? 'confirmed by PD / BD' : 'not confirmed by PD / BD yet' });
+    p.eng.dirs.forEach((r, i) => out.push({ id: `x.d${i}`, zh: engDirText(r, 'zh'), en: engDirText(r, 'en'), ...tick(`d${i}`) }));
+    if (p.eng.mentees > 0) out.push({ id: 'engMentees', met: (o.engMentees || 0) >= p.eng.mentees, zh: engMenteesText(p.eng.mentees, 'zh'), en: engMenteesText(p.eng.mentees, 'en'), nowZh: `现在 ${o.engMentees || 0} 名`, nowEn: `now ${o.engMentees || 0}` });
+    for (const m of p.manual) out.push({ id: `x.${m.id}`, zh: m.zh, en: m.en || m.zh, ...tick(m.id) });
+    if (p.eng.exam) out.push({ id: 'x.exam', zh: engExamText('zh'), en: engExamText('en'), ...tick('exam') });
+    return out;
+  }
   p.matrix.forEach((r, i) => {
     const got = r.bizs.filter((b) => (o.levels[b] || 0) >= r.level).length;
     const all = r.need >= r.bizs.length;
@@ -109,6 +120,7 @@ export interface ProfileData {
     novice: { start: number; week: number; weeks: number; byPlan: boolean; status: string } | null;
   };
   ladder: {
+    side: 'pm' | 'eng';   // REQ-105:这个人在哪条线上(steps 只有这条线上的职位)
     steps: { key: string; name: string; cur: boolean; line: boolean; arrow: boolean }[];
     state: LadderState;
     roleZh: string; roleEn: string; decideZh: string; decideEn: string;

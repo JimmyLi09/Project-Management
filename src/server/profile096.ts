@@ -19,7 +19,7 @@ import { pointRulesFor } from './kpiRules';
 import { recentQuarterPoints } from '@/lib/kpi';
 import { localDay } from '@/lib/localDate';
 import { ladderOrder, posTextOf } from '@/lib/ladder094';
-import { posName, posNext, posOf, promoStateOf } from '@/lib/pos085';
+import { isEngLevel, posName, posNext, posOf, promoStateOf, sideOf } from '@/lib/pos085';
 import { Q_DEFS } from '@/lib/qualityRules';
 import { ALL, monthsOfQuarter, quarterOfMonth, sortPlans } from '@/lib/teamTrain';
 import { TRAIN_BIZ_KEYS, allBizKeys, bizLabel, lvName, promoFor } from '@/lib/train';
@@ -57,7 +57,9 @@ export function profileFor(d: Db, user: Pick<User, 'name' | 'role'>, who: string
   const today = localDay(new Date(now));
   const levels = levelsOf(d, target);
   const sw = getSwitches(d);
-  const seeKpi = kpiSeen(me, target, sw.pmOwn);
+  /* REQ-105:职位级别在工程师线上的人没有 PM 的 KPI —— 这一块对谁都不下发(本人、带教人、PD / BD);他以前的记录留在库里,改回 PM 线就又有了 */
+  const side = sideOf(positions, u.pmLevel);
+  const seeKpi = side !== 'eng' && kpiSeen(me, target, sw.pmOwn);
   const inNovice = noviceSet(d).has(target);
 
   /* 晋级路线:职位顺着「下一级」排;这一级的定位、能自己决定什么(REQ-094);到下一级的条件,每一条现在满足没有 */
@@ -75,6 +77,8 @@ export function profileFor(d: Db, user: Pick<User, 'name' | 'role'>, who: string
     menteesDone: users.filter((x) => x.mentor === target).filter((x) => viewOf(d, x.name, now, cfg).exit?.status === 'confirmed').length,
     manual: Object.fromEntries(Object.entries(promoChecks(d, target)).filter(([k]) => k.startsWith(`${promo.id}.`)).map(([k, x]) => [k.slice(promo.id.length + 1), x])),
     quarters: promo.kpi && seeKpi ? recentQuarterPoints(projs(), target, promo.kpi.quarters, today, pointRulesFor()).map((q) => ({ label: q.label, points: q.points })) : null,
+    /* REQ-105 · 工程师线:名下带教的工程师线的人(账号没删除的) */
+    engMentees: users.filter((x) => x.mentor === target && !x.deleted && isEngLevel(positions, x.pmLevel)).length,
     novice: inNovice,
     bizName: bizLabel, levelName: lvName,
   }) : [];
@@ -123,8 +127,9 @@ export function profileFor(d: Db, user: Pick<User, 'name' | 'role'>, who: string
       novice: view.exit && view.exit.status !== 'none' && u.noviceStart != null ? { start: u.noviceStart, week: view.exit.week, weeks: view.exit.weeks, byPlan: !!view.exit.byPlan, status: view.exit.status } : null,
     },
     ladder: {
-      steps: ladderOrder(positions).map((x) => ({ key: x.pos.key, name: x.pos.name, cur: !!pos && x.pos.key === pos.key, line: x.line, arrow: x.arrow })),
-      state,
+      /* REQ-105:只列这个人自己那条线上的职位(两条线互不相通);没选职位级别 = PM 线 */
+      steps: ladderOrder(positions.filter((p) => p.line === side)).map((x) => ({ key: x.pos.key, name: x.pos.name, cur: !!pos && x.pos.key === pos.key, line: x.line, arrow: x.arrow })),
+      side, state,
       roleZh: text?.roleZh || '', roleEn: text?.roleEn || '', decideZh: text?.decideZh || '', decideEn: text?.decideEn || '',
       nextName: pos ? posName(positions, posNext(positions, pos.key)) : '',
       items,

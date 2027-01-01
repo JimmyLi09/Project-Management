@@ -18,7 +18,7 @@ import { setJobFormatSource, type JobFormatMap } from '@/lib/jobFormat';
 import { formalProjects, isClosedApproach } from '@/lib/approach';
 import { useLang } from '@/lib/i18n';
 import { goneLabel, goneNames, isGoneKey } from '@/lib/gone088';
-import { BUILTIN_POSITIONS, posName, type PosLite } from '@/lib/pos085';
+import { BUILTIN_POSITIONS, lineOfPos, posName, type PosLite } from '@/lib/pos085';
 import { customBiz, setBizNames, type XBiz } from '@/lib/train';
 
 export interface View {
@@ -217,7 +217,7 @@ export function StoreProvider({ user, permTable: initialPerm, children }: { user
   const [pointRuleVersions, setPointRuleVersions] = useState<PointRuleVersion[]>([]);
   const [kpiRuleVersions, setKpiRuleVersions] = useState<KpiRuleVersion[]>([]);
   const [since063, setSince063] = useState('');
-  const [positions, setPositions] = useState<PosLite[]>(() => BUILTIN_POSITIONS.map((p) => ({ key: p.key, name: p.name, next: p.next })));
+  const [positions, setPositions] = useState<PosLite[]>(() => BUILTIN_POSITIONS.map((p) => ({ key: p.key, name: p.name, next: p.next, line: p.line })));
   const posLabel = useCallback((key: string) => posName(positions, key), [positions]);
   const [trainBiz, setTrainBizState] = useState<XBiz[]>([]);
   const setTrainBiz = useCallback((list: unknown) => {
@@ -348,7 +348,7 @@ export function StoreProvider({ user, permTable: initialPerm, children }: { user
     setKpiRuleVersions((j.versions || []) as KpiRuleVersion[]);
     setSince063(typeof j.since063 === 'string' ? j.since063 : '');
     if (Array.isArray(j.positions) && j.positions.length) {
-      const next = (j.positions as PosLite[]).map((p) => ({ key: String(p.key), name: String(p.name), next: String(p.next || '') }));
+      const next = (j.positions as PosLite[]).map((p) => ({ key: String(p.key), name: String(p.name), next: String(p.next || ''), line: lineOfPos(p) }));   // REQ-105:带上线
       setPositions((cur) => (JSON.stringify(cur) === JSON.stringify(next) ? cur : next));
     }
     setK070({ since070: typeof j.since070 === 'string' ? j.since070 : '', kpi070: { pmOwn: !!j.kpi070?.pmOwn, salesAll: !!j.kpi070?.salesAll }, kpiScope: j.kpiScope === 'all' || j.kpiScope === 'own' ? j.kpiScope : null, growthProfile: j.growthProfile === true, growthMentor: j.growthMentor === true, growthLegacy: j.growthLegacy === true });

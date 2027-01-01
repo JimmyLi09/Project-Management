@@ -16,12 +16,12 @@ import { getDb, listProjects } from './db';
 import {
   GATE_KEY, addAssess, addTrack, kbIndex, rowToAssess, allLevels, finishAssess, gateOn, getAssess, getConfig, getQuiz, isConfigPart, levelsOf, listAttend,
   promoChecks, quizInfo, reconcile, saveQuiz, savePlacement, setAttend, setConfigPart, setLevel, setMark, setMentor,
-  setNoviceStart, setPmLevel, setPromoCheck, skillLog, trainUser, trainUsers, viewOf, getPositions, type TUser,
+  setNoviceStart, setPmLevel, setPromoCheck, skillLog, trainUser, trainUsers, viewOf, getPositions, engNames, type TUser,
 } from './trainStore';
-import { addPerson, addable, checkMentor, positionInfos, removable, removePerson, savePositions } from './pos085';
+import { addPerson, addable, checkMentor, needLineConfirm, positionInfos, removable, removePerson, savePositions } from './pos085';
 import { addBiz, delBiz, renameBiz, setBizOff } from './biz086';
 import { OPS_087, act087, extrasOf, lateOf } from './extra087';
-import { isPosKey, promoStateOf } from '@/lib/pos085';
+import { isEngLevel, isPosKey, promoStateOf } from '@/lib/pos085';
 import {
   ASSIST, INDEPENDENT, TRAIN_BIZ_KEYS, allBizKeys, canAct, isCfgBiz, isTrainBiz, mentorEligible, projectBizs, promoChecklist, promoFor,
   rubricResult, type Assess, type PersonView, type StepView, type TrainConfig,
@@ -116,13 +116,15 @@ function ctx095(d: Database.Database, me: Me, cfg: TrainConfig, now: number, vie
   const all = trainUsers(d);
   const vw = view || ((n: string) => viewOf(d, n, now, cfg));
   const live = () => matrixPeople(d, all).filter((u) => !u.disabled && !u.deleted);
+  const eng105 = engNames(d, all);   // REQ-105:职位级别在工程师线上的人
   return {
     me, cfg, canReview: (w) => canReview(me, w),
     roster: () => live().map((u) => {
       const v = vw(u.name);
-      return { name: u.name, level: !!u.pmLevel, novice: v.exit?.status === 'novice', at32: v.stages.some((st) => st.sid === 's4' && st.status !== 'locked'), mentor: u.mentor || '' };
+      return { name: u.name, level: !!u.pmLevel, novice: v.exit?.status === 'novice', at32: v.stages.some((st) => st.sid === 's4' && st.status !== 'locked'), mentor: u.mentor || '', eng: eng105.has(u.name) };
     }),
     inRoster: (w) => live().some((u) => u.name === w),
+    isEng: (w) => eng105.has(w),
     mentorOf: (w) => all.find((u) => u.name === w)?.mentor || '',
     mods: (w) => vw(w).exit?.mods || [],
     openMod: (w, mod) => openModFor(d, w, mod, me.name, now),
@@ -275,6 +277,8 @@ export function bundle(user: Pick<User, 'name' | 'role'>, now = Date.now()) {
       /* REQ-063:晋级条件里的「连续 N 个季度项目分值」用 KPI 的季度积分(最近 N 个已结束的季度,现算不落库) */
       promo: promo ? { id: promo.id, from: promo.from, to: promo.to, items: promoChecklist(promo, {
         levels: lv, menteesDone,
+        /* REQ-105 · 工程师线:名下带教的工程师线的人(账号没删除的) */
+        engMentees: promo.eng ? users.filter((x) => x.mentor === u.name && !x.deleted && isEngLevel(positions, x.pmLevel)).length : 0,
         manual: Object.fromEntries(Object.entries(promoChecks(d, u.name)).filter(([k]) => k.startsWith(`${promo.id}.`)).map(([k, x]) => [k.slice(promo.id.length + 1), x])),
         quarters: promo.kpi ? recentQuarterPoints(projects, u.name, promo.kpi.quarters, today, ptsFor()) : undefined,
       }) } : null,
@@ -680,7 +684,10 @@ export function act(user: Pick<User, 'name' | 'role'>, b: Body, now = Date.now()
       needAdmin();
       const who = s(b.user, 60);
       if (!trainUser(d, who)) throw bad('没有这个人', 'No such user');
-      if (!isPosKey(getPositions(d), b.level)) throw bad('职位级别不对', 'Invalid position level');   // REQ-085:按职位清单
+      const plist = getPositions(d);
+      if (!isPosKey(plist, b.level)) throw bad('职位级别不对', 'Invalid position level');   // REQ-085:按职位清单
+      /* REQ-105:换到另一条线上(转岗)要二次确认 —— 页面先问一遍,确认了才带 confirm。原来那条线的记录都留着 */
+      needLineConfirm(plist, who, trainUser(d, who)!.pmLevel, String(b.level), b.confirm === true);
       setPmLevel(d, who, String(b.level));
       break;
     }

@@ -207,7 +207,7 @@ test('验收:升级时把库里存的 3 个名称改一次(原值留底);自己�
 test('验收:回退 —— 3 个名称回到原来的;这之后 PD 加的职位、改的「可当带教人」保留;没有要回退的时候什么都不做', () => {
   /* 升级之后 PD 又加了一个职位、把 Engineer 设成可当带教人 */
   const cur = getPositions(d);
-  putPositions(d, [...cur.map((p) => (p.key === 'engineer' ? { ...p, mentor: true } : p)), { key: 'pnew0001', name: 'Site Lead', mentor: false, next: '', builtin: false }], 'PD', NOW);
+  putPositions(d, [...cur.map((p) => (p.key === 'engineer' ? { ...p, mentor: true } : p)), { key: 'pnew0001', name: 'Site Lead', mentor: false, next: '', builtin: false, line: 'pm' }], 'PD', NOW);
   const dry = rollback090(d, false);
   assert.deepEqual(dry.changed.map((c) => [c.key, c.from, c.to]), [['pm', 'Project Manager', 'PM'], ['senior', 'Senior Project Manager', 'Senior PM'], ['director', 'Project Director', 'PM Director']]);
   assert.equal(JSON.parse((d.prepare("SELECT value FROM tr_config WHERE key = 'positions'").get() as { value: string }).value)[1].name, 'Project Manager', '预览不写库');

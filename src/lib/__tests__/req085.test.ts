@@ -12,6 +12,11 @@
    ⑩ 文案中英两套;⑪ 回退脚本在测试库跑一遍。
    测试数据:有已归档项目的已删除账号(Gone,还带着职位级别)、已停用的账号(Off)、职位级别为空的 PM(Dylan)、
    不是 PM 角色但已经有带教人的人(Mia)、还没进名单的非 PM 账号(Eric)。 */
+/* REQ-105(JM 12-27 / 12-31)起职位分两条线(PM 线 / 工程师线),engineer 出厂在工程师线上,工程师线的人不进 PM 的 KPI。
+   这份测试验的是 REQ-085 的规则本身(自己加的职位的积分区间、晋级条件、KPI 看板按职位显示、添加 / 移出人员) —— 这些规则在 PM 线上没有变。
+   所以验收 ① 先用 REQ-105 的回退把库退到升级前的样子(去掉工程师线的两个职位和出厂晋级条件),
+   之后把 Engineer 挪到 PM 线上、新加的职位也都选 PM 线,后面的断言一条没改;
+   「新加职位必须选线」「下一级只能同一条线」「工程师线的人不进 KPI」在 req105.test.ts 里验。 */
 /* REQ-090(JM 1222)改了这里断言的职位名字:PM → Project Manager、Senior PM → Senior Project Manager、PM Director → Project Director
    (只是显示名,key、区间、下一级、可当带教人都没变;「不能改名 / 不能删 / 不能重名」的规则没变,报错里的名字跟着变)。 */
 import test from 'node:test';
@@ -33,8 +38,9 @@ process.env.AUDAX_NO_BACKUP = '1';
 const DB = await import('../../server/db.ts');
 const { getDb, createUser, insertProject, saveProject, insertKpiRules, listUsers, setUserDisabled, deleteUserWithHandover } = DB;
 const { TrainError, act, bundle } = await import('../../server/train062.ts');
-const { ensure085, getConfig, getPositions, hasTrainRecords, trainUsers, cleanPart } = await import('../../server/trainStore.ts');
+const { ensure085, getConfig, getPositions, hasTrainRecords, putPositions, trainUsers, cleanPart } = await import('../../server/trainStore.ts');
 const { currentKpiRules, kpiRuleVersions } = await import('../../server/kpiRules.ts');
+const { rollback105 } = await import('../../server/req105.ts');
 const { bundle070 } = await import('../../server/kpi070.ts');
 const { newProject } = await import('../project.ts');
 const { localDay } = await import('../localDate.ts');
@@ -87,7 +93,7 @@ function proj(owner: string): Project {
 }
 const posBody = (list = getPositions(d)) => {
   const bands = currentKpiRules(NOW).bands;
-  return { list: list.map((p) => ({ key: p.key, name: p.name, mentor: p.mentor, next: p.next })), bands: Object.fromEntries(list.map((p) => [p.key, bands[p.key] || null])) as Record<string, { lo: number; hi: number } | null> };
+  return { list: list.map((p) => ({ key: p.key, name: p.name, mentor: p.mentor, next: p.next } as { key: string; name: string; mentor: boolean; next: string; line?: 'pm' | 'eng' })), bands: Object.fromEntries(list.map((p) => [p.key, bands[p.key] || null])) as Record<string, { lo: number; hi: number } | null> };
 };
 const matrixRow = (name: string) => bundle(PD, NOW).matrix!.find((r) => r.name === name);
 
@@ -102,6 +108,8 @@ test('准备:旧数据 —— 4 个级别的人、带教关系、新人期、已
 });
 
 test('验收 ① · 升级只做一件事:职位清单里加 Engineer。只做一次;不改任何人的职位级别;不加表、不加字段', () => {
+  /* REQ-105:先退到 REQ-105 升级前(工程师线的两个职位、出厂的工程师晋级条件都拿掉),这份测试从 REQ-085 上线前的库开始 */
+  assert.deepEqual(rollback105(d, true).blocked, []);
   /* 装成「升级前的库」:还没有 positions 这一行 */
   d.prepare("DELETE FROM tr_config WHERE key = 'positions'").run();
   assert.deepEqual(getPositions(d).map((p) => p.key), ['coord', 'pm', 'senior', 'director'], '这一行没有 = 原来的 4 个');
@@ -125,6 +133,9 @@ test('验收 ① · 升级只做一件事:职位清单里加 Engineer。只做�
   const b = bundle(PD, NOW);
   assert.deepEqual(b.positions.map((p) => p.key), ['coord', 'pm', 'senior', 'director', 'engineer']);
   assert.deepEqual(b.matrix!.map((r) => [r.name, r.pmLevel]).sort(), [['Alice', 'coord'], ['Dylan', ''], ['JM', 'senior'], ['Mia', ''], ['Skye', 'pm']]);
+  /* REQ-105:后面验的是 REQ-085 在 PM 线上的规则 —— 把 Engineer 挪到 PM 线上(自己加的职位可以改线) */
+  putPositions(d, getPositions(d).map((p) => (p.key === 'engineer' ? { ...p, line: 'pm' as const } : p)), 'PD', NOW);
+  assert.equal(getPositions(d).find((p) => p.key === 'engineer')!.line, 'pm');
 });
 
 test('验收 ① · KPI 的数和升级前一样:区间状态、「已达上一级下限」、晋级三条件 —— 出厂的职位清单下和旧算法逐点相同', () => {
@@ -163,7 +174,7 @@ test('验收 ① · KPI 的数和升级前一样:区间状态、「已达上一�
 });
 
 test('职位清单的检查(纯计算):改名、删除、重名、长度、下一级、绕圈、区间', () => {
-  const prev: Position[] = [...defaultPositions(), { ...ENGINEER }];
+  const prev: Position[] = [...defaultPositions(), { ...ENGINEER, line: 'pm' }];   // REQ-105:这里验 PM 线上自己加的职位(见文件开头)
   const base = () => prev.map((p) => ({ ...p }));
   const bad = (list: unknown, re: RegExp) => { const m = msg(() => cleanPositions(list, prev)); assert.match(m, re, m); two(m); };
   /* 验收 ⑤:原来的 4 个不能改名、不能删 */
@@ -171,9 +182,9 @@ test('职位清单的检查(纯计算):改名、删除、重名、长度、下�
   bad(base().filter((p) => p.key !== 'director'), /「Project Director」是原来的职位,不能删/);
   /* 原来的 4 个:可当带教人、下一级可以改 */
   const r1 = cleanPositions(base().map((p) => (p.key === 'pm' ? { ...p, mentor: true, next: 'director' } : p)), prev);
-  assert.deepEqual(r1.list.find((p) => p.key === 'pm'), { key: 'pm', name: 'Project Manager', mentor: true, next: 'director', builtin: true });
+  assert.deepEqual(r1.list.find((p) => p.key === 'pm'), { key: 'pm', name: 'Project Manager', mentor: true, next: 'director', builtin: true, line: 'pm' });
   /* 新职位:名称必填、不能重名(不分大小写、全半角)、最多 40 个字;自己加的可以改名 */
-  const add = (name: string, extra: Partial<Position> = {}) => [...base(), { key: 'pabc1234', name, mentor: false, next: '', builtin: false, ...extra }];
+  const add = (name: string, extra: Partial<Position> = {}) => [...base(), { key: 'pabc1234', name, mentor: false, next: '', builtin: false, line: 'pm' as const, ...extra }];
   bad(add('  '), /职位名称要填/);
   bad(add('engineer'), /已经有「Engineer」这个职位了,不能重名/);
   bad(add('Ｐｒｏｊｅｃｔ　Ｍａｎａｇｅｒ'), /已经有「Project Manager」这个职位了/);
@@ -194,7 +205,7 @@ test('职位清单的检查(纯计算):改名、删除、重名、长度、下�
   bad('x', /职位清单不对/);
   bad([...base(), { key: 'Bad Key', name: 'x' }], /职位清单不对/);
   /* 顺序:原来的 4 个在前,加出来的按交上来的顺序 */
-  assert.deepEqual(cleanPositions([{ key: 'pabc1234', name: 'Z', mentor: false, next: '' }, ...base().reverse()], prev).list.map((p) => p.key), ['coord', 'pm', 'senior', 'director', 'pabc1234', 'engineer']);
+  assert.deepEqual(cleanPositions([{ key: 'pabc1234', name: 'Z', mentor: false, next: '', line: 'pm' }, ...base().reverse()], prev).list.map((p) => p.key), ['coord', 'pm', 'senior', 'director', 'pabc1234', 'engineer']);
   /* 区间:两格都空 = 不设;只填一格、上限不大于下限都不行 */
   assert.deepEqual(cleanBands({ engineer: { lo: 30, hi: 60 }, pm: { lo: '', hi: '' }, coord: null }, prev), { coord: null, pm: null, senior: null, director: null, engineer: { lo: 30, hi: 60 } });
   for (const [b, re] of [[{ lo: 30, hi: '' }, /要两格都填/], [{ lo: 60, hi: 60 }, /上限要大于下限/], [{ lo: 'a', hi: 5 }, /积分区间不对/], [{ lo: -1, hi: 5 }, /积分区间不对/]] as const) {
@@ -222,7 +233,7 @@ test('验收 ② · 加「Senior Engineer」,Engineer 填区间 30 – 60、下�
 
   SE = newPosKey(getPositions(d).map((p) => p.key));
   const body = posBody();
-  body.list.push({ key: SE, name: 'Senior Engineer', mentor: false, next: '' });
+  body.list.push({ key: SE, name: 'Senior Engineer', mentor: false, next: '', line: 'pm' });
   body.list = body.list.map((p) => (p.key === 'engineer' ? { ...p, next: SE } : p));
   body.bands.engineer = { lo: 30, hi: 60 };
   body.bands[SE] = null;
@@ -337,7 +348,7 @@ test('下一级改了,晋级条件那一条跟着改;职位删了,它自己那�
   const promo0 = getConfig(d).promo;
   /* 加一个 Principal Engineer,把 Engineer 的下一级改成它 */
   const PE = newPosKey(getPositions(d).map((p) => p.key));
-  const b1 = posBody(); b1.list.push({ key: PE, name: 'Principal Engineer', mentor: false, next: '' }); b1.bands[PE] = null;
+  const b1 = posBody(); b1.list.push({ key: PE, name: 'Principal Engineer', mentor: false, next: '', line: 'pm' }); b1.bands[PE] = null;
   b1.list = b1.list.map((p) => (p.key === 'engineer' ? { ...p, next: PE } : p));
   assert.equal(status(() => run(PD, { op: 'positions', ...b1 })), 200);
   assert.equal(getConfig(d).promo.find((p) => p.from === 'engineer')!.to, PE, '那一条的 to 跟着下一级改');
@@ -350,7 +361,7 @@ test('下一级改了,晋级条件那一条跟着改;职位删了,它自己那�
   assert.ok(!getPositions(d).some((p) => p.key === PE));
   /* 下一级指着 Principal Engineer 时把下一级清掉,再把 Principal Engineer 删了:条目的 to 清空,之后「晋级条件」照常能保存 */
   const PE2 = newPosKey(getPositions(d).map((p) => p.key));
-  const c1 = posBody(); c1.list.push({ key: PE2, name: 'Principal Engineer', mentor: false, next: '' }); c1.bands[PE2] = null;
+  const c1 = posBody(); c1.list.push({ key: PE2, name: 'Principal Engineer', mentor: false, next: '', line: 'pm' }); c1.bands[PE2] = null;
   c1.list = c1.list.map((p) => (p.key === 'engineer' ? { ...p, next: PE2 } : p));
   assert.equal(status(() => run(PD, { op: 'positions', ...c1 })), 200);
   const c2 = posBody(); c2.list = c2.list.filter((p) => p.key !== PE2).map((p) => (p.key === 'engineer' ? { ...p, next: '' } : p)); delete c2.bands[PE2];
@@ -427,7 +438,7 @@ test('验收 ⑤ · 接口:原来的 4 个不能改名、不能删;有人在用�
   /* Senior Engineer 是 Engineer 的下一级 */
   tryIt(posBody().list.filter((p) => p.key !== SE), /「Senior Engineer」是「Engineer」的下一级,不能删/);
   /* 区间只填一格:整次保存都不写(职位清单也不变) */
-  const half = posBody(); half.list.push({ key: 'ptemp001', name: 'Temp', mentor: false, next: '' }); (half.bands as Record<string, unknown>).engineer = { lo: 30, hi: '' };
+  const half = posBody(); half.list.push({ key: 'ptemp001', name: 'Temp', mentor: false, next: '', line: 'pm' }); (half.bands as Record<string, unknown>).engineer = { lo: 30, hi: '' };
   assert.equal(status(() => run(PD, { op: 'positions', ...half })), 400);
   assert.equal(snap(), s0);
   /* 已停用的账号也算在用(名字后面标出来);已删除的不算 */
@@ -523,7 +534,7 @@ test('验收 ⑧ · 移出:刚加进来还没有记录的人可以移出(清掉�
 test('验收 ⑨ · 接口 403:PM 账号(带教人 JM、新人 Alice、被加进来的 Eric、Sales)调管理职位、添加人员、移出都是 403,库没有变;JM 拿不到可添加的账号和「管理职位」的内容', () => {
   const snap = () => JSON.stringify([d.prepare('SELECT * FROM tr_config ORDER BY key').all(), d.prepare('SELECT version, rules, effective_from FROM kpi_rules ORDER BY version').all(), usersSnap()]);
   const s0 = snap();
-  const body = posBody(); body.list.push({ key: 'phack001', name: 'Hacker', mentor: true, next: '' }); body.bands.engineer = { lo: 1, hi: 2 };
+  const body = posBody(); body.list.push({ key: 'phack001', name: 'Hacker', mentor: true, next: '', line: 'pm' }); body.bands.engineer = { lo: 1, hi: 2 };
   for (const me of [JM, ALICE, ERIC, DYLAN, CANDY]) {
     assert.equal(status(() => run(me, { op: 'positions', ...body })), 403, `${me.name} 管理职位`);
     assert.equal(status(() => run(me, { op: 'addPerson', user: 'Candy', level: 'engineer', mentor: 'JM', novice: true })), 403, `${me.name} 添加人员`);

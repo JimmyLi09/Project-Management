@@ -2,6 +2,7 @@
 
 /* ===== REQ-094 · 晋级路线(每级 4 段说明)、每一关并排的管理模块 / 1 对 1 提问 / 案例、知识库的「关键节点」「特别要注意」=====
    · LadderCard   「路径与评分表 · 晋级路线」最上面:职位顺着「下一级」排一排,点一个看这一级的 6 行(4 段说明 PD / BD 可改;区间、晋级条件是平台原有的,只读)
+                  REQ-105:两条线(PM 线 / 工程师线)并排,窄屏上下排;两条线互不相通;工程师线不看 KPI,没有季度分区间
    · KbBlocks     业务关卡上方的两块:内容现读知识库(只有标题,点了打开那一篇),不另存
    · SideMods / SideFoot / SideModal   路径页每一关右边的管理模块、下面的 1 对 1 提问和案例;PD / BD 按「业务 × 关」改
    · StageSide    学员(和带教人看学员)在一关的详情里看到的那一块;参考方案只有带教人、评审人、PD / BD 拿得到(接口就不给别人)
@@ -11,6 +12,7 @@ import { useStore } from '../../store';
 import { useLang } from '@/lib/i18n';
 import { LEVELS, bizLabel, stageNo, type StageId } from '@/lib/train';
 import { POS_ROWS, ladderOrder, promoLines, type KbLite, type PosText, type SideStage, type SideStageId, type SideView } from '@/lib/ladder094';
+import { POS_LINES, lineOfPos, type PosLine } from '@/lib/pos085';
 import { DocPeek } from './DocPeek';
 import { fieldL, td, trainAct, type Bundle, type PosInfo } from './shared';
 
@@ -23,19 +25,22 @@ export function LadderCard({ b, onData }: { b: Bundle; onData: (b: Bundle) => vo
   const { lang, t } = useLang();
   const { setToast } = useStore();
   const admin = b.me.admin;
-  const order = ladderOrder(b.positions as (PosInfo & { key: string })[]);
+  /* REQ-105:每条线各排各的(「下一级」只在同一条线里) */
+  const lines = POS_LINES.map((l) => ({ l, order: ladderOrder((b.positions as (PosInfo & { key: string })[]).filter((p) => lineOfPos(p) === l.key)) }));
+  const order = lines.flatMap((x) => x.order);
   const [sel, setSel] = useState<string>(order[0]?.pos.key || '');
   const [edit, setEdit] = useState<PosText | null>(null);
   const cur = order.find((x) => x.pos.key === sel) || order[0];
   useEffect(() => { setEdit(null); }, [sel]);
   if (!cur) return null;
   const pos = cur.pos;
+  const side: PosLine = lineOfPos(pos);
   const text = b.posinfo?.[pos.key];
   const peopleAt = (key: string) => b.users.filter((u) => u.pmLevel === key).map((u) => u.name);
   const nameOf = (key: string) => b.positions.find((p) => p.key === key)?.name || key;
   const next = pos.next && b.positions.some((p) => p.key === pos.next) ? pos.next : '';
   const rule = next ? b.config.promo.find((p) => p.from === pos.key) : null;
-  const lines = promoLines(rule, lang, (k) => bizLabel(k, lang), (v) => LEVELS[v]?.[lang === 'zh' ? 'zh' : 'en'] || '');
+  const crit = promoLines(rule, lang, (k) => bizLabel(k, lang), (v) => LEVELS[v]?.[lang === 'zh' ? 'zh' : 'en'] || '');
   const save = async (body: Record<string, unknown>, msg: string) => {
     const r = await trainAct(body);
     if (!r.ok) { setToast(r.error); return; }
@@ -45,28 +50,49 @@ export function LadderCard({ b, onData }: { b: Bundle; onData: (b: Bundle) => vo
     const names = peopleAt(x.pos.key);
     const on = x.pos.key === pos.key;
     return (
-      <React.Fragment key={x.pos.key}>
-        <button data-testid="ladder-pos" data-key={x.pos.key} data-line={x.line ? '1' : '0'} data-active={on ? '1' : '0'} onClick={() => setSel(x.pos.key)}
-          style={{ flex: '1 1 150px', minWidth: 140, maxWidth: 260, textAlign: 'left', padding: '10px 12px', borderRadius: 10, cursor: 'pointer',
+      /* 箭头和它前面的职位包在一起:窄屏换行时箭头跟着职位走,不会单独掉到下一行开头 */
+      <div key={x.pos.key} style={{ display: 'flex', gap: 8, alignItems: 'stretch', flex: '1 1 130px', minWidth: 120, maxWidth: x.arrow ? 284 : 260 }}>
+        <button data-testid="ladder-pos" data-key={x.pos.key} data-line={x.line ? '1' : '0'} data-side={lineOfPos(x.pos)} data-active={on ? '1' : '0'} onClick={() => setSel(x.pos.key)}
+          style={{ flex: '1 1 auto', minWidth: 0, textAlign: 'left', padding: '10px 12px', borderRadius: 10, cursor: 'pointer',
             border: on ? '2px solid var(--navy900)' : x.line ? '1px solid var(--border)' : '1px dashed var(--border)', background: on ? '#f4f7fb' : '#fff' }}>
           <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--navy900)' }} data-testid="ladder-name">{x.pos.name}</div>
           <div style={{ fontSize: 11.5, color: 'var(--text2)', marginTop: 4, lineHeight: 1.5 }} data-testid="ladder-people">{names.length ? names.join(lang === 'zh' ? '、' : ', ') : '—'}</div>
         </button>
-        {x.arrow && <span aria-hidden style={{ alignSelf: 'center', color: 'var(--text2)', fontSize: 16 }}>→</span>}
-      </React.Fragment>
+        {x.arrow && <span aria-hidden style={{ alignSelf: 'center', color: 'var(--text2)', fontSize: 16, flex: 'none' }}>→</span>}
+      </div>
     );
   };
-  const online = order.filter((x) => x.line), offline = order.filter((x) => !x.line);
   return (
     <div className="panel clip" data-testid="ladder">
       <div className="panel-head" style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
         <span className="panel-title">{t('晋级路线', 'Career ladder')}</span>
         <span style={{ fontSize: 11.5, color: 'var(--text2)' }}>{t('点一个职位看这一级的说明。季度分区间和晋级条件是平台原有的(区间在「能力矩阵 → 管理职位」里改,晋级条件在下面改)。', 'Click a position to see what the level means. The score band and promotion criteria are the platform’s existing ones (edit the band under “Matrix → Manage positions”, the criteria below).')}</span>
       </div>
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', padding: '12px 16px', alignItems: 'stretch' }} data-testid="ladder-row">
-        {online.map(cell)}
-        {offline.length > 0 && online.length > 0 && <span style={{ alignSelf: 'center', fontSize: 11.5, color: 'var(--text2)', padding: '0 4px' }}>{t('不在晋级线上:', 'Not on the ladder:')}</span>}
-        {offline.map(cell)}
+      {/* 两条线并排(窄屏自动上下排) */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 340px), 1fr))', gap: 12, padding: '12px 16px 4px' }} data-testid="ladder-row">
+        {lines.map(({ l, order: ord }) => {
+          const online = ord.filter((x) => x.line), offline = ord.filter((x) => !x.line);
+          return (
+            <div key={l.key} data-testid="ladder-line" data-line={l.key} style={{ border: '1px solid var(--border)', borderRadius: 12, padding: '10px 12px', background: l.key === 'eng' ? '#f7faf8' : '#f8f9fc', minWidth: 0 }}>
+              <div style={{ display: 'flex', gap: 8, alignItems: 'baseline', flexWrap: 'wrap', marginBottom: 8 }}>
+                <b style={{ fontSize: 13, color: 'var(--navy900)' }} data-testid="ladder-line-name">{t(l.zh, l.en)}</b>
+                <span style={{ fontSize: 11.5, color: 'var(--text2)' }}>{l.key === 'eng'
+                  ? t('看技术方向和带教,不看 KPI', 'Technical directions and mentoring — no KPI')
+                  : t('看 PM 能力矩阵、带教和 KPI', 'PM matrix, mentoring and KPI')}</span>
+              </div>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'stretch' }}>
+                {online.map(cell)}
+                {offline.length > 0 && online.length > 0 && <span style={{ alignSelf: 'center', fontSize: 11.5, color: 'var(--text2)', padding: '0 4px' }}>{t('不在晋级线上:', 'Not on the ladder:')}</span>}
+                {offline.map(cell)}
+                {ord.length === 0 && <span style={{ fontSize: 12.5, color: 'var(--text2)' }} data-testid="ladder-line-empty">{t('这条线上还没有职位(在「能力矩阵 → 管理职位」里加)', 'No positions on this line yet (add them under “Matrix → Manage positions”)')}</span>}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      <div style={{ padding: '4px 16px 10px', fontSize: 11.5, color: 'var(--text2)' }} data-testid="ladder-sep">
+        {t('两条线互不相通:一个职位的「下一级」只能是同一条线上的职位;从一条线换到另一条线是转岗(在能力矩阵里改职位级别,要二次确认),原来那条线上的记录都留着。',
+          'The two lines do not connect: a position’s next level is always on the same line. Moving a person from one line to the other is a transfer (change the position level in the matrix — you are asked to confirm) and the records from the line they leave are kept.')}
       </div>
       <div style={{ overflowX: 'auto' }}>
         <table style={{ width: '100%', borderCollapse: 'collapse' }} data-testid="ladder-table" data-key={pos.key}>
@@ -75,6 +101,7 @@ export function LadderCard({ b, onData }: { b: Bundle; onData: (b: Bundle) => vo
               <td style={{ ...td, width: 170, fontWeight: 700, color: 'var(--navy900)' }} colSpan={2}>
                 <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                   <span data-testid="ladder-title">{pos.name}</span>
+                  <span className="badge" data-testid="ladder-title-line" style={{ background: side === 'eng' ? '#e6f2ec' : '#e7effa', color: side === 'eng' ? '#0f6a48' : '#2c5aa0', fontSize: 11 }}>{t(POS_LINES.find((x) => x.key === side)!.zh, POS_LINES.find((x) => x.key === side)!.en)}</span>
                   <div style={{ flex: 1 }} />
                   {admin && !edit && <button className="btn-line sm" data-testid="posinfo-edit" onClick={() => setEdit({ ...(text as PosText) })}>✎ {t('编辑这 4 段说明', 'Edit the 4 descriptions')}</button>}
                   {admin && !edit && text?.custom && <button className="btn-line sm" data-testid="posinfo-reset"
@@ -105,15 +132,16 @@ export function LadderCard({ b, onData }: { b: Bundle; onData: (b: Bundle) => vo
             })}
             <tr data-testid="ladder-band">
               <td style={{ ...td, color: 'var(--text2)', fontWeight: 600 }}>{t('季度分区间', 'Quarterly score band')}</td>
-              <td style={td}>{pos.band ? <span className="tnum">{pos.band.lo} – {pos.band.hi}</span> : <span style={{ color: 'var(--text2)' }}>{t('没有设区间', 'No band set')}</span>}</td>
+              <td style={td}>{side === 'eng' ? <span style={{ color: 'var(--text2)' }} data-testid="ladder-band-na">{t('不设(工程师线不进 PM 的 KPI)', 'None (the engineer line is not in the PM KPI)')}</span>
+                : pos.band ? <span className="tnum">{pos.band.lo} – {pos.band.hi}</span> : <span style={{ color: 'var(--text2)' }}>{t('没有设区间', 'No band set')}</span>}</td>
             </tr>
-            <tr data-testid="ladder-promo" data-state={!next ? 'nonext' : lines.length ? 'ok' : 'todo'}>
+            <tr data-testid="ladder-promo" data-state={!next ? 'nonext' : crit.length ? 'ok' : 'todo'}>
               <td style={{ ...td, color: 'var(--text2)', fontWeight: 600, verticalAlign: 'top' }}>{t('晋级到下一级的条件', 'Criteria for the next level')}</td>
               <td style={td}>
                 {!next ? <span style={{ color: 'var(--text2)' }}>{t('没有下一级', 'No next level')}</span> : (
                   <>
                     <div style={{ fontWeight: 600 }}>{pos.name} → {nameOf(next)}</div>
-                    {lines.length ? lines.map((x, i) => <div key={i} style={{ marginTop: 2 }}>· {x}</div>) : <span className="badge" style={{ ...AMBER, fontSize: 11, marginTop: 4 }}>{t('还没填', 'Not set')}</span>}
+                    {crit.length ? crit.map((x, i) => <div key={i} data-testid="ladder-crit" style={{ marginTop: 2 }}>· {x}</div>) : <span className="badge" style={{ ...AMBER, fontSize: 11, marginTop: 4 }}>{t('还没填', 'Not set')}</span>}
                   </>
                 )}
               </td>
