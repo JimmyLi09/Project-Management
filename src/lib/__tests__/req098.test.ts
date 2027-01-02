@@ -10,7 +10,7 @@
    ⑧ KPI 看板点人名 → 成长档案(接口给出能点的名字);
    ⑨ 这些操作前后,所有人的质量分、季度分、季度评估建议、关卡状态、级别完全一样;
    ⑩ 文案中英两套;回退在测试库跑一遍。
-   这个测试用真实的「今天」(规则版本的创建时间是真实时间),季度、月份都从今天算,哪天跑都一样。 */
+   这个测试的「今天」固定在 2026-12-16(周三)上午 10 点(见下面 FIXED_NOW),季度、月份都从这一天算,哪天跑都一样。 */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -25,11 +25,28 @@ process.env.AUDAX_NO_BACKUP = '1';
   throw new Error(`unexpected require ${id}`);
 };
 
+/* 时钟固定:这个测试进程里的 Date.now() / new Date() 都是 2026-12-16(周三)上午 10 点(本地时间)。
+   - 为什么连进程的时钟一起定、不只是定 NOW:建库时记下的「上线日」、规则版本的创建时间取的都是进程的「现在」,
+     看板按它们挑用哪一版规则;只定 NOW,这两样和 NOW 就对不上了。所以要放在读入服务端代码(建库)之前。
+   - 为什么不用真实的「今天」(原来的做法):「个人计划的第 1 周算在这个月」只在本周的周四和今天同一个月时成立。
+     1 号落在周五 – 周日的那几天(比如 2027-01-01 – 01-03),本周算上个月,改进项从第 2 周起;
+     月底本周周四已经是下个月的那几天(比如 2027-03-29 – 03-31),这份计划里没有这个月的周。这些天验收 ⑦ 那条就不过。
+   - 选月中的周三:本周的周四在同一个月;12 月 → 1 月也正好是文档验收 ⑦ 的例子。
+   带参数的 new Date(...)、Date.parse、Date.UTC 照旧。 */
+const FIXED_NOW = new Date(2026, 11, 16, 10).getTime();
+{
+  const RealDate = Date;
+  globalThis.Date = class extends RealDate {
+    constructor(...a: ConstructorParameters<DateConstructor>) { super(...((a.length ? a : [FIXED_NOW]) as typeof a)); }
+    static now() { return FIXED_NOW; }
+  } as DateConstructor;
+}
+
 const { getDb, createUser, insertProject, insertKpiRules } = await import('../../server/db.ts');
 const { TrainError, act, bundle, ctx098 } = await import('../../server/train062.ts');
 const { levelsOf, viewOf } = await import('../../server/trainStore.ts');
 const { KqError, act070, bundle070, quarterRows } = await import('../../server/kpi070.ts');
-const { kpiRuleVersions } = await import('../../server/kpiRules.ts');
+const { kpiRuleVersions, since063 } = await import('../../server/kpiRules.ts');
 const S = await import('../../server/kpi098.ts');
 const ST = await import('../../server/kpi098store.ts');
 const { ProfileError, profileFor } = await import('../../server/profile096.ts');
@@ -61,7 +78,7 @@ const CANDY = U('Candy', 'sales' as const);
 for (const u of [PD, FW, JM, SKYE, REX, BEA, ALICE, DAN, KAI, CANDY]) createUser(`t098_${u.name.toLowerCase()}`, 'audax123', u.name, u.role);
 type Who = { name: string; role: string };
 
-const NOW = Date.now();
+const NOW = Date.now();   // = FIXED_NOW:2026-12-16(周三)10:00
 const TODAY = localDay(new Date(NOW));
 const MONTH = TODAY.slice(0, 7);
 const QTR = (() => { const t = new Date(NOW); return `${t.getFullYear()}-Q${Math.floor(t.getMonth() / 3) + 1}`; })();
@@ -122,6 +139,17 @@ const snap = (at = NOW) => JSON.stringify(ROSTER.map((n) => {
     k ? [k.total, k.scores, k.parts.map((p) => [p.key, p.score, p.pts]), k.quarter.points, k.quarter.band, k.suggest, k.promo.all] : null];
 }));
 
+/* ───────────── 时钟 ───────────── */
+test('时钟定住了:今天、这个月、这个季度、下个月、下个季度都是固定的;建库时记的上线日也是这一天', () => {
+  assert.deepEqual([TODAY, MONTH, QTR, MONTH2, QTR2, MONTH3], ['2026-12-16', '2026-12', '2026-Q4', '2027-01', '2027-Q1', '2027-02']);
+  assert.equal(new Date().getDay(), 3, '周三');
+  assert.equal(since063(), TODAY, '上线日是建库时取的「今天」—— 时钟要在读入服务端代码之前定住');
+  assert.equal(L.monthOfWeek(mondayOf(NOW), 1), MONTH, '本周(周四 12-17)算在这个月 → 今天起排的计划第 1 周在这个月');
+  /* 带参数的照旧 */
+  assert.equal(new Date(2027, 0, 1, 10).getFullYear(), 2027);
+  assert.equal(new Date('2026-06-01T00:00:00Z').getTime(), Date.UTC(2026, 5, 1));
+});
+
 /* ───────────── 纯计算 ───────────── */
 test('验收 ①(出厂值):对应表 = 附录 H,短板线 = 关注线;老的规则版本没有这两样 → 短板线用那一版自己的关注线', () => {
   assert.deepEqual(QR.DEFAULT_FIXMAP_098, { gate: ['M2', 'M4'], pmRounds: ['M7'], recover: ['M7'], process: ['M3'], sz: ['M3', 'M7'] });
@@ -174,6 +202,12 @@ test('纯计算:哪几项是短板、每个模块怎么处理、谁能点、先�
   assert.deepEqual(L.improveSpans(start, 8, ['2026-12', '2027-01']), [{ from: 1, to: 4, month: '2026-12' }, { from: 5, to: 8, month: '2027-01' }]);
   assert.deepEqual(L.improveSpans(start, 8, ['2027-01']), [{ from: 5, to: 8, month: '2027-01' }]);
   assert.deepEqual(L.improveSpans(start, 8, ['2026-06']), [], '不在计划周数里的月份不出现');
+  /* 计划从当周的周一排起,这两种日子「这个月」不从第 1 周起(以前这个测试用真实的「今天」,就是这些天不过):
+     1 号落在周五 – 周日 → 这一周的周四还在上个月,这个月从第 2 周起;月底本周的周四已经是下个月 → 计划里没有这个月的周 */
+  const jan = mondayOf(new Date(2027, 0, 1, 10).getTime());      // 2027-01-01 周五 → 这一周是 12/28 – 1/3
+  assert.deepEqual(L.improveSpans(jan, 8, ['2027-01']), [{ from: 2, to: 5, month: '2027-01' }]);
+  const mar = mondayOf(new Date(2027, 2, 29, 10).getTime());     // 2027-03-29 周一 → 这一周的周四是 4/1
+  assert.deepEqual([L.monthOfWeek(mar, 1), L.improveSpans(mar, 8, ['2027-03'])], ['2027-04', []]);
   /* 「待补训」:来自 KPI / 改进项、开着、没过关、不在计划里 */
   const from = { M7: 'kpi' as const, M3: 'monthly' as const, M2: 'kpi' as const };
   const ms = [{ id: 'M7', zh: '变更', en: 'Change', on: true, passed: false }, { id: 'M3', zh: '沟通', en: 'Comms', on: true, passed: true }, { id: 'M2', zh: '规划', en: 'Plan', on: true, passed: false }, { id: 'M1', zh: '需求', en: 'Req', on: true, passed: false }];
